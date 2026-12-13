@@ -11,7 +11,7 @@ Branches are stacked (each builds on the previous one, because they all share th
 | 3 | Decline-after-accept, block | fix/decline-and-block | https://github.com/Clamepending/swish/pull/3 | open, 7 tests pass, needs migration 0003 |
 | 4 | key_hash, key rotation, account deletion | fix/key-lifecycle | https://github.com/Clamepending/swish/pull/4 | open, 6 tests pass |
 | 5 | Email/phone validation and verification | fix/contact-verification | https://github.com/Clamepending/swish/pull/5 | open, 10 tests pass, needs migration 0004 |
-| 6 | Reply must not auto-accept | | | todo |
+| 6 | Reply must not auto-accept | fix/explicit-accept | https://github.com/Clamepending/swish/pull/6 | open, 3 tests pass |
 | 7 | Docs | | | todo |
 | 8 | Landing page | | | todo |
 
