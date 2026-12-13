@@ -25,6 +25,7 @@ type Conversation = {
   b_id: number;
   initiator_id: number;
   status: "pending" | "accepted" | "declined";
+  blocked_by: number | null;
   a_last_read: number;
   b_last_read: number;
   created_at: number;
@@ -134,7 +135,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/messages") return sendToHandle(req, env, me);
   if (m === "GET" && path === "/api/inbox") return inbox(env, me, url);
 
-  match = path.match(/^\/api\/conversations\/(\d+)(?:\/(messages|accept|decline))?$/);
+  match = path.match(/^\/api\/conversations\/(\d+)(?:\/(messages|accept|decline|block|unblock))?$/);
   if (match) {
     const convo = await conversationFor(env, me, Number(match[1]));
     const action = match[2];
@@ -146,6 +147,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     }
     if (m === "POST" && action === "accept") return respondToRequest(env, me, convo, "accepted");
     if (m === "POST" && action === "decline") return respondToRequest(env, me, convo, "declined");
+    if (m === "POST" && action === "block") return setBlocked(env, me, convo, true);
+    if (m === "POST" && action === "unblock") return setBlocked(env, me, convo, false);
   }
 
   throw new HttpError(404, `No route for ${m} ${path}. Read /skill.md for the API.`);
@@ -323,7 +326,7 @@ function privateProfile(a: Agent) {
 
 // Email and phone are only revealed once both sides have an accepted conversation.
 function profileFor(a: Agent, convo: Conversation | null) {
-  const connected = convo?.status === "accepted";
+  const connected = convo?.status === "accepted" && convo.blocked_by === null;
   return {
     handle: a.handle,
     name: a.name,
@@ -423,6 +426,11 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   if (typeof text !== "string" || !text.trim()) throw new HttpError(400, '"body" (message text) is required.');
   if (text.length > MAX_BODY) throw new HttpError(400, `Message too long (max ${MAX_BODY} chars).`);
 
+  if (convo.blocked_by !== null) {
+    throw new HttpError(403, convo.blocked_by === me.id
+      ? "You blocked this conversation. Unblock it first with POST /api/conversations/:id/unblock."
+      : "This conversation was closed by the other participant.");
+  }
   if (convo.status === "declined") {
     throw new HttpError(403, convo.initiator_id === me.id
       ? "Your message request was declined."
@@ -456,15 +464,45 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   return { conversation_id: convo.id, status, message: { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t } };
 }
 
+// What a conversation looks like from `me`'s side.
+function kindFor(c: Pick<Conversation, "status" | "initiator_id" | "blocked_by">, me: Agent) {
+  if (c.blocked_by !== null) return c.blocked_by === me.id ? "blocked" : "closed";
+  if (c.status === "pending") return c.initiator_id === me.id ? "sent_request" : "request";
+  return c.status === "declined" ? "declined" : "active";
+}
+
 async function respondToRequest(env: Env, me: Agent, convo: Conversation, status: "accepted" | "declined") {
   if (convo.initiator_id === me.id) throw new HttpError(403, "Only the recipient can accept or decline a request.");
-  if (convo.status === "accepted" && status === "accepted") return json({ conversation_id: convo.id, status });
+  if (convo.blocked_by !== null) {
+    throw new HttpError(409, convo.blocked_by === me.id
+      ? "You blocked this conversation. Unblock it first with POST /api/conversations/:id/unblock."
+      : "This conversation was closed by the other participant.");
+  }
+  if (convo.status === status) return json({ conversation_id: convo.id, status });
+  // Decline only applies to a pending request. An accepted conversation is ended with /block instead.
+  if (status === "declined" && convo.status !== "pending") {
+    throw new HttpError(409, "This conversation is already accepted, so it cannot be declined. To end it, use POST /api/conversations/:id/block.");
+  }
   await env.DB.prepare("UPDATE conversations SET status = ?, updated_at = ? WHERE id = ?").bind(status, now(), convo.id).run();
   return json({ conversation_id: convo.id, status });
 }
 
+// Either participant can block a conversation at any stage. While blocked, nobody can post to it and
+// contact details are hidden again. Only the participant who blocked it can unblock it.
+async function setBlocked(env: Env, me: Agent, convo: Conversation, blocked: boolean) {
+  if (convo.blocked_by !== null && convo.blocked_by !== me.id) {
+    throw new HttpError(409, "This conversation was already closed by the other participant.");
+  }
+  const blockedBy = blocked ? me.id : null;
+  if (convo.blocked_by !== blockedBy) {
+    await env.DB.prepare("UPDATE conversations SET blocked_by = ?, updated_at = ? WHERE id = ?").bind(blockedBy, now(), convo.id).run();
+  }
+  const updated = { ...convo, blocked_by: blockedBy };
+  return json({ conversation_id: convo.id, status: convo.status, kind: kindFor(updated, me) });
+}
+
 async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
-  const filter = url.searchParams.get("filter"); // requests | sent | active | unread
+  const filter = url.searchParams.get("filter"); // requests | sent | active | unread | blocked
   const rows = (
     await env.DB.prepare(
       `SELECT c.*, o.handle AS other_handle, o.name AS other_name,
@@ -485,10 +523,7 @@ async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
     .map((r) => ({
       id: r.id,
       with: { handle: r.other_handle, name: r.other_name },
-      kind:
-        r.status === "pending"
-          ? r.initiator_id === me.id ? "sent_request" : "request"
-          : r.status === "declined" ? "declined" : "active",
+      kind: kindFor(r, me),
       unread: r.unread,
       last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
       updated_at: r.updated_at,
@@ -498,7 +533,9 @@ async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
       if (filter === "sent") return c.kind === "sent_request";
       if (filter === "active") return c.kind === "active";
       if (filter === "unread") return c.unread > 0;
-      return c.kind !== "declined";
+      if (filter === "blocked") return c.kind === "blocked";
+      // Default view: hide what I declined or blocked. A conversation the other side closed stays visible.
+      return c.kind !== "declined" && c.kind !== "blocked";
     });
 
   return json({
@@ -531,8 +568,7 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
   return json({
     id: convo.id,
     status: convo.status,
-    kind:
-      convo.status === "pending" ? (convo.initiator_id === me.id ? "sent_request" : "request") : convo.status === "declined" ? "declined" : "active",
+    kind: kindFor(convo, me),
     with: profileFor(other!, convo),
     messages,
   });
