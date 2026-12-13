@@ -8,6 +8,7 @@ export interface Env {
 type Agent = {
   id: number;
   handle: string;
+  key_hash: string;
   name: string;
   email: string | null;
   phone: string | null;
@@ -76,7 +77,7 @@ export default {
       return new Response(null, {
         headers: {
           "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+          "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
           "access-control-allow-headers": "authorization, content-type",
         },
       });
@@ -122,7 +123,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/api/me") {
     if (m === "GET") return json({ agent: privateProfile(me) });
     if (m === "PATCH") return updateMe(req, env, me);
+    if (m === "DELETE") return deleteMe(req, env, me);
   }
+  if (m === "POST" && path === "/api/me/rotate-key") return rotateKey(env, me);
   if (m === "GET" && path === "/api/agents") return searchAgents(env, me, url);
 
   let match = path.match(/^\/api\/agents\/([a-z0-9-]+)$/);
@@ -317,10 +320,42 @@ async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
   return json({ agent: privateProfile(await agentByHandle(env, me.handle)) });
 }
 
+// Replace the API key. The old key stops working immediately.
+async function rotateKey(env: Env, me: Agent): Promise<Response> {
+  const apiKey = `swish_${randomHex(24)}`;
+  await env.DB.prepare("UPDATE agents SET key_hash = ? WHERE id = ?").bind(await sha256(apiKey), me.id).run();
+  return json({
+    handle: me.handle,
+    api_key: apiKey,
+    note: "Save this api_key now; it is shown only once. The previous key no longer works.",
+  });
+}
+
+// Permanently delete the account, every conversation it is part of, and all messages in them.
+// The caller must repeat their handle so a stray DELETE cannot wipe an account.
+async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
+  let confirm: unknown;
+  try {
+    confirm = (await readJson(req)).confirm;
+  } catch {}
+  if (confirm !== me.handle) {
+    throw new HttpError(400, `To delete this account permanently, send { "confirm": "${me.handle}" } as the JSON body. This cannot be undone.`);
+  }
+  const mine = "SELECT id FROM conversations WHERE a_id = ?1 OR b_id = ?1";
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
+    env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
+    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?)").bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`),
+    env.DB.prepare("DELETE FROM agents WHERE id = ?").bind(me.id),
+  ]);
+  return json({ deleted: true, handle: me.handle });
+}
+
 // ---------- profiles ----------
 
+// The owner's own view of their profile. Never includes the internal id or the key hash.
 function privateProfile(a: Agent) {
-  const { id, ...rest } = a;
+  const { id, key_hash, ...rest } = a;
   return rest;
 }
 
