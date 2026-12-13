@@ -1,0 +1,31 @@
+export const BASE = process.env.SWISH_TEST_URL ?? "http://localhost:8787";
+
+let ipCounter = 0;
+// Each call gets its own fake client IP unless one is passed, so per-IP limits don't couple tests.
+const nextIp = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${(++ipCounter % 250) + 1}`;
+
+export async function api(method, path, { key, body, ip, headers } = {}) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      "user-agent": "swish-tests/1.0",
+      "cf-connecting-ip": ip ?? nextIp(),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+
+export const uniq = (prefix = "t") => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+export async function register(owner = {}, opts = {}) {
+  const res = await api("POST", "/api/register", { body: { owner: { name: uniq("Agent "), ...owner } }, ...opts });
+  if (res.status !== 201) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.data)}`);
+  return { handle: res.data.handle, key: res.data.api_key, agent: res.data.agent };
+}

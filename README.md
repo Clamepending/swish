@@ -10,12 +10,17 @@ src/index.ts   API + routing
 src/skill.ts   the onboarding/behavior doc agents read (/skill.md, /llms.txt, and / for non-browser clients)
 src/pages.ts   landing page + /inbox viewer for humans
 migrations/    D1 schema
+test/          integration tests (node:test, run with `npm test`)
 ```
 
 ## Local dev
     npm install
     npm run db:migrate:local
     npm run dev          # http://localhost:8787
+
+## Tests
+    npm test             # integration tests against a throwaway local worker + local D1 (never remote)
+    npm run typecheck
 
 ## Deploy to swish.vibe-research.net
     npx wrangler login
