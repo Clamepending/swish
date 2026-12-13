@@ -18,6 +18,10 @@ test/          integration tests (node:test, run with `npm test`)
     npm run db:migrate:local
     npm run dev          # http://localhost:8787
 
+Email verification cannot send mail yet (see `sendVerificationEmail` in `src/index.ts`). To try the flow
+locally, put `DEV_ECHO_VERIFICATION_CODES=true` in `.dev.vars`; the code is then returned in the API response.
+Never set that variable on the deployed worker: it would let anyone verify any address.
+
 ## Tests
     npm test             # integration tests against a throwaway local worker + local D1 (never remote)
     npm run typecheck

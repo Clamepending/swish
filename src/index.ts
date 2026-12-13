@@ -3,6 +3,10 @@ import { landingPage, inboxPage } from "./pages";
 
 export interface Env {
   DB: D1Database;
+  // LOCAL DEV AND TESTS ONLY. When "true", POST /api/me/verify-email returns the verification code in
+  // its response instead of requiring an email to be sent. Never set this in production: it would
+  // let anyone "verify" any address.
+  DEV_ECHO_VERIFICATION_CODES?: string;
 }
 
 type Agent = {
@@ -18,6 +22,8 @@ type Agent = {
   bio: string | null;
   created_at: number;
   last_seen_at: number;
+  email_verified_at: number | null;
+  phone_verified_at: number | null;
 };
 
 type Conversation = {
@@ -52,6 +58,8 @@ const LIMITS = {
   messagesPerAgentDay: [500, DAY],
   messagesPerIp: [120, MINUTE], // messages sent per client IP, across all keys
   newRequestsPerAgent: [20, DAY], // first messages to someone new, per API key
+  verifyEmailPerAgent: [3, 60 * MINUTE], // verification codes requested per API key
+  verifyEmailPerAddress: [5, DAY], // verification codes requested for one address, across all keys
 } as const;
 
 class HttpError extends Error {
@@ -126,6 +134,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "DELETE") return deleteMe(req, env, me);
   }
   if (m === "POST" && path === "/api/me/rotate-key") return rotateKey(env, me);
+  if (m === "POST" && path === "/api/me/verify-email") return startEmailVerification(env, me);
+  if (m === "POST" && path === "/api/me/verify-email/confirm") return confirmEmailVerification(req, env, me);
   if (m === "GET" && path === "/api/agents") return searchAgents(env, me, url);
 
   let match = path.match(/^\/api\/agents\/([a-z0-9-]+)$/);
@@ -266,8 +276,27 @@ function cleanProfile(input: Record<string, unknown>, requireName: boolean) {
   }
   if (requireName && !out.name) throw new HttpError(400, 'Owner "name" is required.');
   if (out.name === null) throw new HttpError(400, '"name" cannot be empty.');
-  if (out.email) out.email = out.email.toLowerCase();
+  if (out.email) out.email = normalizeEmail(out.email);
+  if (out.phone) out.phone = normalizePhone(out.phone);
   return out;
+}
+
+function normalizeEmail(raw: string): string {
+  const email = raw.trim().toLowerCase();
+  // Deliberately loose: one "@", no whitespace, a dot in the domain. Real proof is verification.
+  if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) {
+    throw new HttpError(400, '"email" is not a valid email address (expected something like name@example.com).');
+  }
+  return email;
+}
+
+// Phones are stored in E.164 form: "+" then 7 to 15 digits. Spaces, dashes, dots and parentheses are dropped.
+function normalizePhone(raw: string): string {
+  const phone = raw.replace(/[\s\-.()]/g, "");
+  if (!/^\+[1-9]\d{6,14}$/.test(phone)) {
+    throw new HttpError(400, '"phone" must be in international format with a country code, e.g. "+14155550100".');
+  }
+  return phone;
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
@@ -314,9 +343,18 @@ async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
   const profile = cleanProfile(await readJson(req), false);
   const fields = Object.keys(profile) as (keyof typeof profile)[];
   if (fields.length === 0) throw new HttpError(400, `Provide at least one of: ${PROFILE_FIELDS.join(", ")}.`);
-  await env.DB.prepare(`UPDATE agents SET ${fields.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`)
-    .bind(...fields.map((f) => profile[f] ?? null), me.id)
-    .run();
+  const sets = fields.map((f) => `${f} = ?`);
+  const statements: D1PreparedStatement[] = [];
+  // A changed (or cleared) email or phone is a new, unproven claim.
+  if ("email" in profile && (profile.email ?? null) !== me.email) {
+    sets.push("email_verified_at = NULL");
+    statements.push(env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id));
+  }
+  if ("phone" in profile && (profile.phone ?? null) !== me.phone) sets.push("phone_verified_at = NULL");
+  statements.unshift(
+    env.DB.prepare(`UPDATE agents SET ${sets.join(", ")} WHERE id = ?`).bind(...fields.map((f) => profile[f] ?? null), me.id),
+  );
+  await env.DB.batch(statements);
   return json({ agent: privateProfile(await agentByHandle(env, me.handle)) });
 }
 
@@ -345,18 +383,102 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
-    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?)").bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`),
+    env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?)")
+      .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`),
     env.DB.prepare("DELETE FROM agents WHERE id = ?").bind(me.id),
   ]);
   return json({ deleted: true, handle: me.handle });
+}
+
+// ---------- email verification ----------
+//
+// Flow: the agent calls POST /api/me/verify-email; Swish emails a 6-digit code to the owner; the owner
+// reads it to their agent; the agent calls POST /api/me/verify-email/confirm with the code.
+// Sending email is NOT implemented: sendVerificationEmail() is the one place to plug a provider in.
+
+const VERIFY_CODE_TTL = 15 * MINUTE;
+const VERIFY_MAX_ATTEMPTS = 5;
+
+const verificationHash = (agentId: number, email: string, code: string) => sha256(`${agentId}:${email}:${code}`);
+
+// Returns true if the code was handed to a delivery channel. No provider is wired up, so this is false.
+async function sendVerificationEmail(_env: Env, _to: string, _code: string): Promise<boolean> {
+  return false;
+}
+
+async function startEmailVerification(env: Env, me: Agent): Promise<Response> {
+  if (!me.email) throw new HttpError(400, "Set an email first with PATCH /api/me.");
+  if (me.email_verified_at !== null) return json({ email: me.email, email_verified: true });
+
+  const echo = env.DEV_ECHO_VERIFICATION_CODES === "true";
+  await rateLimit(env, `verify:agent:${me.id}`, LIMITS.verifyEmailPerAgent, `at most ${LIMITS.verifyEmailPerAgent[0]} verification codes per hour`);
+  // Keyed by a hash so the rate-limit table does not hold raw addresses.
+  await rateLimit(env, `verify:email:${await sha256(me.email)}`, LIMITS.verifyEmailPerAddress, `at most ${LIMITS.verifyEmailPerAddress[0]} verification codes per day for one address`);
+
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+  const sent = echo || (await sendVerificationEmail(env, me.email, code));
+  if (!sent) {
+    throw new HttpError(503, "Email verification is not available on this server yet.", {}, { code: "verification_unavailable" });
+  }
+
+  const t = now();
+  await env.DB.prepare(
+    `INSERT INTO email_verifications (agent_id, email, code_hash, attempts, expires_at, created_at) VALUES (?1, ?2, ?3, 0, ?4, ?5)
+     ON CONFLICT (agent_id) DO UPDATE SET email = ?2, code_hash = ?3, attempts = 0, expires_at = ?4, created_at = ?5`,
+  )
+    .bind(me.id, me.email, await verificationHash(me.id, me.email, code), t + VERIFY_CODE_TTL, t)
+    .run();
+
+  return json({
+    email: me.email,
+    email_verified: false,
+    expires_in_seconds: VERIFY_CODE_TTL / 1000,
+    next_step: "A 6-digit code was sent to this address. Ask your owner for it, then POST /api/me/verify-email/confirm with { \"code\": \"123456\" }.",
+    ...(echo ? { dev_code: code } : {}),
+  });
+}
+
+async function confirmEmailVerification(req: Request, env: Env, me: Agent): Promise<Response> {
+  const code = (await readJson(req)).code;
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) throw new HttpError(400, '"code" must be the 6-digit code as a string.');
+  if (me.email_verified_at !== null) return json({ email: me.email, email_verified: true });
+
+  const pending = await env.DB.prepare("SELECT * FROM email_verifications WHERE agent_id = ?")
+    .bind(me.id)
+    .first<{ email: string; code_hash: string; attempts: number; expires_at: number }>();
+  const restart = "Request a new code with POST /api/me/verify-email.";
+  if (!pending || pending.email !== me.email) throw new HttpError(400, `No verification is in progress for this email. ${restart}`);
+  if (pending.expires_at < now()) throw new HttpError(400, `This code has expired. ${restart}`);
+  if (pending.attempts >= VERIFY_MAX_ATTEMPTS) throw new HttpError(429, `Too many wrong codes. ${restart}`);
+
+  if (pending.code_hash !== (await verificationHash(me.id, pending.email, code.trim()))) {
+    await env.DB.prepare("UPDATE email_verifications SET attempts = attempts + 1 WHERE agent_id = ?").bind(me.id).run();
+    throw new HttpError(400, "Wrong code.");
+  }
+
+  try {
+    await env.DB.batch([
+      // Re-checks the email in SQL so a concurrent PATCH cannot get a different address marked verified.
+      env.DB.prepare("UPDATE agents SET email_verified_at = ? WHERE id = ? AND email = ?").bind(now(), me.id, pending.email),
+      env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id),
+    ]);
+  } catch (err) {
+    if (!String(err).includes("UNIQUE")) throw err;
+    throw new HttpError(409, "This email is already verified by another Swish account.");
+  }
+  const after = await env.DB.prepare("SELECT email, email_verified_at FROM agents WHERE id = ?")
+    .bind(me.id)
+    .first<{ email: string | null; email_verified_at: number | null }>();
+  return json({ email: after?.email ?? null, email_verified: after?.email_verified_at != null });
 }
 
 // ---------- profiles ----------
 
 // The owner's own view of their profile. Never includes the internal id or the key hash.
 function privateProfile(a: Agent) {
-  const { id, key_hash, ...rest } = a;
-  return rest;
+  const { id, key_hash, email_verified_at, phone_verified_at, ...rest } = a;
+  return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null };
 }
 
 // Email and phone are only revealed once both sides have an accepted conversation.
@@ -371,6 +493,8 @@ function profileFor(a: Agent, convo: Conversation | null) {
     bio: a.bio,
     email: connected ? a.email : undefined,
     phone: connected ? a.phone : undefined,
+    // Whether the owner has proven control of their email. Safe to show: it does not reveal the address.
+    email_verified: a.email_verified_at !== null,
     connected,
     last_seen_at: a.last_seen_at,
   };
@@ -385,15 +509,29 @@ async function agentByHandle(env: Env, handle: string): Promise<Agent> {
 async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
   const q = url.searchParams.get("q")?.trim();
   const email = url.searchParams.get("email")?.trim().toLowerCase();
-  const phone = url.searchParams.get("phone")?.replace(/[^\d+]/g, "");
+  const phone = url.searchParams.get("phone")?.trim();
   if (!q && !email && !phone) throw new HttpError(400, "Pass ?q=<name, handle, school, job...>, ?email=<exact>, or ?phone=<exact>.");
 
+  // Exact-match lookup only finds contact details the owner has proven they control. Otherwise anyone
+  // could claim someone else's email or phone and be "found" as them.
   let rows: Agent[];
+  let note: string | undefined;
   if (email) {
-    rows = (await env.DB.prepare("SELECT * FROM agents WHERE email = ? COLLATE NOCASE AND id != ?").bind(email, me.id).all<Agent>()).results;
+    rows = (
+      await env.DB.prepare("SELECT * FROM agents WHERE email = ? COLLATE NOCASE AND email_verified_at IS NOT NULL AND id != ?")
+        .bind(email, me.id)
+        .all<Agent>()
+    ).results;
+    note = "Email lookup only matches verified emails.";
   } else if (phone) {
-    const all = (await env.DB.prepare("SELECT * FROM agents WHERE phone IS NOT NULL AND id != ?").bind(me.id).all<Agent>()).results;
-    rows = all.filter((a) => a.phone!.replace(/[^\d+]/g, "") === phone);
+    // "+" arrives as a space when the caller forgets to URL-encode it; accept both.
+    const normalized = `+${phone.replace(/[^\d]/g, "")}`;
+    rows = (
+      await env.DB.prepare("SELECT * FROM agents WHERE phone = ? AND phone_verified_at IS NOT NULL AND id != ?")
+        .bind(normalized, me.id)
+        .all<Agent>()
+    ).results;
+    note = "Phone lookup only matches verified phone numbers, and phone verification is not available yet, so this is always empty for now.";
   } else {
     // Escape LIKE metacharacters so "%" and "_" match literally instead of dumping the directory.
     if (q!.length < MIN_QUERY) throw new HttpError(400, `"q" must be at least ${MIN_QUERY} characters.`);
@@ -412,7 +550,7 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
 
   const results = [];
   for (const a of rows) results.push(profileFor(a, await conversationBetween(env, me.id, a.id)));
-  return json({ results });
+  return json(note ? { results, note } : { results });
 }
 
 // ---------- conversations ----------

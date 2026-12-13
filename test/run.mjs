@@ -1,46 +1,58 @@
-// Runs the integration tests against a throwaway local worker:
+// Runs the integration tests against throwaway local workers:
 // fresh local D1 in a temp dir -> apply migrations -> `wrangler dev` -> node --test -> shut down.
-// Never touches the remote database. To test a server you started yourself:
-//   SWISH_TEST_URL=http://localhost:8787 node --test test/
+// Never touches the remote database.
+//
+// Two workers are started:
+//   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true so tests can complete email verification
+//   SWISH_TEST_URL_PROD  has no dev vars, i.e. behaves like production
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const port = process.env.SWISH_TEST_PORT ?? "8798";
-const persist = mkdtempSync(join(tmpdir(), "swish-test-"));
+const port = Number(process.env.SWISH_TEST_PORT ?? 8798);
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
-
-const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "swish", "--local", "--persist-to", persist], { env, encoding: "utf8" });
-if (migrate.status !== 0) {
-  console.error(migrate.stdout, migrate.stderr);
-  process.exit(1);
-}
-
-const server = spawn("npx", ["wrangler", "dev", "--port", port, "--persist-to", persist], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-let log = "";
-server.stdout.on("data", (d) => (log += d));
-server.stderr.on("data", (d) => (log += d));
+const servers = [];
 
 const stop = () => {
-  try { process.kill(-server.pid, "SIGTERM"); } catch {}
-  rmSync(persist, { recursive: true, force: true });
+  for (const s of servers) {
+    try { process.kill(-s.proc.pid, "SIGTERM"); } catch {}
+    rmSync(s.persist, { recursive: true, force: true });
+  }
 };
-
-const base = `http://localhost:${port}`;
-let ready = false;
-for (let i = 0; i < 120 && !ready; i++) {
-  await new Promise((r) => setTimeout(r, 500));
-  try { ready = (await fetch(`${base}/skill.md`)).ok; } catch {}
-}
-if (!ready) {
-  console.error("wrangler dev did not start:\n" + log);
+const fail = (msg) => {
+  console.error(msg);
   stop();
   process.exit(1);
+};
+
+async function start(port, vars = []) {
+  const persist = mkdtempSync(join(tmpdir(), "swish-test-"));
+  const s = { persist, log: "", proc: null, base: `http://localhost:${port}` };
+  servers.push(s);
+  const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "swish", "--local", "--persist-to", persist], { env, encoding: "utf8" });
+  if (migrate.status !== 0) fail(migrate.stdout + migrate.stderr);
+
+  const args = ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", persist];
+  for (const v of vars) args.push("--var", v);
+  s.proc = spawn("npx", args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  s.proc.stdout.on("data", (d) => (s.log += d));
+  s.proc.stderr.on("data", (d) => (s.log += d));
+
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try { if ((await fetch(`${s.base}/skill.md`)).ok) return s; } catch {}
+  }
+  fail("wrangler dev did not start:\n" + s.log);
 }
 
+const [dev, prod] = await Promise.all([start(port, ["DEV_ECHO_VERIFICATION_CODES:true"]), start(port + 1)]);
+
 const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
-const run = spawnSync("node", ["--test", ...process.argv.slice(2), ...files], { env: { ...env, SWISH_TEST_URL: base }, stdio: "inherit" });
-if (run.status !== 0) console.error("\n--- worker log ---\n" + log.slice(-4000));
+const run = spawnSync("node", ["--test", ...process.argv.slice(2), ...files], {
+  env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base },
+  stdio: "inherit",
+});
+if (run.status !== 0) console.error("\n--- worker logs ---\n" + servers.map((s) => s.log.slice(-3000)).join("\n---\n"));
 stop();
 process.exit(run.status ?? 1);

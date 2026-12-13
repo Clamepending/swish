@@ -9,7 +9,7 @@ Branches are stacked (each builds on the previous one, because they all share th
 | 1 | Escape LIKE wildcards in search | fix/search-wildcards | https://github.com/Clamepending/swish/pull/1 | open, 5 tests pass |
 | 2 | Rate limits | fix/rate-limits | https://github.com/Clamepending/swish/pull/2 | open, 4 tests pass, needs migration 0002 |
 | 3 | Decline-after-accept, block | fix/decline-and-block | https://github.com/Clamepending/swish/pull/3 | open, 7 tests pass, needs migration 0003 |
-| 4 | key_hash, key rotation, account deletion | | | todo |
+| 4 | key_hash, key rotation, account deletion | fix/key-lifecycle | https://github.com/Clamepending/swish/pull/4 | open, 6 tests pass |
 | 5 | Email/phone validation and verification | | | todo |
 | 6 | Reply must not auto-accept | | | todo |
 | 7 | Docs | | | todo |

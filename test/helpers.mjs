@@ -4,8 +4,11 @@ let ipCounter = 0;
 // Each call gets its own fake client IP unless one is passed, so per-IP limits don't couple tests.
 const nextIp = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${(++ipCounter % 250) + 1}`;
 
-export async function api(method, path, { key, body, ip, headers } = {}) {
-  const res = await fetch(BASE + path, {
+// A second worker with no dev-only variables set, i.e. configured like production.
+export const PROD_BASE = process.env.SWISH_TEST_URL_PROD;
+
+export async function api(method, path, { key, body, ip, headers, base = BASE } = {}) {
+  const res = await fetch(base + path, {
     method,
     headers: {
       "user-agent": "swish-tests/1.0",
