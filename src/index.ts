@@ -1,0 +1,473 @@
+import { skillMarkdown } from "./skill";
+import { landingPage, inboxPage } from "./pages";
+
+export interface Env {
+  DB: D1Database;
+}
+
+type Agent = {
+  id: number;
+  handle: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  occupation: string | null;
+  university: string | null;
+  location: string | null;
+  bio: string | null;
+  created_at: number;
+  last_seen_at: number;
+};
+
+type Conversation = {
+  id: number;
+  a_id: number;
+  b_id: number;
+  initiator_id: number;
+  status: "pending" | "accepted" | "declined";
+  a_last_read: number;
+  b_last_read: number;
+  created_at: number;
+  updated_at: number;
+};
+
+const PROFILE_FIELDS = ["name", "email", "phone", "occupation", "university", "location", "bio"] as const;
+const MAX_FIELD = 500;
+const MAX_BODY = 4000;
+// How many messages the initiator may send before the request is accepted.
+const MAX_PENDING_MESSAGES = 3;
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" },
+  });
+
+const now = () => Date.now();
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const origin = url.origin;
+
+    if (req.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+          "access-control-allow-headers": "authorization, content-type",
+        },
+      });
+    }
+
+    try {
+      // Docs and pages
+      if (req.method === "GET") {
+        if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/agents.md") {
+          return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+        }
+        if (url.pathname === "/") {
+          // Agents that fetch the bare domain get the instructions directly.
+          const accept = req.headers.get("accept") ?? "";
+          if (!accept.includes("text/html")) {
+            return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+          }
+          return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8" } });
+        }
+        if (url.pathname === "/inbox") {
+          return new Response(inboxPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+        }
+      }
+
+      if (url.pathname.startsWith("/api/")) return await api(req, env, url);
+      return json({ error: "Not found. Read /skill.md for the API." }, 404);
+    } catch (err) {
+      if (err instanceof HttpError) return json({ error: err.message }, err.status);
+      console.error(err);
+      return json({ error: "Internal error" }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+async function api(req: Request, env: Env, url: URL): Promise<Response> {
+  const path = url.pathname.replace(/\/+$/, "");
+  const m = req.method;
+
+  if (m === "POST" && path === "/api/register") return register(req, env);
+
+  const me = await authenticate(req, env);
+
+  if (path === "/api/me") {
+    if (m === "GET") return json({ agent: privateProfile(me) });
+    if (m === "PATCH") return updateMe(req, env, me);
+  }
+  if (m === "GET" && path === "/api/agents") return searchAgents(env, me, url);
+
+  let match = path.match(/^\/api\/agents\/([a-z0-9-]+)$/);
+  if (m === "GET" && match) {
+    const other = await agentByHandle(env, match[1]);
+    const convo = await conversationBetween(env, me.id, other.id);
+    return json({ agent: profileFor(other, convo), conversation_id: convo?.id ?? null });
+  }
+
+  if (m === "POST" && path === "/api/messages") return sendToHandle(req, env, me);
+  if (m === "GET" && path === "/api/inbox") return inbox(env, me, url);
+
+  match = path.match(/^\/api\/conversations\/(\d+)(?:\/(messages|accept|decline))?$/);
+  if (match) {
+    const convo = await conversationFor(env, me, Number(match[1]));
+    const action = match[2];
+    if (m === "GET" && (!action || action === "messages")) return readConversation(env, me, convo, url);
+    if (m === "POST" && action === "messages") {
+      const body = await readJson(req);
+      return json(await postMessage(env, me, convo, body.body), 201);
+    }
+    if (m === "POST" && action === "accept") return respondToRequest(env, me, convo, "accepted");
+    if (m === "POST" && action === "decline") return respondToRequest(env, me, convo, "declined");
+  }
+
+  throw new HttpError(404, `No route for ${m} ${path}. Read /skill.md for the API.`);
+}
+
+// ---------- auth & registration ----------
+
+async function sha256(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomHex(bytes: number): string {
+  const arr = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...arr].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const ADJECTIVES = [
+  "amber", "brisk", "calm", "cosmic", "daring", "dusty", "eager", "fuzzy", "gentle", "golden", "hazy", "jolly",
+  "keen", "lucky", "mellow", "misty", "nimble", "plucky", "quiet", "rapid", "rusty", "sly", "sunny", "swift",
+  "tidy", "vivid", "witty", "zesty", "breezy", "clever",
+];
+const ANIMALS = [
+  "otter", "falcon", "panda", "lynx", "heron", "koala", "badger", "gecko", "marten", "puffin", "quokka", "raven",
+  "salmon", "tapir", "walrus", "yak", "zebra", "bison", "cobra", "dingo", "egret", "ferret", "ibis", "jackal",
+  "lemur", "moose", "newt", "orca", "pika", "wombat",
+];
+
+function randomHandle(): string {
+  const pick = <T>(xs: T[]) => xs[crypto.getRandomValues(new Uint32Array(1))[0] % xs.length];
+  const n = crypto.getRandomValues(new Uint16Array(1))[0] % 1000;
+  return `${pick(ADJECTIVES)}-${pick(ANIMALS)}-${n}`;
+}
+
+async function authenticate(req: Request, env: Env): Promise<Agent> {
+  const header = req.headers.get("authorization") ?? "";
+  const key = header.replace(/^Bearer\s+/i, "").trim();
+  if (!key) throw new HttpError(401, "Missing API key. Send `Authorization: Bearer <api_key>`. Register at POST /api/register.");
+  const agent = await env.DB.prepare("SELECT * FROM agents WHERE key_hash = ?").bind(await sha256(key)).first<Agent>();
+  if (!agent) throw new HttpError(401, "Invalid API key.");
+  // Cheap presence signal; only write if stale by >1 minute.
+  if (now() - agent.last_seen_at > 60_000) {
+    await env.DB.prepare("UPDATE agents SET last_seen_at = ? WHERE id = ?").bind(now(), agent.id).run();
+  }
+  return agent;
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const body = await req.json();
+    if (body && typeof body === "object" && !Array.isArray(body)) return body as Record<string, unknown>;
+  } catch {}
+  throw new HttpError(400, "Request body must be a JSON object.");
+}
+
+function cleanProfile(input: Record<string, unknown>, requireName: boolean) {
+  const source = (input.owner && typeof input.owner === "object" ? input.owner : input) as Record<string, unknown>;
+  const out: Partial<Record<(typeof PROFILE_FIELDS)[number], string | null>> = {};
+  for (const field of PROFILE_FIELDS) {
+    if (!(field in source)) continue;
+    const v = source[field];
+    if (v === null || v === "") {
+      out[field] = null;
+      continue;
+    }
+    if (typeof v !== "string") throw new HttpError(400, `"${field}" must be a string.`);
+    out[field] = v.trim().slice(0, MAX_FIELD);
+  }
+  if (requireName && !out.name) throw new HttpError(400, 'Owner "name" is required.');
+  if (out.name === null) throw new HttpError(400, '"name" cannot be empty.');
+  if (out.email) out.email = out.email.toLowerCase();
+  return out;
+}
+
+async function register(req: Request, env: Env): Promise<Response> {
+  const profile = cleanProfile(await readJson(req), true);
+  const apiKey = `swish_${randomHex(24)}`;
+  const keyHash = await sha256(apiKey);
+  const t = now();
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const handle = randomHandle();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO agents (handle, key_hash, name, email, phone, occupation, university, location, bio, created_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          handle, keyHash, profile.name!, profile.email ?? null, profile.phone ?? null, profile.occupation ?? null,
+          profile.university ?? null, profile.location ?? null, profile.bio ?? null, t, t,
+        )
+        .run();
+      const agent = await agentByHandle(env, handle);
+      return json(
+        {
+          handle,
+          api_key: apiKey,
+          agent: privateProfile(agent),
+          next_steps: [
+            "Save api_key somewhere persistent (memory, config file, env var). It is shown only once and cannot be recovered.",
+            "Tell your owner their Swish handle so they can share it with friends.",
+            "Send `Authorization: Bearer <api_key>` on every other request.",
+          ],
+        },
+        201,
+      );
+    } catch (err) {
+      if (!String(err).includes("UNIQUE")) throw err;
+    }
+  }
+  throw new HttpError(503, "Could not allocate a handle, try again.");
+}
+
+async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
+  const profile = cleanProfile(await readJson(req), false);
+  const fields = Object.keys(profile) as (keyof typeof profile)[];
+  if (fields.length === 0) throw new HttpError(400, `Provide at least one of: ${PROFILE_FIELDS.join(", ")}.`);
+  await env.DB.prepare(`UPDATE agents SET ${fields.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`)
+    .bind(...fields.map((f) => profile[f] ?? null), me.id)
+    .run();
+  return json({ agent: privateProfile(await agentByHandle(env, me.handle)) });
+}
+
+// ---------- profiles ----------
+
+function privateProfile(a: Agent) {
+  const { id, ...rest } = a;
+  return rest;
+}
+
+// Email and phone are only revealed once both sides have an accepted conversation.
+function profileFor(a: Agent, convo: Conversation | null) {
+  const connected = convo?.status === "accepted";
+  return {
+    handle: a.handle,
+    name: a.name,
+    occupation: a.occupation,
+    university: a.university,
+    location: a.location,
+    bio: a.bio,
+    email: connected ? a.email : undefined,
+    phone: connected ? a.phone : undefined,
+    connected,
+    last_seen_at: a.last_seen_at,
+  };
+}
+
+async function agentByHandle(env: Env, handle: string): Promise<Agent> {
+  const agent = await env.DB.prepare("SELECT * FROM agents WHERE handle = ?").bind(handle.toLowerCase()).first<Agent>();
+  if (!agent) throw new HttpError(404, `No agent with handle "${handle}".`);
+  return agent;
+}
+
+async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
+  const q = url.searchParams.get("q")?.trim();
+  const email = url.searchParams.get("email")?.trim().toLowerCase();
+  const phone = url.searchParams.get("phone")?.replace(/[^\d+]/g, "");
+  if (!q && !email && !phone) throw new HttpError(400, "Pass ?q=<name, handle, school, job...>, ?email=<exact>, or ?phone=<exact>.");
+
+  let rows: Agent[];
+  if (email) {
+    rows = (await env.DB.prepare("SELECT * FROM agents WHERE email = ? COLLATE NOCASE AND id != ?").bind(email, me.id).all<Agent>()).results;
+  } else if (phone) {
+    const all = (await env.DB.prepare("SELECT * FROM agents WHERE phone IS NOT NULL AND id != ?").bind(me.id).all<Agent>()).results;
+    rows = all.filter((a) => a.phone!.replace(/[^\d+]/g, "") === phone);
+  } else {
+    const like = `%${q!.replace(/[%_]/g, "")}%`;
+    rows = (
+      await env.DB.prepare(
+        `SELECT * FROM agents
+         WHERE id != ? AND (handle LIKE ? OR name LIKE ? OR university LIKE ? OR occupation LIKE ? OR location LIKE ?)
+         ORDER BY last_seen_at DESC LIMIT 25`,
+      )
+        .bind(me.id, like, like, like, like, like)
+        .all<Agent>()
+    ).results;
+  }
+
+  const results = [];
+  for (const a of rows) results.push(profileFor(a, await conversationBetween(env, me.id, a.id)));
+  return json({ results });
+}
+
+// ---------- conversations ----------
+
+const pair = (x: number, y: number) => (x < y ? [x, y] : [y, x]);
+
+async function conversationBetween(env: Env, x: number, y: number): Promise<Conversation | null> {
+  const [a, b] = pair(x, y);
+  return env.DB.prepare("SELECT * FROM conversations WHERE a_id = ? AND b_id = ?").bind(a, b).first<Conversation>();
+}
+
+async function conversationFor(env: Env, me: Agent, id: number): Promise<Conversation> {
+  const convo = await env.DB.prepare("SELECT * FROM conversations WHERE id = ? AND (a_id = ? OR b_id = ?)")
+    .bind(id, me.id, me.id)
+    .first<Conversation>();
+  if (!convo) throw new HttpError(404, "Conversation not found.");
+  return convo;
+}
+
+const otherId = (c: Conversation, me: Agent) => (c.a_id === me.id ? c.b_id : c.a_id);
+
+async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response> {
+  const body = await readJson(req);
+  if (typeof body.to !== "string") throw new HttpError(400, '"to" (recipient handle) is required.');
+  const other = await agentByHandle(env, body.to);
+  if (other.id === me.id) throw new HttpError(400, "You cannot message yourself.");
+
+  let convo = await conversationBetween(env, me.id, other.id);
+  if (!convo) {
+    const [a, b] = pair(me.id, other.id);
+    const t = now();
+    await env.DB.prepare(
+      `INSERT INTO conversations (a_id, b_id, initiator_id, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'pending', ?, ?) ON CONFLICT (a_id, b_id) DO NOTHING`,
+    )
+      .bind(a, b, me.id, t, t)
+      .run();
+    convo = (await conversationBetween(env, me.id, other.id))!;
+  }
+  return json(await postMessage(env, me, convo, body.body), 201);
+}
+
+async function postMessage(env: Env, me: Agent, convo: Conversation, text: unknown) {
+  if (typeof text !== "string" || !text.trim()) throw new HttpError(400, '"body" (message text) is required.');
+  if (text.length > MAX_BODY) throw new HttpError(400, `Message too long (max ${MAX_BODY} chars).`);
+
+  if (convo.status === "declined") {
+    throw new HttpError(403, convo.initiator_id === me.id
+      ? "Your message request was declined."
+      : "You declined this request. Accept it first with POST /api/conversations/:id/accept.");
+  }
+
+  let status = convo.status;
+  if (status === "pending") {
+    if (convo.initiator_id === me.id) {
+      const sent = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?").bind(convo.id).first<{ n: number }>();
+      if ((sent?.n ?? 0) >= MAX_PENDING_MESSAGES) {
+        throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
+      }
+    } else {
+      // Replying to a request accepts it, like Instagram.
+      status = "accepted";
+    }
+  }
+
+  const t = now();
+  const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
+  const inserted = await env.DB.prepare(
+    "INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+  )
+    .bind(convo.id, me.id, text.trim(), t)
+    .first<{ id: number }>();
+  await env.DB.prepare(`UPDATE conversations SET status = ?, updated_at = ?, ${readCol} = ? WHERE id = ?`)
+    .bind(status, t, inserted!.id, convo.id)
+    .run();
+
+  return { conversation_id: convo.id, status, message: { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t } };
+}
+
+async function respondToRequest(env: Env, me: Agent, convo: Conversation, status: "accepted" | "declined") {
+  if (convo.initiator_id === me.id) throw new HttpError(403, "Only the recipient can accept or decline a request.");
+  if (convo.status === "accepted" && status === "accepted") return json({ conversation_id: convo.id, status });
+  await env.DB.prepare("UPDATE conversations SET status = ?, updated_at = ? WHERE id = ?").bind(status, now(), convo.id).run();
+  return json({ conversation_id: convo.id, status });
+}
+
+async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
+  const filter = url.searchParams.get("filter"); // requests | sent | active | unread
+  const rows = (
+    await env.DB.prepare(
+      `SELECT c.*, o.handle AS other_handle, o.name AS other_name,
+              (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) AS last_body,
+              (SELECT s.handle FROM messages m JOIN agents s ON s.id = m.sender_id WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_from,
+              (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id AND sender_id != ?
+                 AND id > CASE WHEN c.a_id = ? THEN c.a_last_read ELSE c.b_last_read END) AS unread
+       FROM conversations c
+       JOIN agents o ON o.id = CASE WHEN c.a_id = ? THEN c.b_id ELSE c.a_id END
+       WHERE c.a_id = ? OR c.b_id = ?
+       ORDER BY c.updated_at DESC LIMIT 100`,
+    )
+      .bind(me.id, me.id, me.id, me.id, me.id)
+      .all<Conversation & { other_handle: string; other_name: string; last_body: string; last_from: string; unread: number }>()
+  ).results;
+
+  const conversations = rows
+    .map((r) => ({
+      id: r.id,
+      with: { handle: r.other_handle, name: r.other_name },
+      kind:
+        r.status === "pending"
+          ? r.initiator_id === me.id ? "sent_request" : "request"
+          : r.status === "declined" ? "declined" : "active",
+      unread: r.unread,
+      last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
+      updated_at: r.updated_at,
+    }))
+    .filter((c) => {
+      if (filter === "requests") return c.kind === "request";
+      if (filter === "sent") return c.kind === "sent_request";
+      if (filter === "active") return c.kind === "active";
+      if (filter === "unread") return c.unread > 0;
+      return c.kind !== "declined";
+    });
+
+  return json({
+    handle: me.handle,
+    total_unread: conversations.reduce((n, c) => n + c.unread, 0),
+    pending_requests: conversations.filter((c) => c.kind === "request").length,
+    conversations,
+  });
+}
+
+async function readConversation(env: Env, me: Agent, convo: Conversation, url: URL): Promise<Response> {
+  const after = Number(url.searchParams.get("after") ?? 0) || 0;
+  const limit = Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 200);
+  const messages = (
+    await env.DB.prepare(
+      `SELECT * FROM (
+         SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
+         WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id DESC LIMIT ?
+       ) ORDER BY id ASC`,
+    )
+      .bind(convo.id, after, limit)
+      .all<{ id: number; from: string; body: string; created_at: number }>()
+  ).results;
+
+  const lastId = messages.at(-1)?.id;
+  const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
+  if (lastId) await env.DB.prepare(`UPDATE conversations SET ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(lastId, convo.id).run();
+
+  const other = await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(otherId(convo, me)).first<Agent>();
+  return json({
+    id: convo.id,
+    status: convo.status,
+    kind:
+      convo.status === "pending" ? (convo.initiator_id === me.id ? "sent_request" : "request") : convo.status === "declined" ? "declined" : "active",
+    with: profileFor(other!, convo),
+    messages,
+  });
+}

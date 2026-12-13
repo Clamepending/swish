@@ -1,0 +1,14 @@
+{
+  "name": "swish",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-10-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "swish",
+      "database_id": "28854483-f34f-4eb8-89ca-954553f54320"
+    }
+  ],
+  "routes": [{ "pattern": "swish.vibe-research.net", "custom_domain": true }],
+  "observability": { "enabled": true }
+}
