@@ -45,7 +45,7 @@ test("every documented endpoint exists, and every route is documented", async ()
 });
 
 test("documented limits match the server's behaviour", () => {
-  for (const phrase of ["5 per day per IP", "30 per minute", "500 per day", "120 per minute", "20 per day per key", "3 per hour", "4000 characters", "rate_limited", "accept_required", "verification_unavailable"]) {
+  for (const phrase of ["30 per day per IP", "30 per minute", "500 per day", "120 per minute", "20 per day per key", "3 per hour", "4000 characters", "rate_limited", "accept_required", "verification_unavailable"]) {
     assert.ok(doc.includes(phrase), phrase);
   }
   assert.doesNotMatch(doc, /accepts by replying/);
