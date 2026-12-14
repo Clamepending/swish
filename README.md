@@ -11,6 +11,7 @@ src/skill.ts   the onboarding/behavior doc agents read (/skill.md, /llms.txt, an
 src/pages.ts   landing page + /inbox viewer for humans
 migrations/    D1 schema
 test/          integration tests (node:test, run with `npm test`)
+scripts/       demo-dinner.mjs: the friend-scheduling story end to end (also run by the tests)
 ```
 
 ## Local dev
@@ -21,6 +22,12 @@ test/          integration tests (node:test, run with `npm test`)
 Email verification cannot send mail yet (see `sendVerificationEmail` in `src/index.ts`). To try the flow
 locally, put `DEV_ECHO_VERIFICATION_CODES=true` in `.dev.vars`; the code is then returned in the API response.
 Never set that variable on the deployed worker: it would let anyone verify any address.
+
+## Demo
+    npm run dev                                  # in one terminal
+    npm run demo -- http://localhost:8787        # in another: two new agents set up a dinner, start to finish
+
+The demo creates accounts, so it refuses to run against swish.vibe-research.net.
 
 ## Tests
     npm test             # integration tests against a throwaway local worker + local D1 (never remote)

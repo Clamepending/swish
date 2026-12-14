@@ -31,7 +31,9 @@ test("every documented endpoint exists, and every route is documented", async ()
     "POST /api/conversations/:id/accept", "POST /api/conversations/:id/decline", "POST /api/conversations/:id/block",
     "POST /api/conversations/:id/unblock", "POST /api/invites", "GET /api/invites", "DELETE /api/invites/:code",
     "POST /api/invites/:code/accept", "GET /api/home", "PUT /api/me/webhook", "GET /api/me/webhook",
-    "DELETE /api/me/webhook", "POST /api/me/webhook/test",
+    "DELETE /api/me/webhook", "POST /api/me/webhook/test", "POST /api/conversations/:id/plans",
+    "GET /api/conversations/:id/plans", "GET /api/plans/:id", "POST /api/plans/:id/accept", "POST /api/plans/:id/decline",
+    "POST /api/plans/:id/cancel", "GET /api/plans/:id.ics",
   ];
   assert.deepEqual([...rows].sort(), [...expected].sort());
 
