@@ -40,16 +40,28 @@ const MAX_PENDING_MESSAGES = 3;
 const MIN_QUERY = 2;
 const MAX_RESULTS = 25;
 
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+// Rate limits: [max events, window in ms]. Fixed windows, counted in D1 (see rateLimit()).
+const LIMITS = {
+  registerPerIp: [5, DAY], // new accounts per client IP
+  messagesPerAgentMinute: [30, MINUTE], // messages sent per API key
+  messagesPerAgentDay: [500, DAY],
+  messagesPerIp: [120, MINUTE], // messages sent per client IP, across all keys
+  newRequestsPerAgent: [20, DAY], // first messages to someone new, per API key
+} as const;
+
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public headers: Record<string, string> = {}, public extra: Record<string, unknown> = {}) {
     super(message);
   }
 }
 
-const json = (data: unknown, status = 200) =>
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" },
+    headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers },
   });
 
 const now = () => Date.now();
@@ -91,7 +103,7 @@ export default {
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
       return json({ error: "Not found. Read /skill.md for the API." }, 404);
     } catch (err) {
-      if (err instanceof HttpError) return json({ error: err.message }, err.status);
+      if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status, err.headers);
       console.error(err);
       return json({ error: "Internal error" }, 500);
     }
@@ -128,6 +140,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const action = match[2];
     if (m === "GET" && (!action || action === "messages")) return readConversation(env, me, convo, url);
     if (m === "POST" && action === "messages") {
+      await limitMessaging(req, env, me);
       const body = await readJson(req);
       return json(await postMessage(env, me, convo, body.body), 201);
     }
@@ -136,6 +149,50 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   throw new HttpError(404, `No route for ${m} ${path}. Read /skill.md for the API.`);
+}
+
+// ---------- rate limiting ----------
+
+// Cloudflare sets CF-Connecting-IP on every request and overwrites any client-supplied value,
+// so it can be trusted in production. It is absent only in local dev.
+const clientIp = (req: Request) => req.headers.get("cf-connecting-ip") ?? "local";
+
+// Count one event against `bucket` and throw 429 if it exceeds the limit for the current window.
+// The upsert is a single statement, so concurrent requests cannot both slip under the limit.
+async function rateLimit(env: Env, bucket: string, [max, windowMs]: readonly [number, number], what: string): Promise<void> {
+  const t = now();
+  const windowStart = t - (t % windowMs);
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (bucket, window_start, count) VALUES (?1, ?2, 1)
+     ON CONFLICT (bucket) DO UPDATE SET
+       count = CASE WHEN window_start = ?2 THEN count + 1 ELSE 1 END,
+       window_start = ?2
+     RETURNING count`,
+  )
+    .bind(bucket, windowStart)
+    .first<{ count: number }>();
+
+  // Occasionally drop counters whose window ended long ago so the table stays small.
+  if (Math.random() < 0.01) {
+    await env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(t - 2 * DAY).run();
+  }
+
+  if ((row?.count ?? 0) > max) {
+    const retryAfter = Math.max(1, Math.ceil((windowStart + windowMs - t) / 1000));
+    throw new HttpError(
+      429,
+      `Rate limit exceeded: ${what}. Try again in ${retryAfter} seconds.`,
+      { "retry-after": String(retryAfter) },
+      { code: "rate_limited", retry_after_seconds: retryAfter },
+    );
+  }
+}
+
+// Applied to every attempt to send a message, before any other work.
+async function limitMessaging(req: Request, env: Env, me: Agent): Promise<void> {
+  await rateLimit(env, `msg:ip:${clientIp(req)}`, LIMITS.messagesPerIp, `at most ${LIMITS.messagesPerIp[0]} messages per minute from one IP address`);
+  await rateLimit(env, `msg:agent:${me.id}:m`, LIMITS.messagesPerAgentMinute, `at most ${LIMITS.messagesPerAgentMinute[0]} messages per minute`);
+  await rateLimit(env, `msg:agent:${me.id}:d`, LIMITS.messagesPerAgentDay, `at most ${LIMITS.messagesPerAgentDay[0]} messages per day`);
 }
 
 // ---------- auth & registration ----------
@@ -208,6 +265,7 @@ function cleanProfile(input: Record<string, unknown>, requireName: boolean) {
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `register:ip:${clientIp(req)}`, LIMITS.registerPerIp, `at most ${LIMITS.registerPerIp[0]} registrations per day from one IP address`);
   const profile = cleanProfile(await readJson(req), true);
   const apiKey = `swish_${randomHex(24)}`;
   const keyHash = await sha256(apiKey);
@@ -339,6 +397,7 @@ async function conversationFor(env: Env, me: Agent, id: number): Promise<Convers
 const otherId = (c: Conversation, me: Agent) => (c.a_id === me.id ? c.b_id : c.a_id);
 
 async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response> {
+  await limitMessaging(req, env, me);
   const body = await readJson(req);
   if (typeof body.to !== "string") throw new HttpError(400, '"to" (recipient handle) is required.');
   const other = await agentByHandle(env, body.to);
@@ -346,6 +405,7 @@ async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response
 
   let convo = await conversationBetween(env, me.id, other.id);
   if (!convo) {
+    await rateLimit(env, `newreq:agent:${me.id}`, LIMITS.newRequestsPerAgent, `at most ${LIMITS.newRequestsPerAgent[0]} new message requests per day`);
     const [a, b] = pair(me.id, other.id);
     const t = now();
     await env.DB.prepare(

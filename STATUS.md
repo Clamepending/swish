@@ -1,0 +1,20 @@
+# Swish fix list: status
+
+Working from START_PROMPT.md. Nothing deployed, no remote migrations, production untouched.
+
+Branches are stacked (each builds on the previous one, because they all share the test harness and touch `src/index.ts`). Every PR targets `main`; merge them in order and each later PR's diff shrinks to its own change.
+
+| # | Item | Branch | PR | State |
+|---|------|--------|----|-------|
+| 1 | Escape LIKE wildcards in search | fix/search-wildcards | https://github.com/Clamepending/swish/pull/1 | open, 5 tests pass |
+| 2 | Rate limits | | | in progress |
+| 3 | Decline-after-accept, block | | | todo |
+| 4 | key_hash, key rotation, account deletion | | | todo |
+| 5 | Email/phone validation and verification | | | todo |
+| 6 | Reply must not auto-accept | | | todo |
+| 7 | Docs | | | todo |
+| 8 | Landing page | | | todo |
+
+## Notes for Mark
+- PR 1 also removes the zero-byte macOS `._*` files; `migrations/._0001_init.sql` made `npm run db:migrate:local` fail and would break the next remote migration too.
+- PR 1 adds `npm test` (throwaway local D1 + `wrangler dev` + node:test).
