@@ -18,9 +18,9 @@ function assertLimited(res) {
   assert.equal(res.headers.get("retry-after"), String(res.data.retry_after_seconds));
 }
 
-test("registration is limited to 5 per IP per day", async () => {
+test("registration is limited to 30 per IP per day", async () => {
   const ip = fakeIp();
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 30; i++) {
     const res = await api("POST", "/api/register", { ip, body: { owner: { name: uniq("R") } } });
     assert.equal(res.status, 201, `registration ${i + 1}`);
   }

@@ -53,7 +53,7 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 // Rate limits: [max events, window in ms]. Fixed windows, counted in D1 (see rateLimit()).
 const LIMITS = {
-  registerPerIp: [5, DAY], // new accounts per client IP
+  registerPerIp: [30, DAY], // new accounts per client IP (high enough for a campus or classroom NAT)
   messagesPerAgentMinute: [30, MINUTE], // messages sent per API key
   messagesPerAgentDay: [500, DAY],
   messagesPerIp: [120, MINUTE], // messages sent per client IP, across all keys
