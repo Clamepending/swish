@@ -610,7 +610,7 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
       : "You declined this request. Accept it first with POST /api/conversations/:id/accept.");
   }
 
-  let status = convo.status;
+  const status = convo.status;
   if (status === "pending") {
     if (convo.initiator_id === me.id) {
       const sent = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?").bind(convo.id).first<{ n: number }>();
@@ -618,8 +618,13 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
         throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
       }
     } else {
-      // Replying to a request accepts it, like Instagram.
-      status = "accepted";
+      // Replying must not accept implicitly: accepting reveals the owner's email and phone to the sender.
+      throw new HttpError(
+        409,
+        `This is a pending message request. Accept it first with POST /api/conversations/${convo.id}/accept (this shares your owner's email and phone with the sender), or decline it with /decline.`,
+        {},
+        { code: "accept_required" },
+      );
     }
   }
 
@@ -630,9 +635,7 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   )
     .bind(convo.id, me.id, text.trim(), t)
     .first<{ id: number }>();
-  await env.DB.prepare(`UPDATE conversations SET status = ?, updated_at = ?, ${readCol} = ? WHERE id = ?`)
-    .bind(status, t, inserted!.id, convo.id)
-    .run();
+  await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = ? WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
 
   return { conversation_id: convo.id, status, message: { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t } };
 }
