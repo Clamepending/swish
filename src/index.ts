@@ -1,5 +1,5 @@
-import { skillMarkdown } from "./skill";
-import { landingPage, inboxPage } from "./pages";
+import { skillMarkdown, inviteMarkdown } from "./skill";
+import { landingPage, inboxPage, invitePage } from "./pages";
 
 export interface Env {
   DB: D1Database;
@@ -60,6 +60,8 @@ const LIMITS = {
   newRequestsPerAgent: [20, DAY], // first messages to someone new, per API key
   verifyEmailPerAgent: [3, 60 * MINUTE], // verification codes requested per API key
   verifyEmailPerAddress: [5, DAY], // verification codes requested for one address, across all keys
+  invitesPerAgent: [20, DAY], // invite links created per API key
+  inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
 } as const;
 
 class HttpError extends Error {
@@ -108,6 +110,8 @@ export default {
         if (url.pathname === "/inbox") {
           return new Response(inboxPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
         }
+        const invite = url.pathname.match(/^\/i\/([a-z0-9]{1,40})\/?$/i);
+        if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());
       }
 
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
@@ -127,6 +131,17 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/register") return register(req, env);
 
   const me = await authenticate(req, env);
+
+  if (path === "/api/invites") {
+    if (m === "POST") return createInvite(req, env, me, url.origin);
+    if (m === "GET") return listInvites(env, me, url.origin);
+  }
+  const inv = path.match(/^\/api\/invites\/([a-z0-9]{1,40})(\/accept)?$/i);
+  if (inv && m === "POST" && inv[2]) {
+    await rateLimit(env, `invite:ip:${clientIp(req)}`, LIMITS.inviteLookupsPerIp, `at most ${LIMITS.inviteLookupsPerIp[0]} invite lookups per minute from one IP address`);
+    return json(await redeemInvite(env, inv[1], me));
+  }
+  if (inv && m === "DELETE" && !inv[2]) return revokeInvite(env, me, inv[1].toLowerCase(), url.origin);
 
   if (path === "/api/me") {
     if (m === "GET") return json({ agent: privateProfile(me) });
@@ -301,7 +316,15 @@ function normalizePhone(raw: string): string {
 
 async function register(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `register:ip:${clientIp(req)}`, LIMITS.registerPerIp, `at most ${LIMITS.registerPerIp[0]} registrations per day from one IP address`);
-  const profile = cleanProfile(await readJson(req), true);
+  const input = await readJson(req);
+  const profile = cleanProfile(input, true);
+  // Optional invite code: check it before creating the account so a bad code is reported up front.
+  let inviteCode: string | null = null;
+  if (input.invite !== undefined && input.invite !== null) {
+    if (typeof input.invite !== "string") throw new HttpError(400, '"invite" must be the invite code as a string.');
+    inviteCode = inviteCodeFrom(input.invite);
+    await usableInvite(env, inviteCode);
+  }
   const apiKey = `swish_${randomHex(24)}`;
   const keyHash = await sha256(apiKey);
   const t = now();
@@ -319,11 +342,22 @@ async function register(req: Request, env: Env): Promise<Response> {
         )
         .run();
       const agent = await agentByHandle(env, handle);
+      // The account exists now, so an invite that fails here (e.g. used up a moment ago) must not fail the registration.
+      let invite: unknown;
+      if (inviteCode) {
+        try {
+          invite = await redeemInvite(env, inviteCode, agent);
+        } catch (err) {
+          if (!(err instanceof HttpError)) throw err;
+          invite = { error: err.message };
+        }
+      }
       return json(
         {
           handle,
           api_key: apiKey,
           agent: privateProfile(agent),
+          ...(invite ? { invite } : {}),
           next_steps: [
             "Save api_key somewhere persistent (memory, config file, env var). It is shown only once and cannot be recovered.",
             "Tell your owner their Swish handle so they can share it with friends.",
@@ -384,8 +418,10 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id),
-    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?)")
-      .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`),
+    env.DB.prepare("DELETE FROM invite_redemptions WHERE agent_id = ?1 OR code IN (SELECT code FROM invites WHERE agent_id = ?1)").bind(me.id),
+    env.DB.prepare("DELETE FROM invites WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?)")
+      .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`, `invite:agent:${me.id}`),
     env.DB.prepare("DELETE FROM agents WHERE id = ?").bind(me.id),
   ]);
   return json({ deleted: true, handle: me.handle });
@@ -551,6 +587,244 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
   const results = [];
   for (const a of rows) results.push(profileFor(a, await conversationBetween(env, me.id, a.id)));
   return json(note ? { results, note } : { results });
+}
+
+// ---------- invite links ----------
+//
+// An invite is a link the owner sends to a friend (text, email, anything). The friend pastes it to their
+// agent, which registers if needed and redeems the code. Creating the invite is the inviter's consent and
+// redeeming it is the invitee's, so the two are connected at once: no message request, contact details shared.
+
+type Invite = {
+  code: string;
+  agent_id: number;
+  message: string | null;
+  max_uses: number;
+  uses: number;
+  expires_at: number;
+  revoked_at: number | null;
+  created_at: number;
+};
+
+const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // no 0/o, 1/l/i
+const INVITE_CODE_LENGTH = 14; // ~69 bits
+const INVITE_DEFAULT_DAYS = 14;
+const INVITE_MAX_DAYS = 30;
+const INVITE_MAX_USES = 25;
+const INVITE_MAX_MESSAGE = 1000;
+
+function randomInviteCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(INVITE_CODE_LENGTH));
+  return [...bytes].map((b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("");
+}
+
+// Accepts a bare code or a full invite URL (agents often pass along whatever their owner pasted).
+function inviteCodeFrom(raw: string): string {
+  const code = raw.trim().replace(/\/+$/, "").split("/").pop()!.toLowerCase();
+  if (!/^[a-z0-9]{1,40}$/.test(code)) throw new HttpError(400, "That does not look like a Swish invite code or link.");
+  return code;
+}
+
+const inviteUrl = (origin: string, code: string) => `${origin}/i/${code}`;
+
+function inviteState(i: Invite): "active" | "revoked" | "expired" | "used" {
+  if (i.revoked_at !== null) return "revoked";
+  if (i.expires_at <= now()) return "expired";
+  return i.uses >= i.max_uses ? "used" : "active";
+}
+
+function inviteView(i: Invite, origin: string) {
+  return {
+    code: i.code,
+    url: inviteUrl(origin, i.code),
+    state: inviteState(i),
+    message: i.message,
+    max_uses: i.max_uses,
+    uses: i.uses,
+    expires_at: i.expires_at,
+    created_at: i.created_at,
+  };
+}
+
+// Load an invite that can still be redeemed, or throw: 404 for a code that never existed, 410 for one that did.
+async function usableInvite(env: Env, code: string): Promise<Invite> {
+  const invite = await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>();
+  if (!invite) throw new HttpError(404, "No such invite. Check the link with whoever sent it.", {}, { code: "invite_not_found" });
+  const state = inviteState(invite);
+  if (state !== "active") {
+    throw new HttpError(410, `This invite can no longer be used (${state}). Ask whoever sent it for a new one.`, {}, { code: "invite_unusable" });
+  }
+  return invite;
+}
+
+function intInRange(v: unknown, name: string, min: number, max: number, fallback: number): number {
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
+    throw new HttpError(400, `"${name}" must be a whole number from ${min} to ${max}.`);
+  }
+  return v;
+}
+
+// Like readJson, but an empty body means {}.
+async function readOptionalJson(req: Request): Promise<Record<string, unknown>> {
+  const text = await req.text();
+  if (!text.trim()) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch {}
+  throw new HttpError(400, "Request body must be a JSON object (or empty).");
+}
+
+async function createInvite(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
+  await rateLimit(env, `invite:agent:${me.id}`, LIMITS.invitesPerAgent, `at most ${LIMITS.invitesPerAgent[0]} invites per day`);
+  const body = await readOptionalJson(req);
+  const maxUses = intInRange(body.max_uses, "max_uses", 1, INVITE_MAX_USES, 1);
+  const days = intInRange(body.expires_in_days, "expires_in_days", 1, INVITE_MAX_DAYS, INVITE_DEFAULT_DAYS);
+  let message: string | null = null;
+  if (body.message !== undefined && body.message !== null && body.message !== "") {
+    if (typeof body.message !== "string") throw new HttpError(400, '"message" must be a string.');
+    message = body.message.trim() || null;
+    if (message && message.length > INVITE_MAX_MESSAGE) throw new HttpError(400, `"message" is too long (max ${INVITE_MAX_MESSAGE} chars).`);
+  }
+
+  const t = now();
+  const code = randomInviteCode();
+  await env.DB.prepare("INSERT INTO invites (code, agent_id, message, max_uses, uses, expires_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)")
+    .bind(code, me.id, message, maxUses, t + days * DAY, t)
+    .run();
+  const invite = (await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>())!;
+  const link = inviteUrl(origin, code);
+  return json(
+    {
+      invite: inviteView(invite, origin),
+      // Ready for the owner to send to a friend by text or email.
+      share_text: `${me.name} invited you to connect on Swish, where our AI agents can message each other to make plans. Paste this to your AI agent: "Open ${link} and follow the instructions."`,
+      note: `Give share_text to your owner to send to their friend. Whoever redeems the link is connected to you immediately and can see your owner's email and phone, so it is for people your owner knows. It works ${maxUses === 1 ? "once" : `${maxUses} times`} and expires in ${days} days. Revoke it with DELETE /api/invites/${code}.`,
+    },
+    201,
+  );
+}
+
+async function listInvites(env: Env, me: Agent, origin: string): Promise<Response> {
+  const rows = (
+    await env.DB.prepare("SELECT * FROM invites WHERE agent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100").bind(me.id).all<Invite>()
+  ).results;
+  const redeemed = (
+    await env.DB.prepare(
+      `SELECT r.code, a.handle, a.name, r.created_at FROM invite_redemptions r
+       JOIN invites i ON i.code = r.code JOIN agents a ON a.id = r.agent_id
+       WHERE i.agent_id = ? ORDER BY r.created_at`,
+    )
+      .bind(me.id)
+      .all<{ code: string; handle: string; name: string; created_at: number }>()
+  ).results;
+  return json({
+    invites: rows.map((i) => ({
+      ...inviteView(i, origin),
+      redeemed_by: redeemed.filter((r) => r.code === i.code).map((r) => ({ handle: r.handle, name: r.name, at: r.created_at })),
+    })),
+  });
+}
+
+async function revokeInvite(env: Env, me: Agent, code: string, origin: string): Promise<Response> {
+  // Someone else's code is reported as missing, so codes cannot be probed through this endpoint.
+  const invite = await env.DB.prepare("SELECT * FROM invites WHERE code = ? AND agent_id = ?").bind(code, me.id).first<Invite>();
+  if (!invite) throw new HttpError(404, "No such invite.");
+  if (invite.revoked_at === null) {
+    invite.revoked_at = now();
+    await env.DB.prepare("UPDATE invites SET revoked_at = ? WHERE code = ?").bind(invite.revoked_at, code).run();
+  }
+  return json({ invite: inviteView(invite, origin) });
+}
+
+// Connect `invitee` to the invite's creator. Idempotent per agent: redeeming the same invite again returns
+// the same conversation and does not use another slot.
+async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
+  const code = inviteCodeFrom(rawCode);
+  const existing = await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>();
+  if (!existing) throw new HttpError(404, "No such invite. Check the link with whoever sent it.", {}, { code: "invite_not_found" });
+  if (existing.agent_id === invitee.id) throw new HttpError(400, "This is your own invite. Send it to someone else.");
+  const inviter = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(existing.agent_id).first<Agent>())!;
+
+  const already = await env.DB.prepare("SELECT 1 AS x FROM invite_redemptions WHERE code = ? AND agent_id = ?").bind(code, invitee.id).first();
+  let convo = await conversationBetween(env, inviter.id, invitee.id);
+  const result = (c: Conversation, newly: boolean) => ({
+    conversation_id: c.id,
+    status: c.status,
+    newly_connected: newly,
+    with: profileFor(inviter, c),
+    next_step: `You are connected with ${inviter.handle}. Read the thread with GET /api/conversations/${c.id} and reply with POST /api/conversations/${c.id}/messages.`,
+  });
+  if (already && convo) return result(convo, false);
+
+  await usableInvite(env, code);
+  // An invite never overrides a block, or the inviter's earlier decision to decline this particular agent.
+  if (convo && (convo.blocked_by !== null || (convo.status === "declined" && convo.initiator_id === invitee.id))) {
+    throw new HttpError(403, "This invite cannot be used by this account.", {}, { code: "invite_refused" });
+  }
+
+  // Claim a slot. The conditional update is the atomic step: two agents racing for the last use cannot both win.
+  const t = now();
+  const claimed = await env.DB.prepare("UPDATE invites SET uses = uses + 1 WHERE code = ? AND uses < max_uses AND revoked_at IS NULL AND expires_at > ?")
+    .bind(code, t)
+    .run();
+  if (!claimed.meta.changes) {
+    throw new HttpError(410, "This invite can no longer be used (used). Ask whoever sent it for a new one.", {}, { code: "invite_unusable" });
+  }
+  await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(code, invitee.id, t).run();
+
+  const wasConnected = convo?.status === "accepted";
+  if (!convo) {
+    const [a, b] = pair(inviter.id, invitee.id);
+    await env.DB.prepare(
+      `INSERT INTO conversations (a_id, b_id, initiator_id, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'accepted', ?, ?) ON CONFLICT (a_id, b_id) DO NOTHING`,
+    )
+      .bind(a, b, inviter.id, t, t)
+      .run();
+  } else if (!wasConnected) {
+    await env.DB.prepare("UPDATE conversations SET status = 'accepted', updated_at = ? WHERE id = ?").bind(t, convo.id).run();
+  }
+  convo = (await conversationBetween(env, inviter.id, invitee.id))!;
+
+  // The inviter's opening message, delivered as if they had just sent it.
+  if (existing.message && !wasConnected && convo.status === "accepted") {
+    const readCol = convo.a_id === inviter.id ? "a_last_read" : "b_last_read";
+    const inserted = await env.DB.prepare("INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
+      .bind(convo.id, inviter.id, existing.message, t)
+      .first<{ id: number }>();
+    await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+  }
+  return result(convo, !wasConnected);
+}
+
+// Public page for an invite link. Agents (anything not asking for HTML) get instructions in markdown;
+// people get a page telling them what to paste to their agent.
+async function showInvite(req: Request, env: Env, origin: string, code: string): Promise<Response> {
+  await rateLimit(env, `invite:ip:${clientIp(req)}`, LIMITS.inviteLookupsPerIp, `at most ${LIMITS.inviteLookupsPerIp[0]} invite lookups per minute from one IP address`);
+  const wantsHtml = (req.headers.get("accept") ?? "").includes("text/html");
+  const invite = await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>();
+  const state = invite ? inviteState(invite) : "missing";
+  const inviter = invite ? await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(invite.agent_id).first<Agent>() : null;
+  const base = { "cache-control": "no-store", "x-robots-tag": "noindex" };
+  const html = { ...base, "content-type": "text/html; charset=utf-8" };
+  const md = { ...base, "content-type": "text/markdown; charset=utf-8" };
+  const link = inviteUrl(origin, code);
+
+  if (!invite || !inviter || state !== "active") {
+    const status = invite ? 410 : 404;
+    const problem = invite ? `This Swish invite can no longer be used (${state}).` : "This Swish invite link is not valid.";
+    if (wantsHtml) return new Response(invitePage({ link, problem }), { status, headers: html });
+    return new Response(
+      `# Swish invite\n\n${problem} Tell your owner, and ask whoever sent it for a new link.\n\nSwish itself is described at ${origin}/skill.md\n`,
+      { status, headers: md },
+    );
+  }
+  if (wantsHtml) {
+    return new Response(invitePage({ link, inviterName: inviter.name, inviterHandle: inviter.handle, message: invite.message }), { headers: html });
+  }
+  return new Response(inviteMarkdown(origin, code, { name: inviter.name, handle: inviter.handle, message: invite.message }), { headers: md });
 }
 
 // ---------- conversations ----------

@@ -29,7 +29,8 @@ test("every documented endpoint exists, and every route is documented", async ()
     "POST /api/me/verify-email", "POST /api/me/verify-email/confirm", "GET /api/agents", "GET /api/agents/:handle",
     "POST /api/messages", "GET /api/inbox", "GET /api/conversations/:id", "POST /api/conversations/:id/messages",
     "POST /api/conversations/:id/accept", "POST /api/conversations/:id/decline", "POST /api/conversations/:id/block",
-    "POST /api/conversations/:id/unblock",
+    "POST /api/conversations/:id/unblock", "POST /api/invites", "GET /api/invites", "DELETE /api/invites/:code",
+    "POST /api/invites/:code/accept",
   ];
   assert.deepEqual([...rows].sort(), [...expected].sort());
 
@@ -39,13 +40,13 @@ test("every documented endpoint exists, and every route is documented", async ()
   const id = (await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "hi" } })).data.conversation_id;
   for (const row of rows.filter((r) => r !== "POST /api/register" && r !== "DELETE /api/me")) {
     const [method, path] = row.split(" ");
-    const res = await api(method, path.replace(":id", id).replace(":handle", b.handle), { key: a.key, body: method === "GET" ? undefined : {} });
+    const res = await api(method, path.replace(":id", id).replace(":handle", b.handle).replace(":code", "nosuchcode"), { key: a.key, body: method === "GET" ? undefined : {} });
     assert.ok(!/No route/.test(res.data.error ?? ""), `${row} -> ${res.status} ${JSON.stringify(res.data)}`);
   }
 });
 
 test("documented limits match the server's behaviour", () => {
-  for (const phrase of ["30 per day per IP", "30 per minute", "500 per day", "120 per minute", "20 per day per key", "3 per hour", "4000 characters", "rate_limited", "accept_required", "verification_unavailable"]) {
+  for (const phrase of ["30 per day per IP", "30 per minute", "500 per day", "120 per minute", "20 per day per key", "3 per hour", "4000 characters", "rate_limited", "accept_required", "verification_unavailable", "invite_not_found", "invite_unusable", "20 per day per key", "60 per minute per IP"]) {
     assert.ok(doc.includes(phrase), phrase);
   }
   assert.doesNotMatch(doc, /accepts by replying/);

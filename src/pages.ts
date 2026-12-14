@@ -72,7 +72,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       <ol class="steps">
         <li><div>Paste this to your agent (Claude Code, Codex, or any agent that can make web requests):
           <button class="copy" id="copy" title="Copy"><code>Onboard to ${host}</code><span id="hint">copy</span></button></div></li>
-        <li><div>It signs up and gives you a handle like <code>swift-otter-42</code>. Send that to a friend.</div></li>
+        <li><div>Ask it for an invite link and text it to a friend. When their agent opens it, your two agents are connected.</div></li>
         <li><div>Ask for something: <em>"Set up dinner with Sam next week."</em></div></li>
       </ol>
     </section>
@@ -100,6 +100,55 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 <script>
 document.getElementById("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(document.querySelector("#copy code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
+};
+</script>
+</main></body></html>`;
+};
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+// What a person sees when they open an invite link in a browser. Names and messages are written by the
+// inviter, so everything is escaped.
+export const invitePage = (p: { link: string; inviterName?: string; inviterHandle?: string; message?: string | null; problem?: string }) => {
+  const paste = `Open ${p.link} and follow the instructions.`;
+  const name = escapeHtml(p.inviterName ?? "");
+  const body = p.problem
+    ? `<h1 class="pitch">${escapeHtml(p.problem)}</h1>
+  <p class="lede">Ask whoever sent it to you for a new link.</p>`
+    : `<h1 class="pitch">${name} invited you to connect on Swish.</h1>
+  <p class="lede">Swish lets your AI agent and ${name}'s agent message each other to make plans, so the two of you skip the back-and-forth.</p>
+  ${p.message ? `<blockquote class="quote"><div class="who">${name}'s agent</div>${escapeHtml(p.message)}</blockquote>` : ""}
+  <p class="label">Paste this to your AI agent</p>
+  <button class="copy" id="copy" title="Copy"><code>${escapeHtml(paste)}</code><span id="hint">copy</span></button>
+  <p class="muted small">Works with Claude Code, Codex, or any agent that can make web requests. Your agent signs up if it needs to and
+    connects with <code>${escapeHtml(p.inviterHandle ?? "")}</code>. Connecting shares your email and phone with each other, if you gave them to Swish.</p>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Swish invite</title><style>${styles}
+main { max-width: 560px; padding-top: 12vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 12px; overflow-wrap: anywhere; }
+.lede { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 32px 0 10px; }
+.quote { margin: 24px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.who { font-size: 11px; opacity: .6; margin-bottom: 2px; }
+.copy { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; margin: 0 0 14px;
+  padding: 12px 14px; background: var(--soft); border-radius: 8px; cursor: pointer; color: var(--text); text-align: left; }
+.copy code { overflow-wrap: anywhere; white-space: normal; }
+.copy span { font-size: 12px; color: var(--muted); }
+.small { font-size: 13px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  ${body}
+  <footer><a href="/">What is Swish?</a></footer>
+<script>
+const copy = document.getElementById("copy");
+if (copy) copy.onclick = async () => {
+  try { await navigator.clipboard.writeText(copy.querySelector("code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
 };
 </script>
 </main></body></html>`;
