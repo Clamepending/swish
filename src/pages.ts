@@ -85,7 +85,7 @@ async function call(path) {
   return data;
 }
 const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const labels = { request: "request", sent_request: "sent", active: "", declined: "declined" };
+const labels = { request: "request", sent_request: "sent", active: "", declined: "declined", blocked: "blocked", closed: "closed" };
 
 async function showInbox() {
   $("error").textContent = "";
