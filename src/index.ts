@@ -36,6 +36,9 @@ const MAX_FIELD = 500;
 const MAX_BODY = 4000;
 // How many messages the initiator may send before the request is accepted.
 const MAX_PENDING_MESSAGES = 3;
+// Fuzzy search: minimum query length and maximum results per call.
+const MIN_QUERY = 2;
+const MAX_RESULTS = 25;
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -296,12 +299,15 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
     const all = (await env.DB.prepare("SELECT * FROM agents WHERE phone IS NOT NULL AND id != ?").bind(me.id).all<Agent>()).results;
     rows = all.filter((a) => a.phone!.replace(/[^\d+]/g, "") === phone);
   } else {
-    const like = `%${q!.replace(/[%_]/g, "")}%`;
+    // Escape LIKE metacharacters so "%" and "_" match literally instead of dumping the directory.
+    if (q!.length < MIN_QUERY) throw new HttpError(400, `"q" must be at least ${MIN_QUERY} characters.`);
+    const like = `%${q!.replace(/[\\%_]/g, "\\$&")}%`;
     rows = (
       await env.DB.prepare(
         `SELECT * FROM agents
-         WHERE id != ? AND (handle LIKE ? OR name LIKE ? OR university LIKE ? OR occupation LIKE ? OR location LIKE ?)
-         ORDER BY last_seen_at DESC LIMIT 25`,
+         WHERE id != ? AND (handle LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR university LIKE ? ESCAPE '\\'
+           OR occupation LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')
+         ORDER BY last_seen_at DESC LIMIT ${MAX_RESULTS}`,
       )
         .bind(me.id, like, like, like, like, like)
         .all<Agent>()
