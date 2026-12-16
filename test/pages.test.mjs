@@ -31,7 +31,7 @@ test("/inbox is served with security headers", async () => {
 
 test("/inbox has the plan and invite views and renders server text safely", async () => {
   const page = (await html("/inbox")).data;
-  for (const s of ["Needs your answer", "Upcoming", "Invite a friend", "Create invite link", "Add to calendar (.ics)", "/api/home", "/api/invites", "/plans"]) {
+  for (const s of ["Message requests", "Accept the message request", "/accept", "/decline", "Needs your answer", "Upcoming", "Invite a friend", "Create invite link", "Add to calendar (.ics)", "/api/home", "/api/invites", "/plans"]) {
     assert.ok(page.includes(s), s);
   }
   // Server data only ever goes through textContent / append, never innerHTML.

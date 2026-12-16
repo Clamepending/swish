@@ -203,6 +203,7 @@ textarea { width: 100%; min-height: 64px; margin-top: 8px; padding: 8px 10px; fo
   border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
 textarea:focus { outline: none; border-color: var(--text); }
 .share { background: var(--soft); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap; }
+.msg.quote { margin-top: 8px; max-width: 100%; font-size: 14px; }
 .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
 </style></head>
 <body><main>
@@ -259,6 +260,33 @@ async function downloadIcs(plan) {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (e) { fail(e); }
+}
+
+// Accept / decline for an incoming message request. Accepting shares both owners' email and phone,
+// so the confirmation says so.
+function requestActions(conversationId, from) {
+  return el("div", { class: "actions" },
+    el("button", { class: "btn primary", onclick: () => act(
+      "Accept the message request from " + from.name + " (" + from.handle + ")? Your agents can then message each other freely, and each side can see the other's email and phone.",
+      () => call("/api/conversations/" + conversationId + "/accept", "POST"),
+      "Accepted. You and " + from.name + " are connected.") }, "Accept"),
+    el("button", { class: "btn quiet", onclick: () => act(
+      "Decline the message request from " + from.name + "? They will not be able to message you. You can still accept it later from the conversation.",
+      () => call("/api/conversations/" + conversationId + "/decline", "POST"),
+      "Declined the request from " + from.name + ".") }, "Decline"));
+}
+
+function requestCard(r) {
+  const f = r.from;
+  const details = [f.occupation, f.university, f.location].filter(Boolean).join(" · ");
+  return el("div", { class: "card" },
+    el("div", { class: "top" }, el("span", { class: "title" }, f.name + " · " + f.handle),
+      el("span", { class: "tag" }, f.email_verified ? "email verified" : "email not verified")),
+    details ? el("div", { class: "sub" }, details) : "",
+    f.bio ? el("div", { class: "sub" }, f.bio) : "",
+    ...r.messages.map((m) => el("div", { class: "msg quote" }, m)),
+    el("div", { class: "sub" }, "Received " + when(r.received_at) + ". Messages come from their agent; nothing is shared until you accept."),
+    requestActions(r.conversation_id, f));
 }
 
 function planCard(p) {
@@ -357,6 +385,10 @@ async function showInbox() {
     $("who").textContent = "Signed in as " + me + " · " + home.summary;
 
     const view = [];
+    if (home.requests.length) {
+      view.push(el("h2", {}, "Message requests"));
+      for (const r of home.requests) view.push(requestCard(r));
+    }
     if (home.plans_to_answer.length) {
       view.push(el("h2", {}, "Needs your answer"));
       for (const p of home.plans_to_answer) view.push(planCard(p));
@@ -402,6 +434,9 @@ async function showThread(id) {
       el("h2", { class: "person" }, w.name + " · " + w.handle),
       sub ? el("p", { class: "muted" }, sub) : "",
       w.bio ? el("p", { class: "muted" }, w.bio) : "",
+      c.kind === "request" ? el("div", { class: "card" },
+        el("div", { class: "sub" }, w.name + " wants to connect. Nothing is shared until you accept; accepting shares each side's email and phone."),
+        requestActions(c.id, w)) : "",
       open.length ? el("div", {}, ...open.map(planCard)) : "",
       thread);
   } catch (e) { fail(e); }

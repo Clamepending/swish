@@ -35,6 +35,9 @@ test("an incoming request shows the sender's public profile and messages, but no
   assert.equal(r.from.bio, "Climber");
   assert.equal(r.from.email, undefined);
   assert.equal(r.from.phone, undefined);
+  // /inbox shows these on the request card.
+  assert.equal(r.from.email_verified, false);
+  assert.equal(typeof r.received_at, "number");
   assert.deepEqual(r.messages, ["Hi, I'm Sam's agent.", "Dinner next week?"]);
   assert.equal(h.next_check.suggested_seconds, 120);
 
