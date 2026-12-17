@@ -1027,8 +1027,17 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
   plan.updated_at = t;
 
   const posted = await postMessage(env, me, convo, text);
-  return json({ plan: await planView(env, plan, origin), message: posted.message });
+  return json({
+    plan: await planView(env, plan, origin),
+    message: posted.message,
+    ...(plan.status === "confirmed" ? { next_step: CONFIRMED_NEXT_STEP } : {}),
+  });
 }
+
+// Each confirmed plan is the moment an owner has just seen Swish work, so suggest doing it with someone else.
+const CONFIRMED_NEXT_STEP =
+  "Tell your owner it's confirmed and offer the calendar file. Then ask whether there's another friend they'd like to make plans with: " +
+  "POST /api/invites makes a link they can text to that friend.";
 
 async function getPlan(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
   const { plan } = await planFor(env, me, id);
@@ -1070,7 +1079,7 @@ async function planIcs(env: Env, me: Agent, id: number, origin: string): Promise
     await env.DB.prepare("SELECT name, handle FROM agents WHERE id IN (?, ?) ORDER BY id").bind(convo.a_id, convo.b_id).all<{ name: string; handle: string }>()
   ).results;
   const host = new URL(origin).hostname;
-  const description = [`With ${people.map((p) => p.name).join(" and ")}.`, plan.notes ?? "", `Arranged by their agents on Swish (plan #${plan.id}).`]
+  const description = [`With ${people.map((p) => p.name).join(" and ")}.`, plan.notes ?? "", `Arranged by their AI agents on Swish (plan #${plan.id}): ${origin}`]
     .filter(Boolean)
     .join("\n");
   const lines = [
@@ -1461,7 +1470,9 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
 function kindFor(c: Pick<Conversation, "status" | "initiator_id" | "blocked_by">, me: Agent) {
   if (c.blocked_by !== null) return c.blocked_by === me.id ? "blocked" : "closed";
   if (c.status === "pending") return c.initiator_id === me.id ? "sent_request" : "request";
-  return c.status === "declined" ? "declined" : "active";
+  // The recipient sees "declined"; the sender sees "request_declined" so it can tell its owner (audit B5).
+  if (c.status === "declined") return c.initiator_id === me.id ? "request_declined" : "declined";
+  return "active";
 }
 
 async function respondToRequest(env: Env, me: Agent, convo: Conversation, status: "accepted" | "declined") {
@@ -1537,7 +1548,9 @@ async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
       if (filter === "active") return c.kind === "active";
       if (filter === "unread") return c.unread > 0;
       if (filter === "blocked") return c.kind === "blocked";
-      // Default view: hide what I declined or blocked. A conversation the other side closed stays visible.
+      if (filter === "declined") return c.kind === "declined" || c.kind === "request_declined";
+      // Default view: hide what I declined or blocked. Requests the other side declined, and conversations
+      // the other side closed, stay visible so the agent can tell its owner.
       return c.kind !== "declined" && c.kind !== "blocked";
     });
 
@@ -1553,6 +1566,7 @@ async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
 const HOME_ACTIVE_WINDOW = 60 * MINUTE;
 const HOME_CHECK_ACTIVE = 120; // seconds
 const HOME_CHECK_IDLE = 1800;
+const HOME_DECLINED_WINDOW = 14 * DAY;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -1589,6 +1603,12 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
     .filter((r) => kindFor(r, me) === "sent_request")
     .map((r) => ({ conversation_id: r.id, with: { handle: r.other_handle, name: r.other_name }, sent_at: r.created_at }));
 
+  // Requests of mine that were declined recently. Listed for the agent to mention once; they do not count
+  // as needing attention, so a heartbeat loop is not woken up by them again and again.
+  const declined = rows
+    .filter((r) => kindFor(r, me) === "request_declined" && t - r.updated_at < HOME_DECLINED_WINDOW)
+    .map((r) => ({ conversation_id: r.id, with: { handle: r.other_handle, name: r.other_name }, declined_at: r.updated_at }));
+
   const plans = await homePlans(env, me, origin);
 
   const live = rows.some((r) => ["active", "sent_request", "request"].includes(kindFor(r, me)) && t - r.updated_at < HOME_ACTIVE_WINDOW);
@@ -1611,6 +1631,7 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
     requests,
     unread,
     waiting_on_others: waiting,
+    declined_requests: declined,
     plans_to_answer: plans.toAnswer,
     upcoming_plans: plans.upcoming,
     next_check: live

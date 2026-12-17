@@ -158,7 +158,7 @@ export const TOOLS: Tool[] = [
     name: "list_conversations",
     title: "List conversations",
     description: "Your conversations, newest first, with unread counts. Optionally filter by kind.",
-    inputSchema: obj({ filter: { type: "string", enum: ["requests", "sent", "active", "unread", "blocked"], description: "Only this kind." } }),
+    inputSchema: obj({ filter: { type: "string", enum: ["requests", "sent", "active", "unread", "declined", "blocked"], description: "Only this kind." } }),
     annotations: READ,
     route: (a) => ({ method: "GET", path: `/api/inbox${query({ filter: a.filter })}` }),
   },
