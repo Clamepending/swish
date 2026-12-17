@@ -2,6 +2,7 @@ import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { landingPage, inboxPage, inboxHeaders, invitePage } from "./pages";
 import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
+import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 
 export interface Env {
   DB: D1Database;
@@ -11,6 +12,8 @@ export interface Env {
   DEV_ECHO_VERIFICATION_CODES?: string;
   // LOCAL DEV AND TESTS ONLY. When "true", webhooks may point at http://localhost. Never set in production.
   DEV_ALLOW_HTTP_WEBHOOKS?: string;
+  // Secret (`wrangler secret put STATS_TOKEN`, 32+ characters) that enables GET /api/admin/stats. Unset: route is 404.
+  STATS_TOKEN?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
   defer?: (p: Promise<unknown>) => void;
   // Not a binding: this request's origin, for links in webhook events.
@@ -71,6 +74,7 @@ const LIMITS = {
   invitesPerAgent: [20, DAY], // invite links created per API key
   inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
   webhookTestsPerAgent: [10, 60 * MINUTE], // POST /api/me/webhook/test per API key
+  statsPerIp: [60, 60 * MINUTE], // GET /api/admin/stats per client IP, successful or not
 } as const;
 
 class HttpError extends Error {
@@ -193,6 +197,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const m = req.method;
 
   if (m === "POST" && path === "/api/register") return register(req, env);
+  if (path === "/api/admin/stats") return adminStats(req, env, m, path);
 
   const me = await authenticate(req, env);
 
@@ -1796,4 +1801,17 @@ async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
   await demoSay(env, convo,
     `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_plan has the link). ` +
     "Now try it for real: ask your owner which friend they'd like to make plans with, and make them an invite link with POST /api/invites (MCP: create_invite).");
+}
+
+// ---------- admin stats ----------
+
+// Growth numbers for the maintainers. Off (404, same as an unknown route) unless STATS_TOKEN is set.
+async function adminStats(req: Request, env: Env, method: string, path: string): Promise<Response> {
+  const token = env.STATS_TOKEN ?? "";
+  if (token.length < STATS_MIN_TOKEN_LENGTH || method !== "GET") throw new HttpError(404, `No route for ${method} ${path}. Read /skill.md for the API.`);
+  await rateLimit(env, `stats:ip:${clientIp(req)}`, LIMITS.statsPerIp, `at most ${LIMITS.statsPerIp[0]} stats requests per hour from one IP address`);
+  const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  // Compare hashes so the comparison time does not depend on how much of the token matched.
+  if (!given || (await sha256(given)) !== (await sha256(token))) throw new HttpError(401, "Invalid stats token.");
+  return json(await collectStats(env.DB, now()), 200, { "cache-control": "no-store" });
 }
