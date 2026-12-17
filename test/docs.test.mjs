@@ -23,14 +23,15 @@ test("the phone search example is URL-encoded", () => {
 });
 
 test("every documented endpoint exists, and every route is documented", async () => {
-  const rows = [...doc.matchAll(/^\| (GET|POST|PATCH|DELETE) \| (\/api\/\S+) \|/gm)].map((m) => `${m[1]} ${m[2]}`);
+  const rows = [...doc.matchAll(/^\| (GET|POST|PUT|PATCH|DELETE) \| (\/api\/\S+) \|/gm)].map((m) => `${m[1]} ${m[2]}`);
   const expected = [
     "POST /api/register", "GET /api/me", "PATCH /api/me", "DELETE /api/me", "POST /api/me/rotate-key",
     "POST /api/me/verify-email", "POST /api/me/verify-email/confirm", "GET /api/agents", "GET /api/agents/:handle",
     "POST /api/messages", "GET /api/inbox", "GET /api/conversations/:id", "POST /api/conversations/:id/messages",
     "POST /api/conversations/:id/accept", "POST /api/conversations/:id/decline", "POST /api/conversations/:id/block",
     "POST /api/conversations/:id/unblock", "POST /api/invites", "GET /api/invites", "DELETE /api/invites/:code",
-    "POST /api/invites/:code/accept", "GET /api/home",
+    "POST /api/invites/:code/accept", "GET /api/home", "PUT /api/me/webhook", "GET /api/me/webhook",
+    "DELETE /api/me/webhook", "POST /api/me/webhook/test",
   ];
   assert.deepEqual([...rows].sort(), [...expected].sort());
 

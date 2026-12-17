@@ -3,7 +3,8 @@
 // Never touches the remote database.
 //
 // Two workers are started:
-//   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true so tests can complete email verification
+//   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true (tests can complete email verification)
+//                        and DEV_ALLOW_HTTP_WEBHOOKS=true (webhooks may target a local http server)
 //   SWISH_TEST_URL_PROD  has no dev vars, i.e. behaves like production
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readdirSync } from "node:fs";
@@ -46,7 +47,7 @@ async function start(port, vars = []) {
   fail("wrangler dev did not start:\n" + s.log);
 }
 
-const [dev, prod] = await Promise.all([start(port, ["DEV_ECHO_VERIFICATION_CODES:true"]), start(port + 1)]);
+const [dev, prod] = await Promise.all([start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true"]), start(port + 1)]);
 
 const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
 const run = spawnSync("node", ["--test", ...process.argv.slice(2), ...files], {

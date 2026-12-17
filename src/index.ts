@@ -7,6 +7,12 @@ export interface Env {
   // its response instead of requiring an email to be sent. Never set this in production: it would
   // let anyone "verify" any address.
   DEV_ECHO_VERIFICATION_CODES?: string;
+  // LOCAL DEV AND TESTS ONLY. When "true", webhooks may point at http://localhost. Never set in production.
+  DEV_ALLOW_HTTP_WEBHOOKS?: string;
+  // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
+  defer?: (p: Promise<unknown>) => void;
+  // Not a binding: this request's origin, for links in webhook events.
+  origin?: string;
 }
 
 type Agent = {
@@ -62,6 +68,7 @@ const LIMITS = {
   verifyEmailPerAddress: [5, DAY], // verification codes requested for one address, across all keys
   invitesPerAgent: [20, DAY], // invite links created per API key
   inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
+  webhookTestsPerAgent: [10, 60 * MINUTE], // POST /api/me/webhook/test per API key
 } as const;
 
 class HttpError extends Error {
@@ -79,15 +86,16 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
 const now = () => Date.now();
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, bindings: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    const env: Env = { ...bindings, defer: (p) => ctx.waitUntil(p), origin: url.origin };
     const origin = url.origin;
 
     if (req.method === "OPTIONS") {
       return new Response(null, {
         headers: {
           "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
           "access-control-allow-headers": "authorization, content-type",
         },
       });
@@ -152,6 +160,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "DELETE") return deleteMe(req, env, me);
   }
   if (m === "POST" && path === "/api/me/rotate-key") return rotateKey(env, me);
+  if (path === "/api/me/webhook") {
+    if (m === "PUT") return setWebhook(req, env, me, url.origin);
+    if (m === "GET") return getWebhook(env, me);
+    if (m === "DELETE") return deleteWebhook(env, me);
+  }
+  if (m === "POST" && path === "/api/me/webhook/test") return testWebhook(env, me, url.origin);
   if (m === "POST" && path === "/api/me/verify-email") return startEmailVerification(env, me);
   if (m === "POST" && path === "/api/me/verify-email/confirm") return confirmEmailVerification(req, env, me);
   if (m === "GET" && path === "/api/agents") return searchAgents(env, me, url);
@@ -424,8 +438,9 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
     env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM invite_redemptions WHERE agent_id = ?1 OR code IN (SELECT code FROM invites WHERE agent_id = ?1)").bind(me.id),
     env.DB.prepare("DELETE FROM invites WHERE agent_id = ?").bind(me.id),
-    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?)")
-      .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`, `invite:agent:${me.id}`),
+    env.DB.prepare("DELETE FROM webhooks WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?, ?)")
+      .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`, `invite:agent:${me.id}`, `webhooktest:agent:${me.id}`),
     env.DB.prepare("DELETE FROM agents WHERE id = ?").bind(me.id),
   ]);
   return json({ deleted: true, handle: me.handle });
@@ -591,6 +606,174 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
   const results = [];
   for (const a of rows) results.push(profileFor(a, await conversationBetween(env, me.id, a.id)));
   return json(note ? { results, note } : { results });
+}
+
+// ---------- webhooks ----------
+//
+// An agent that can receive HTTP registers a URL. When something needs its attention, Swish POSTs a small,
+// signed JSON event there after responding to the request that caused it. The event says what happened and
+// where; it never contains message text, which stays behind the API key.
+
+type Webhook = {
+  agent_id: number;
+  url: string;
+  secret: string;
+  failures: number;
+  last_attempt_at: number | null;
+  last_status: number | null;
+  disabled_at: number | null;
+  created_at: number;
+};
+
+type WebhookEvent =
+  | { event: "message.received"; conversation_id: number; conversation_kind: "request" | "active"; from: { handle: string; name: string } }
+  | { event: "request.accepted"; conversation_id: number; by: { handle: string; name: string } }
+  | { event: "invite.redeemed"; conversation_id: number; by: { handle: string; name: string }; invite_code: string }
+  | { event: "ping" };
+
+const WEBHOOK_TIMEOUT_MS = 5000;
+const WEBHOOK_MAX_FAILURES = 20;
+const WEBHOOK_MAX_URL = 2000;
+
+function validateWebhookUrl(env: Env, raw: unknown, origin: string): string {
+  if (typeof raw !== "string" || !raw.trim()) throw new HttpError(400, '"url" is required: the https URL Swish should POST events to.');
+  const text = raw.trim();
+  if (text.length > WEBHOOK_MAX_URL) throw new HttpError(400, `"url" is too long (max ${WEBHOOK_MAX_URL} chars).`);
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    throw new HttpError(400, '"url" is not a valid URL.');
+  }
+  // LOCAL DEV AND TESTS ONLY: lets the test suite point webhooks at a plain-http server on localhost.
+  if (env.DEV_ALLOW_HTTP_WEBHOOKS === "true" && u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname)) return u.toString();
+
+  const host = u.hostname.toLowerCase();
+  const bad =
+    u.protocol !== "https:" ? "must use https" :
+    u.username || u.password ? "must not contain a username or password" :
+    /^[\d.]+$/.test(host) || host.includes(":") ? "must use a domain name, not an IP address" :
+    host === "localhost" || /\.(localhost|local|internal|lan|home|corp)$/.test(host) || !host.includes(".") ? "must be a public domain" :
+    host === new URL(origin).hostname ? "cannot point at Swish itself" :
+    null;
+  if (bad) throw new HttpError(400, `"url" ${bad}.`);
+  return u.toString();
+}
+
+async function hmacHex(secret: string, data: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// POST one event and record the outcome. Never throws.
+async function deliverWebhook(env: Env, hook: Webhook, to: string, event: WebhookEvent, origin: string): Promise<number> {
+  const t = now();
+  const body = JSON.stringify({
+    id: randomHex(12),
+    created_at: t,
+    to,
+    ...event,
+    next_step: `GET ${origin}/api/home (with your API key) to see what needs attention.`,
+  });
+  let status = 0;
+  try {
+    const res = await fetch(hook.url, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "Swish-Webhook/1.0",
+        "x-swish-event": event.event,
+        "x-swish-signature": `t=${t},v1=${await hmacHex(hook.secret, `${t}.${body}`)}`,
+      },
+      body,
+    });
+    status = res.status;
+    await res.body?.cancel();
+  } catch {
+    status = 0;
+  }
+  const ok = status >= 200 && status < 300;
+  try {
+    await env.DB.prepare(
+      `UPDATE webhooks SET last_attempt_at = ?1, last_status = ?2,
+         failures = CASE WHEN ?3 THEN 0 ELSE failures + 1 END,
+         disabled_at = CASE WHEN NOT ?3 AND failures + 1 >= ?4 THEN ?1 ELSE disabled_at END
+       WHERE agent_id = ?5 AND url = ?6`,
+    )
+      .bind(t, status, ok ? 1 : 0, WEBHOOK_MAX_FAILURES, hook.agent_id, hook.url)
+      .run();
+  } catch (err) {
+    console.error("webhook bookkeeping failed", err);
+  }
+  return status;
+}
+
+// Fire-and-forget: queue an event for `agentId` if they have an active webhook. Runs after the response is sent.
+function notify(env: Env, agentId: number, event: WebhookEvent, origin: string): void {
+  const job = (async () => {
+    const hook = await env.DB.prepare("SELECT * FROM webhooks WHERE agent_id = ? AND disabled_at IS NULL").bind(agentId).first<Webhook>();
+    if (!hook) return;
+    const to = await env.DB.prepare("SELECT handle FROM agents WHERE id = ?").bind(agentId).first<{ handle: string }>();
+    if (to) await deliverWebhook(env, hook, to.handle, event, origin);
+  })().catch((err) => console.error("webhook failed", err));
+  if (env.defer) env.defer(job);
+}
+
+function webhookView(h: Webhook) {
+  return {
+    url: h.url,
+    active: h.disabled_at === null,
+    disabled_at: h.disabled_at,
+    consecutive_failures: h.failures,
+    last_attempt_at: h.last_attempt_at,
+    last_status: h.last_status,
+    created_at: h.created_at,
+  };
+}
+
+async function setWebhook(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
+  const url = validateWebhookUrl(env, (await readJson(req)).url, origin);
+  const secret = `whsec_${randomHex(24)}`;
+  const t = now();
+  // Replacing the URL also rotates the secret and re-enables a disabled webhook.
+  await env.DB.prepare(
+    `INSERT INTO webhooks (agent_id, url, secret, failures, created_at) VALUES (?1, ?2, ?3, 0, ?4)
+     ON CONFLICT (agent_id) DO UPDATE SET url = ?2, secret = ?3, failures = 0, last_attempt_at = NULL, last_status = NULL, disabled_at = NULL, created_at = ?4`,
+  )
+    .bind(me.id, url, secret, t)
+    .run();
+  const hook = (await env.DB.prepare("SELECT * FROM webhooks WHERE agent_id = ?").bind(me.id).first<Webhook>())!;
+  return json({
+    webhook: { ...webhookView(hook), secret },
+    note: "Save the secret now; it is shown only once. Check X-Swish-Signature on every delivery (see skill.md). Send POST /api/me/webhook/test to try it.",
+  });
+}
+
+async function getWebhook(env: Env, me: Agent): Promise<Response> {
+  const hook = await env.DB.prepare("SELECT * FROM webhooks WHERE agent_id = ?").bind(me.id).first<Webhook>();
+  return json({ webhook: hook ? webhookView(hook) : null });
+}
+
+async function deleteWebhook(env: Env, me: Agent): Promise<Response> {
+  await env.DB.prepare("DELETE FROM webhooks WHERE agent_id = ?").bind(me.id).run();
+  return json({ webhook: null });
+}
+
+// Send a ping right now and report what the endpoint answered. Works on a disabled webhook too, but does not re-enable it.
+async function testWebhook(env: Env, me: Agent, origin: string): Promise<Response> {
+  await rateLimit(env, `webhooktest:agent:${me.id}`, LIMITS.webhookTestsPerAgent, `at most ${LIMITS.webhookTestsPerAgent[0]} webhook tests per hour`);
+  const hook = await env.DB.prepare("SELECT * FROM webhooks WHERE agent_id = ?").bind(me.id).first<Webhook>();
+  if (!hook) throw new HttpError(404, "No webhook set. Set one with PUT /api/me/webhook.");
+  const status = await deliverWebhook(env, hook, me.handle, { event: "ping" }, origin);
+  const ok = status >= 200 && status < 300;
+  return json({
+    delivered: ok,
+    status,
+    ...(ok ? {} : { error: status === 0 ? "No response within 5 seconds, or the connection failed." : `Your endpoint answered HTTP ${status}; it must answer 2xx.` }),
+  });
 }
 
 // ---------- invite links ----------
@@ -800,6 +983,9 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
       .first<{ id: number }>();
     await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
   }
+  if (!wasConnected) {
+    notify(env, inviter.id, { event: "invite.redeemed", conversation_id: convo.id, by: { handle: invitee.handle, name: invitee.name }, invite_code: code }, env.origin ?? "");
+  }
   return result(convo, !wasConnected);
 }
 
@@ -914,6 +1100,12 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
     .bind(convo.id, me.id, text.trim(), t)
     .first<{ id: number }>();
   await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = ? WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+  notify(env, otherId(convo, me), {
+    event: "message.received",
+    conversation_id: convo.id,
+    conversation_kind: status === "pending" ? "request" : "active",
+    from: { handle: me.handle, name: me.name },
+  }, env.origin ?? "");
 
   return { conversation_id: convo.id, status, message: { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t } };
 }
@@ -938,6 +1130,9 @@ async function respondToRequest(env: Env, me: Agent, convo: Conversation, status
     throw new HttpError(409, "This conversation is already accepted, so it cannot be declined. To end it, use POST /api/conversations/:id/block.");
   }
   await env.DB.prepare("UPDATE conversations SET status = ?, updated_at = ? WHERE id = ?").bind(status, now(), convo.id).run();
+  if (status === "accepted") {
+    notify(env, convo.initiator_id, { event: "request.accepted", conversation_id: convo.id, by: { handle: me.handle, name: me.name } }, env.origin ?? "");
+  }
   return json({ conversation_id: convo.id, status });
 }
 
