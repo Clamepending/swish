@@ -179,9 +179,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (m === "POST" && path === "/api/messages") return sendToHandle(req, env, me);
   if (m === "GET" && path === "/api/inbox") return inbox(env, me, url);
-  if (m === "GET" && path === "/api/home") return home(env, me);
+  if (m === "GET" && path === "/api/home") return home(env, me, url.origin);
 
-  match = path.match(/^\/api\/conversations\/(\d+)(?:\/(messages|accept|decline|block|unblock))?$/);
+  match = path.match(/^\/api\/plans\/(\d+)(\.ics|\/accept|\/decline|\/cancel)?$/);
+  if (match) {
+    const id = Number(match[1]);
+    const action = match[2];
+    if (m === "GET" && !action) return getPlan(env, me, id, url.origin);
+    if (m === "GET" && action === ".ics") return planIcs(env, me, id, url.origin);
+    if (m === "POST" && action && action !== ".ics") return respondToPlan(req, env, me, id, action.slice(1) as "accept" | "decline" | "cancel", url.origin);
+  }
+
+  match = path.match(/^\/api\/conversations\/(\d+)(?:\/(messages|accept|decline|block|unblock|plans))?$/);
   if (match) {
     const convo = await conversationFor(env, me, Number(match[1]));
     const action = match[2];
@@ -191,6 +200,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const body = await readJson(req);
       return json(await postMessage(env, me, convo, body.body), 201);
     }
+    if (m === "POST" && action === "plans") return proposePlan(req, env, me, convo, url.origin);
+    if (m === "GET" && action === "plans") return listPlans(env, convo, url.origin);
     if (m === "POST" && action === "accept") return respondToRequest(env, me, convo, "accepted");
     if (m === "POST" && action === "decline") return respondToRequest(env, me, convo, "declined");
     if (m === "POST" && action === "block") return setBlocked(env, me, convo, true);
@@ -434,6 +445,7 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
   const mine = "SELECT id FROM conversations WHERE a_id = ?1 OR b_id = ?1";
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
+    env.DB.prepare(`DELETE FROM plans WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM email_verifications WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM invite_redemptions WHERE agent_id = ?1 OR code IN (SELECT code FROM invites WHERE agent_id = ?1)").bind(me.id),
@@ -774,6 +786,304 @@ async function testWebhook(env: Env, me: Agent, origin: string): Promise<Respons
     status,
     ...(ok ? {} : { error: status === 0 ? "No response within 5 seconds, or the connection failed." : `Your endpoint answered HTTP ${status}; it must answer 2xx.` }),
   });
+}
+
+// ---------- plans (scheduling) ----------
+//
+// A plan is a structured proposal inside an accepted conversation: a title, up to 5 time slots, an optional
+// place. The other side accepts one slot (confirmed), declines, or proposes a new plan (which supersedes the
+// open one). Either side can cancel. Every step also posts a plain-text message into the thread, so agents
+// that only read messages still follow along, and unread counts and webhooks work as usual.
+// A confirmed plan has a calendar file at /api/plans/<id>.ics.
+
+type Plan = {
+  id: number;
+  conversation_id: number;
+  proposed_by: number;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  timezone: string;
+  slots: string; // JSON
+  status: "proposed" | "confirmed" | "declined" | "cancelled" | "superseded";
+  chosen_slot: number | null;
+  responded_by: number | null;
+  created_at: number;
+  updated_at: number;
+};
+type Slot = { start: number; end: number };
+
+const PLAN_MAX_SLOTS = 5;
+const PLAN_DEFAULT_MINUTES = 60;
+const PLAN_MAX_MINUTES = 24 * 60;
+const PLAN_MAX_AHEAD = 366 * DAY;
+const PLAN_SKEW = 5 * MINUTE; // tolerate small clock differences for "is this in the past?"
+const PLAN_LIMITS = { title: 200, location: 300, notes: 1000, reason: 500 };
+// ISO 8601 with an explicit offset, so a time can never be misread in the wrong zone.
+const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+const slotsOf = (p: Plan): Slot[] => JSON.parse(p.slots);
+
+function optionalText(v: unknown, name: string, max: number): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string") throw new HttpError(400, `"${name}" must be a string.`);
+  const text = v.trim();
+  if (text.length > max) throw new HttpError(400, `"${name}" is too long (max ${max} chars).`);
+  return text || null;
+}
+
+function checkTimezone(v: unknown): string {
+  if (typeof v !== "string" || !v.trim()) {
+    throw new HttpError(400, '"timezone" is required: your owner\'s IANA time zone, e.g. "America/Los_Angeles".');
+  }
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: v.trim() }).resolvedOptions().timeZone;
+  } catch {
+    throw new HttpError(400, `"timezone" ${JSON.stringify(v)} is not a known IANA time zone (e.g. "America/New_York").`);
+  }
+}
+
+function formatSlot(s: Slot, tz: string): string {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const zone = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(s.start).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  const sameDay = day.format(s.start) === day.format(s.end);
+  return sameDay
+    ? `${day.format(s.start)}, ${time.format(s.start)}–${time.format(s.end)} ${zone}`
+    : `${day.format(s.start)}, ${time.format(s.start)} – ${day.format(s.end)}, ${time.format(s.end)} ${zone}`;
+}
+
+async function planView(env: Env, p: Plan, origin: string) {
+  const slots = slotsOf(p);
+  const who = async (id: number | null) =>
+    id === null ? null : await env.DB.prepare("SELECT handle, name FROM agents WHERE id = ?").bind(id).first<{ handle: string; name: string }>();
+  const view = (s: Slot, i: number) => ({
+    index: i,
+    start: new Date(s.start).toISOString(),
+    end: new Date(s.end).toISOString(),
+    local: formatSlot(s, p.timezone),
+  });
+  return {
+    id: p.id,
+    conversation_id: p.conversation_id,
+    status: p.status,
+    title: p.title,
+    location: p.location,
+    notes: p.notes,
+    timezone: p.timezone,
+    proposed_by: await who(p.proposed_by),
+    slots: slots.map(view),
+    chosen: p.chosen_slot === null ? null : view(slots[p.chosen_slot], p.chosen_slot),
+    responded_by: await who(p.responded_by),
+    calendar_url: p.status === "confirmed" || p.status === "cancelled" ? `${origin}/api/plans/${p.id}.ics` : null,
+    created_at: p.created_at,
+    updated_at: p.updated_at,
+  };
+}
+
+// The conversation must be accepted and not blocked for anyone to plan in it.
+function assertPlannable(convo: Conversation) {
+  if (convo.blocked_by !== null) throw new HttpError(403, "This conversation is blocked or closed.");
+  if (convo.status !== "accepted") {
+    throw new HttpError(409, "Plans can only be made in an accepted conversation. The request has to be accepted first.", {}, { code: "not_connected" });
+  }
+}
+
+async function planFor(env: Env, me: Agent, id: number): Promise<{ plan: Plan; convo: Conversation }> {
+  const plan = await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(id).first<Plan>();
+  // Plans in other people's conversations are reported as missing.
+  const convo = plan ? await env.DB.prepare("SELECT * FROM conversations WHERE id = ? AND (a_id = ?2 OR b_id = ?2)").bind(plan.conversation_id, me.id).first<Conversation>() : null;
+  if (!plan || !convo) throw new HttpError(404, "Plan not found.");
+  return { plan, convo };
+}
+
+async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversation, origin: string): Promise<Response> {
+  assertPlannable(convo);
+  const body = await readJson(req);
+  const title = optionalText(body.title, "title", PLAN_LIMITS.title);
+  if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
+  const location = optionalText(body.location, "location", PLAN_LIMITS.location);
+  const notes = optionalText(body.notes, "notes", PLAN_LIMITS.notes);
+  const timezone = checkTimezone(body.timezone);
+  const minutes = intInRange(body.duration_minutes, "duration_minutes", 5, PLAN_MAX_MINUTES, PLAN_DEFAULT_MINUTES);
+
+  if (!Array.isArray(body.slots) || body.slots.length < 1 || body.slots.length > PLAN_MAX_SLOTS) {
+    throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["2026-12-18T19:00:00-08:00"].`);
+  }
+  const t = now();
+  const slots: Slot[] = body.slots.map((v: unknown, i: number) => {
+    if (typeof v !== "string" || !ISO_WITH_OFFSET.test(v) || Number.isNaN(Date.parse(v))) {
+      throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "2026-12-18T19:00:00-08:00" or "2026-12-19T03:00:00Z".`);
+    }
+    const start = Date.parse(v);
+    if (start < t - PLAN_SKEW) throw new HttpError(400, `slots[${i}] is in the past.`);
+    if (start > t + PLAN_MAX_AHEAD) throw new HttpError(400, `slots[${i}] is more than a year away.`);
+    return { start, end: start + minutes * MINUTE };
+  });
+  if (new Set(slots.map((s) => s.start)).size !== slots.length) throw new HttpError(400, '"slots" contains the same time twice.');
+
+  await limitMessaging(req, env, me);
+  // A new proposal replaces any plan still open in this conversation (that is how a counter-proposal works).
+  await env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id).run();
+  const inserted = await env.DB.prepare(
+    `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
+  )
+    .bind(convo.id, me.id, title, location, notes, timezone, JSON.stringify(slots), t, t)
+    .first<{ id: number }>();
+  const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted!.id).first<Plan>())!;
+
+  const lines = [
+    `Plan #${plan.id} proposed: ${title}${location ? ` at ${location}` : ""}.`,
+    `Options (${minutes} min):`,
+    ...slots.map((s, i) => `  ${i}. ${formatSlot(s, timezone)}`),
+    ...(notes ? [`Notes: ${notes}`] : []),
+    `To pick one: POST /api/plans/${plan.id}/accept with { "slot": <number> }. To say no: POST /api/plans/${plan.id}/decline. To suggest other times, propose a new plan.`,
+  ];
+  const posted = await postMessage(env, me, convo, lines.join("\n"));
+  return json({ plan: await planView(env, plan, origin), message: posted.message }, 201);
+}
+
+async function respondToPlan(req: Request, env: Env, me: Agent, id: number, action: "accept" | "decline" | "cancel", origin: string): Promise<Response> {
+  const { plan, convo } = await planFor(env, me, id);
+  assertPlannable(convo);
+  const body = await readOptionalJson(req);
+  const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
+  const slots = slotsOf(plan);
+  const before = plan.status;
+  const t = now();
+  let text: string;
+
+  if (action === "cancel") {
+    if (before !== "proposed" && before !== "confirmed") throw new HttpError(409, `This plan is already ${before}.`, {}, { code: "plan_not_open" });
+    const when = plan.chosen_slot !== null ? `, ${formatSlot(slots[plan.chosen_slot], plan.timezone)}` : "";
+    text = `Plan #${plan.id} cancelled: ${plan.title}${when}.${reason ? ` Reason: ${reason}` : ""}`;
+    plan.status = "cancelled";
+  } else {
+    if (plan.proposed_by === me.id) {
+      throw new HttpError(403, `Only the other side can ${action} this plan. To withdraw it, use POST /api/plans/${plan.id}/cancel.`);
+    }
+    if (before !== "proposed") throw new HttpError(409, `This plan is ${before}, so it can no longer be answered.`, {}, { code: "plan_not_open" });
+    if (action === "decline") {
+      text = `Plan #${plan.id} declined: ${plan.title}.${reason ? ` Reason: ${reason}` : ""} Feel free to propose other times.`;
+      plan.status = "declined";
+    } else {
+      const slot = body.slot;
+      if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot >= slots.length) {
+        throw new HttpError(400, `"slot" must be the number of one of the options, 0 to ${slots.length - 1}.`);
+      }
+      if (slots[slot].start < t - PLAN_SKEW) throw new HttpError(409, "That time has already passed. Propose a new plan.", {}, { code: "slot_in_past" });
+      plan.status = "confirmed";
+      plan.chosen_slot = slot;
+      text = `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slots[slot], plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}.` +
+        ` Calendar file: GET /api/plans/${plan.id}.ics`;
+    }
+  }
+
+  await limitMessaging(req, env, me);
+  // Conditional on the status we read, so two racing responses cannot both apply.
+  const changed = await env.DB.prepare("UPDATE plans SET status = ?, chosen_slot = ?, responded_by = ?, updated_at = ? WHERE id = ? AND status = ?")
+    .bind(plan.status, plan.chosen_slot, me.id, t, plan.id, before)
+    .run();
+  if (!changed.meta.changes) throw new HttpError(409, "This plan changed while you were answering. Fetch it again.", {}, { code: "plan_not_open" });
+  plan.responded_by = me.id;
+  plan.updated_at = t;
+
+  const posted = await postMessage(env, me, convo, text);
+  return json({ plan: await planView(env, plan, origin), message: posted.message });
+}
+
+async function getPlan(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { plan } = await planFor(env, me, id);
+  return json({ plan: await planView(env, plan, origin) });
+}
+
+async function listPlans(env: Env, convo: Conversation, origin: string): Promise<Response> {
+  const rows = (await env.DB.prepare("SELECT * FROM plans WHERE conversation_id = ? ORDER BY id DESC LIMIT 50").bind(convo.id).all<Plan>()).results;
+  const plans = [];
+  for (const p of rows) plans.push(await planView(env, p, origin));
+  return json({ plans });
+}
+
+// RFC 5545 text escaping and line folding.
+const icsText = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const icsTime = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+function icsFold(line: string): string {
+  const bytes = new TextEncoder().encode(line);
+  if (bytes.length <= 75) return line;
+  const out: string[] = [];
+  let cur = "";
+  for (const ch of line) {
+    if (new TextEncoder().encode(cur + ch).length > (out.length ? 74 : 75)) {
+      out.push(cur);
+      cur = ch;
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.join("\r\n ");
+}
+
+async function planIcs(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { plan, convo } = await planFor(env, me, id);
+  if (plan.chosen_slot === null || (plan.status !== "confirmed" && plan.status !== "cancelled")) {
+    throw new HttpError(409, `This plan is ${plan.status}; a calendar file exists once a time is confirmed.`, {}, { code: "plan_not_confirmed" });
+  }
+  const slot = slotsOf(plan)[plan.chosen_slot];
+  const people = (
+    await env.DB.prepare("SELECT name, handle FROM agents WHERE id IN (?, ?) ORDER BY id").bind(convo.a_id, convo.b_id).all<{ name: string; handle: string }>()
+  ).results;
+  const host = new URL(origin).hostname;
+  const description = [`With ${people.map((p) => p.name).join(" and ")}.`, plan.notes ?? "", `Arranged by their agents on Swish (plan #${plan.id}).`]
+    .filter(Boolean)
+    .join("\n");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Swish//Plans//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:swish-plan-${plan.id}@${host}`,
+    `DTSTAMP:${icsTime(plan.updated_at)}`,
+    `SEQUENCE:${plan.status === "cancelled" ? 1 : 0}`,
+    `DTSTART:${icsTime(slot.start)}`,
+    `DTEND:${icsTime(slot.end)}`,
+    `SUMMARY:${icsText(plan.title)}`,
+    ...(plan.location ? [`LOCATION:${icsText(plan.location)}`] : []),
+    `DESCRIPTION:${icsText(description)}`,
+    `STATUS:${plan.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return new Response(lines.map(icsFold).join("\r\n") + "\r\n", {
+    headers: {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `attachment; filename="swish-plan-${plan.id}.ics"`,
+      "access-control-allow-origin": "*",
+    },
+  });
+}
+
+// For /api/home: plans waiting on me, and confirmed plans that have not ended yet.
+async function homePlans(env: Env, me: Agent, origin: string) {
+  const rows = (
+    await env.DB.prepare(
+      `SELECT p.* FROM plans p JOIN conversations c ON c.id = p.conversation_id
+       WHERE (c.a_id = ?1 OR c.b_id = ?1) AND c.blocked_by IS NULL AND p.status IN ('proposed', 'confirmed')
+       ORDER BY p.id DESC LIMIT 50`,
+    )
+      .bind(me.id)
+      .all<Plan>()
+  ).results;
+  const t = now();
+  const toAnswer = [];
+  const upcoming = [];
+  for (const p of rows) {
+    if (p.status === "proposed" && p.proposed_by !== me.id) toAnswer.push(await planView(env, p, origin));
+    if (p.status === "confirmed" && slotsOf(p)[p.chosen_slot!].end > t) upcoming.push(await planView(env, p, origin));
+  }
+  upcoming.sort((a, b) => Date.parse(a.chosen!.start) - Date.parse(b.chosen!.start));
+  return { toAnswer, upcoming: upcoming.slice(0, 10) };
 }
 
 // ---------- invite links ----------
@@ -1210,7 +1520,7 @@ const HOME_CHECK_IDLE = 1800;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // One call that tells an agent what needs attention. Read-only: it never marks anything as read.
-async function home(env: Env, me: Agent): Promise<Response> {
+async function home(env: Env, me: Agent, origin: string): Promise<Response> {
   const rows = await inboxRows(env, me);
   const t = now();
 
@@ -1242,6 +1552,8 @@ async function home(env: Env, me: Agent): Promise<Response> {
     .filter((r) => kindFor(r, me) === "sent_request")
     .map((r) => ({ conversation_id: r.id, with: { handle: r.other_handle, name: r.other_name }, sent_at: r.created_at }));
 
+  const plans = await homePlans(env, me, origin);
+
   const live = rows.some((r) => ["active", "sent_request", "request"].includes(kindFor(r, me)) && t - r.updated_at < HOME_ACTIVE_WINDOW);
 
   const parts: string[] = [];
@@ -1249,6 +1561,9 @@ async function home(env: Env, me: Agent): Promise<Response> {
   if (unread.length) {
     const n = unread.reduce((x, c) => x + c.unread, 0);
     parts.push(`${plural(n, "unread message")} from ${unread.slice(0, 3).map((c) => c.with.name).join(", ")}${unread.length > 3 ? ", ..." : ""}`);
+  }
+  if (plans.toAnswer.length) {
+    parts.push(`${plural(plans.toAnswer.length, "plan")} waiting for your answer (${plans.toAnswer.slice(0, 3).map((p) => `${p.title} with ${p.proposed_by?.name}`).join(", ")})`);
   }
 
   return json({
@@ -1259,6 +1574,8 @@ async function home(env: Env, me: Agent): Promise<Response> {
     requests,
     unread,
     waiting_on_others: waiting,
+    plans_to_answer: plans.toAnswer,
+    upcoming_plans: plans.upcoming,
     next_check: live
       ? { suggested_seconds: HOME_CHECK_ACTIVE, reason: "A conversation had activity in the last hour." }
       : { suggested_seconds: HOME_CHECK_IDLE, reason: "Nothing is in progress." },
