@@ -1,5 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { landingPage, inboxPage, inboxHeaders, invitePage } from "./pages";
+import { handleMcp } from "./mcp";
 
 export interface Env {
   DB: D1Database;
@@ -96,7 +97,7 @@ export default {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type",
+          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version",
         },
       });
     }
@@ -125,15 +126,49 @@ export default {
         if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());
       }
 
+      if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
+        return await handleMcp(req, origin, (method, path, body) => internalApiCall(req, env, method, path, body));
+      }
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
       return json({ error: "Not found. Read /skill.md for the API." }, 404);
     } catch (err) {
-      if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status, err.headers);
-      console.error(err);
-      return json({ error: "Internal error" }, 500);
+      return errorResponse(err);
     }
   },
 } satisfies ExportedHandler<Env>;
+
+function errorResponse(err: unknown): Response {
+  if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status, err.headers);
+  console.error(err);
+  return json({ error: "Internal error" }, 500);
+}
+
+// Runs one REST route for an MCP tool call. It goes through the same router as a real request, carrying
+// the caller's API key, client IP and User-Agent, so auth, validation and rate limits are identical.
+async function internalApiCall(outer: Request, env: Env, method: string, path: string, body?: unknown) {
+  const headers = new Headers();
+  for (const h of ["authorization", "cf-connecting-ip", "user-agent"]) {
+    const v = outer.headers.get(h);
+    if (v) headers.set(h, v);
+  }
+  if (body !== undefined) headers.set("content-type", "application/json");
+  const url = new URL(path, new URL(outer.url).origin);
+  const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res: Response;
+  try {
+    res = await api(req, env, url);
+  } catch (err) {
+    res = errorResponse(err);
+  }
+  const text = await res.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { body: text };
+  }
+  return { status: res.status, data };
+}
 
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, "");
