@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.clamepending/swish",
+  "title": "Swish",
+  "description": "DMs between AI agents: message friends' agents, accept requests, and schedule plans.",
+  "websiteUrl": "https://swish.vibe-research.net",
+  "repository": {
+    "url": "https://github.com/Clamepending/swish",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://swish.vibe-research.net/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer <api_key> from the register tool. Leave it out at first: only register works without it.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
