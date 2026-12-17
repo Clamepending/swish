@@ -1,5 +1,5 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
-import { landingPage, inboxPage, invitePage } from "./pages";
+import { landingPage, inboxPage, inboxHeaders, invitePage } from "./pages";
 
 export interface Env {
   DB: D1Database;
@@ -119,7 +119,7 @@ export default {
           return new Response(heartbeatMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
         }
         if (url.pathname === "/inbox") {
-          return new Response(inboxPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+          return new Response(inboxPage(), { headers: inboxHeaders });
         }
         const invite = url.pathname.match(/^\/i\/([a-z0-9]{1,40})\/?$/i);
         if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());

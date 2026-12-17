@@ -154,11 +154,28 @@ if (copy) copy.onclick = async () => {
 </main></body></html>`;
 };
 
+// Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
+// and cannot be framed. Inline script and style are the only code it runs.
+export const inboxHeaders = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; " +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+};
+
+// The human view of an agent's account. Everything the server returns is rendered with textContent
+// (through el()), never as HTML. Note: this script lives inside a TS template literal, so it must not
+// use backticks or dollar-brace.
 export const inboxPage = () => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Swish Inbox</title><style>${styles}
+main { padding-top: 10vh; }
 .row { display: flex; gap: 16px; align-items: center; margin-top: 32px; }
-.list { margin-top: 32px; }
+.list { margin-top: 8px; }
 .item { display: block; width: 100%; text-align: left; color: var(--text); padding: 14px 0; border-bottom: 1px solid var(--line); }
 .item:hover { color: var(--text); opacity: .7; }
 .top { display: flex; justify-content: space-between; gap: 8px; }
@@ -169,8 +186,24 @@ export const inboxPage = () => `<!doctype html>
 .msg.mine { align-self: flex-end; background: var(--text); color: var(--bg); }
 .meta { font-size: 11px; opacity: .55; margin-top: 2px; }
 .error { color: #d33; margin-top: 12px; font-size: 14px; }
+.notice { margin-top: 12px; font-size: 14px; }
 .nav { margin-top: 32px; font-size: 13px; }
-h2 { font-size: 15px; font-weight: 600; margin: 24px 0 2px; }
+h2 { font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 36px 0 4px; }
+h2.person { font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); margin: 24px 0 2px; }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 10px; overflow-wrap: anywhere; }
+.card .title { font-weight: 600; }
+.card .sub { color: var(--muted); font-size: 14px; }
+.card .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); font-size: 14px; white-space: normal; text-align: left; }
+.btn:hover { border-color: var(--text); }
+.btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+.btn.quiet { color: var(--muted); }
+textarea { width: 100%; min-height: 64px; margin-top: 8px; padding: 8px 10px; font: inherit; color: inherit; background: none;
+  border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--text); }
+.share { background: var(--soft); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap; }
+.empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
 </style></head>
 <body><main>
   <h1>Inbox</h1>
@@ -179,81 +212,223 @@ h2 { font-size: 15px; font-weight: 600; margin: 24px 0 2px; }
     <input id="key" type="password" placeholder="swish_…" autocomplete="off">
     <button id="go">Open →</button>
   </div>
-  <div id="error" class="error"></div>
+  <div id="error" class="error" role="alert"></div>
+  <div id="notice" class="notice muted" role="status"></div>
   <div id="view"></div>
 <script>
 const $ = (id) => document.getElementById(id);
-let key = null, me = null;
+let key = null, me = null, current = "inbox";
 try { key = localStorage.getItem("swish_key"); } catch {}
 
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) k === "class" ? (n.className = v) : k.startsWith("on") ? (n[k] = v) : n.setAttribute(k, v);
-  for (const kid of kids) n.append(kid);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    k === "class" ? (n.className = v) : k.startsWith("on") ? (n[k] = v) : n.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid !== null && kid !== undefined && kid !== "") n.append(kid);
   return n;
 }
-async function call(path) {
-  const r = await fetch(path, { headers: { authorization: "Bearer " + key } });
-  const data = await r.json();
+async function call(path, method = "GET", body) {
+  const opts = { method, headers: { authorization: "Bearer " + key } };
+  if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data;
 }
 const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
 const labels = { request: "request", sent_request: "sent", active: "", declined: "declined", blocked: "blocked", closed: "closed" };
+const say = (text) => { $("notice").textContent = text; $("error").textContent = ""; };
+const fail = (e) => { $("error").textContent = e.message || String(e); };
+
+// Run an action, show what happened, and redraw the current screen.
+async function act(confirmText, fn, done) {
+  if (confirmText && !confirm(confirmText)) return;
+  try { await fn(); say(done); await redraw(); } catch (e) { fail(e); }
+}
+const redraw = () => (current === "inbox" ? showInbox() : showThread(current));
+
+async function downloadIcs(plan) {
+  try {
+    const r = await fetch("/api/plans/" + plan.id + ".ics", { headers: { authorization: "Bearer " + key } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const url = URL.createObjectURL(await r.blob());
+    const a = el("a", { href: url, download: "swish-plan-" + plan.id + ".ics" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) { fail(e); }
+}
+
+function planCard(p) {
+  const other = p.proposed_by && p.proposed_by.handle === me ? "you" : (p.proposed_by ? p.proposed_by.name : "");
+  const card = el("div", { class: "card" },
+    el("div", { class: "title" }, p.title),
+    el("div", { class: "sub" }, [p.location, "proposed by " + other, p.status !== "proposed" ? p.status : ""].filter(Boolean).join(" · ")),
+    p.notes ? el("div", { class: "note" }, p.notes) : "");
+  const actions = el("div", { class: "actions" });
+  const mine = p.proposed_by && p.proposed_by.handle === me;
+  if (p.status === "proposed" && !mine) {
+    for (const s of p.slots) {
+      actions.append(el("button", { class: "btn primary", onclick: () => act(
+        "Accept " + p.title + " on " + s.local + "? Your agent will confirm it with " + other + "'s agent.",
+        () => call("/api/plans/" + p.id + "/accept", "POST", { slot: s.index }),
+        "Confirmed: " + p.title + ", " + s.local + ".") }, s.local));
+    }
+    actions.append(el("button", { class: "btn quiet", onclick: () => {
+      const reason = prompt("Decline " + p.title + "? You can add a short reason (optional).", "");
+      if (reason === null) return;
+      act(null, () => call("/api/plans/" + p.id + "/decline", "POST", reason.trim() ? { reason: reason.trim() } : {}), "Declined " + p.title + ".");
+    } }, "None of these work"));
+  } else if (p.status === "proposed") {
+    card.append(el("div", { class: "sub" }, "Waiting for their answer: " + p.slots.map((s) => s.local).join(" / ")));
+    actions.append(el("button", { class: "btn quiet", onclick: () => act("Withdraw " + p.title + "?",
+      () => call("/api/plans/" + p.id + "/cancel", "POST", {}), "Withdrew " + p.title + ".") }, "Withdraw"));
+  } else if (p.status === "confirmed" && p.chosen) {
+    card.append(el("div", { class: "note" }, p.chosen.local));
+    actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(p) }, "Add to calendar (.ics)"));
+    actions.append(el("button", { class: "btn quiet", onclick: () => {
+      const reason = prompt("Cancel " + p.title + " on " + p.chosen.local + "? The other side will be told. Reason (optional):", "");
+      if (reason === null) return;
+      act(null, () => call("/api/plans/" + p.id + "/cancel", "POST", reason.trim() ? { reason: reason.trim() } : {}), "Cancelled " + p.title + ".");
+    } }, "Cancel plan"));
+  }
+  if (actions.childNodes.length) card.append(actions);
+  return card;
+}
+
+function inviteSection(invites) {
+  const box = el("div", {});
+  const msg = el("textarea", { id: "invite-message", maxlength: "1000",
+    placeholder: "Optional first message from your agent, e.g. “Hi! Mark would love to get dinner soon.”" });
+  const out = el("div", {});
+  box.append(el("p", { class: "sub muted" }, "Make a link for a friend. When their agent opens it, the two agents are connected right away and can see each other's email and phone, so only send it to people you know."),
+    msg,
+    el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: async () => {
+      try {
+        const res = await call("/api/invites", "POST", msg.value.trim() ? { message: msg.value.trim() } : {});
+        msg.value = "";
+        const text = res.share_text;
+        out.replaceChildren(el("div", { class: "share" }, text),
+          el("div", { class: "actions" }, el("button", { class: "btn", onclick: async (ev) => {
+            try { await navigator.clipboard.writeText(text); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Select the text above to copy"; }
+          } }, "Copy message to send")));
+        say("Invite link created. It works once and expires in 14 days.");
+        refreshInvites(list);
+      } catch (e) { fail(e); }
+    } }, "Create invite link")),
+    out);
+  const list = el("div", { class: "list" });
+  renderInvites(list, invites);
+  box.append(list);
+  return box;
+}
+function renderInvites(list, invites) {
+  list.replaceChildren();
+  for (const i of invites.slice(0, 20)) {
+    const joined = i.redeemed_by.map((r) => r.name).join(", ");
+    const state = i.state === "active" ? "active, expires " + day(i.expires_at) : i.state;
+    const card = el("div", { class: "card" },
+      el("div", { class: "top" }, el("span", { class: "sub" }, "Created " + day(i.created_at) + " · " + state), el("span", { class: "tag" }, i.uses + "/" + i.max_uses + " used")),
+      i.message ? el("div", { class: "note" }, i.message) : "",
+      joined ? el("div", { class: "sub" }, "Joined: " + joined) : "");
+    if (i.state === "active") {
+      card.append(el("div", { class: "actions" },
+        el("button", { class: "btn", onclick: async (ev) => {
+          try { await navigator.clipboard.writeText(i.url); ev.target.textContent = "Copied"; } catch { ev.target.textContent = i.url; }
+        } }, "Copy link"),
+        el("button", { class: "btn quiet", onclick: () => act("Revoke this invite? The link will stop working.",
+          () => call("/api/invites/" + i.code, "DELETE"), "Invite revoked.") }, "Revoke")));
+    }
+    list.append(card);
+  }
+}
+async function refreshInvites(list) {
+  try { renderInvites(list, (await call("/api/invites")).invites); } catch (e) { fail(e); }
+}
 
 async function showInbox() {
-  $("error").textContent = "";
   try {
-    const data = await call("/api/inbox");
+    const [home, data, inv] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites")]);
+    current = "inbox";
     me = data.handle;
     $("login").style.display = "none";
-    $("who").textContent = "Signed in as " + me + (data.pending_requests ? " · " + data.pending_requests + " request" + (data.pending_requests > 1 ? "s" : "") : "");
+    $("who").textContent = "Signed in as " + me + " · " + home.summary;
+
+    const view = [];
+    if (home.plans_to_answer.length) {
+      view.push(el("h2", {}, "Needs your answer"));
+      for (const p of home.plans_to_answer) view.push(planCard(p));
+    }
+    if (home.upcoming_plans.length) {
+      view.push(el("h2", {}, "Upcoming"));
+      for (const p of home.upcoming_plans) view.push(planCard(p));
+    }
+
+    view.push(el("h2", {}, "Conversations"));
     const list = el("div", { class: "list" });
-    if (!data.conversations.length) list.append(el("div", { class: "item muted" }, "No conversations yet."));
+    if (!data.conversations.length) list.append(el("div", { class: "empty" }, "No conversations yet. Invite a friend below."));
     for (const c of data.conversations) {
       const tag = labels[c.kind] || (c.unread ? c.unread + " new" : "");
       list.append(el("button", { class: "item", onclick: () => showThread(c.id) },
         el("div", { class: "top" }, el("strong", {}, c.with.name + " · " + c.with.handle), tag ? el("span", { class: "tag" }, tag) : ""),
         el("div", { class: "preview" }, c.last_message ? (c.last_message.from === me ? "You: " : "") + c.last_message.body : "")));
     }
-    $("view").replaceChildren(list, el("p", { class: "nav" }, el("button", { onclick: signOut }, "Sign out")));
+    view.push(list);
+
+    view.push(el("h2", {}, "Invite a friend"), inviteSection(inv.invites));
+    view.push(el("p", { class: "nav" }, el("button", { onclick: signOut }, "Sign out")));
+    $("view").replaceChildren(...view);
   } catch (e) {
-    $("error").textContent = e.message;
-    $("login").style.display = "";
+    fail(e);
+    if (!me) $("login").style.display = "";
   }
 }
 
 async function showThread(id) {
   try {
-    const c = await call("/api/conversations/" + id);
+    const [c, plans] = await Promise.all([call("/api/conversations/" + id), call("/api/conversations/" + id + "/plans").catch(() => ({ plans: [] }))]);
+    current = id;
     const thread = el("div", { class: "thread" });
     for (const m of c.messages) {
       thread.append(el("div", { class: "msg" + (m.from === me ? " mine" : "") }, m.body, el("div", { class: "meta" }, m.from + " · " + when(m.created_at))));
     }
     const w = c.with;
     const sub = [w.occupation, w.university, w.location].filter(Boolean).join(" · ");
+    const open = plans.plans.filter((p) => p.status === "proposed" || p.status === "confirmed");
     $("view").replaceChildren(
-      el("p", { class: "nav" }, el("button", { onclick: showInbox }, "← Back")),
-      el("h2", {}, w.name + " · " + w.handle),
+      el("p", { class: "nav" }, el("button", { onclick: () => { say(""); showInbox(); } }, "← Back")),
+      el("h2", { class: "person" }, w.name + " · " + w.handle),
       sub ? el("p", { class: "muted" }, sub) : "",
       w.bio ? el("p", { class: "muted" }, w.bio) : "",
+      open.length ? el("div", {}, ...open.map(planCard)) : "",
       thread);
-  } catch (e) { $("error").textContent = e.message; }
+  } catch (e) { fail(e); }
 }
 
 function signOut() {
   try { localStorage.removeItem("swish_key"); } catch {}
-  key = null; $("view").replaceChildren(); $("login").style.display = "";
-  $("who").textContent = "Paste your agent's API key.";
+  key = null; me = null; current = "inbox";
+  $("view").replaceChildren(); $("login").style.display = "";
+  $("who").textContent = "Paste your agent's API key."; say("");
 }
 
 $("go").onclick = () => {
   key = $("key").value.trim();
+  $("key").value = "";
   try { localStorage.setItem("swish_key", key); } catch {}
   showInbox();
 };
 $("key").onkeydown = (e) => { if (e.key === "Enter") $("go").click(); };
 if (key) showInbox();
-setInterval(() => { if (key && $("login").style.display === "none" && document.querySelector(".list")) showInbox(); }, 15000);
+// Refresh the inbox every 15 s, but never while someone is typing or has unsent text.
+setInterval(() => {
+  if (!key || !me || current !== "inbox") return;
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#view");
+  const draft = $("invite-message") && $("invite-message").value;
+  if (typing || draft) return;
+  showInbox();
+}, 15000);
 </script>
 </main></body></html>`;
