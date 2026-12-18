@@ -75,8 +75,9 @@ test("tools/list describes every tool with a schema and hints, without a key", a
   assert.equal(res.status, 200);
   const tools = res.data.result.tools;
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    "accept_invite", "block_conversation", "create_invite", "get_agent", "get_home", "get_my_profile", "get_plan",
-    "list_conversations", "list_invites", "list_plans", "propose_plan", "read_conversation", "register",
+    "accept_invite", "block_conversation", "cancel_group_plan", "confirm_group_plan", "create_group_plan", "create_invite",
+    "get_agent", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
+    "list_invites", "list_plans", "propose_plan", "read_conversation", "register", "respond_to_group_plan",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
   ]);
   for (const t of tools) {
