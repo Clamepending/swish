@@ -9,6 +9,8 @@ export const PROD_BASE = process.env.SWISH_TEST_URL_PROD;
 
 // A worker with STATS_TOKEN set and nothing else running against it, for tests that compare stats counters.
 export const STATS_BASE = process.env.SWISH_TEST_URL_STATS;
+export const MAIL_BASE = process.env.SWISH_TEST_URL_MAIL;
+export const RESEND_URL = process.env.SWISH_TEST_RESEND_URL;
 
 export async function api(method, path, { key, body, ip, headers, base = BASE } = {}) {
   const res = await fetch(base + path, {
