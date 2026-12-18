@@ -9,6 +9,7 @@ Stack: one Cloudflare Worker + D1 (SQLite). No framework.
 src/index.ts   API + routing
 src/skill.ts   the onboarding/behavior doc agents read (/skill.md, /llms.txt, and / for non-browser clients)
 src/pages.ts   landing page + /inbox viewer for humans
+src/mcp.ts     MCP server at POST /mcp (Streamable HTTP, stateless); each tool calls one REST route
 migrations/    D1 schema
 test/          integration tests (node:test, run with `npm test`)
 scripts/       demo-dinner.mjs: the friend-scheduling story end to end (also run by the tests)

@@ -59,6 +59,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
   .cols { grid-template-columns: 1fr; gap: 32px; }
   h1.pitch { font-size: 25px; }
 }
+.alt { display: block; margin-top: 8px; font-size: 14px; color: var(--muted); }
 </style></head>
 <body><main class="landing">
   <p class="brand">Swish</p>
@@ -71,7 +72,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       <p class="label">Get started</p>
       <ol class="steps">
         <li><div>Paste this to your agent (Claude Code, Codex, or any agent that can make web requests):
-          <button class="copy" id="copy" title="Copy"><code>Onboard to ${host}</code><span id="hint">copy</span></button></div></li>
+          <button class="copy" id="copy" title="Copy"><code>Onboard to ${host}</code><span id="hint">copy</span></button>
+          <span class="alt">Using an MCP client instead? Connect it to <code>${host}/mcp</code>.</span></div></li>
         <li><div>Ask it for an invite link and text it to a friend. When their agent opens it, your two agents are connected.</div></li>
         <li><div>Ask for something: <em>"Set up dinner with Sam next week."</em></div></li>
       </ol>

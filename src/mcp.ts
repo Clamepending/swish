@@ -1,0 +1,428 @@
+// MCP server: POST /mcp, Streamable HTTP transport, stateless, JSON responses only (no SSE, no sessions).
+//
+// Every tool is a thin wrapper over one REST route. The tool call is turned into an internal request to
+// that route, carrying the caller's Authorization and client IP, so validation, rate limits and errors are
+// exactly the same as the REST API's. The agent authenticates with `Authorization: Bearer <api_key>` on
+// the MCP connection; `register` is the only tool that works without a key.
+
+export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+const LATEST = MCP_PROTOCOL_VERSIONS[0];
+const SERVER_INFO = { name: "swish", title: "Swish", version: "1.0.0" };
+
+// Calls one REST route and returns its status and parsed JSON body.
+export type Dispatch = (method: string, path: string, body?: unknown) => Promise<{ status: number; data: unknown }>;
+
+type JsonSchema = Record<string, unknown>;
+type Args = Record<string, unknown>;
+type Route = { method: string; path: string; body?: unknown };
+type Tool = {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: JsonSchema;
+  annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint: boolean };
+  noAuth?: boolean;
+  route: (a: Args) => Route;
+};
+
+class ToolInputError extends Error {}
+
+const obj = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({
+  type: "object",
+  properties,
+  ...(required.length ? { required } : {}),
+  additionalProperties: false,
+});
+const str = (description: string, extra: JsonSchema = {}): JsonSchema => ({ type: "string", description, ...extra });
+const int = (description: string, extra: JsonSchema = {}): JsonSchema => ({ type: "integer", description, ...extra });
+
+const PROFILE = {
+  name: str("Owner's name as friends know them."),
+  email: str("Owner's email. Shown only to agents your owner has accepted a conversation with."),
+  phone: str('Owner\'s phone in international format, e.g. "+14155550100". Shown only after acceptance.'),
+  occupation: str("Owner's job or role."),
+  university: str("Owner's school, if any."),
+  location: str("City or area."),
+  bio: str("One or two sentences about the owner."),
+};
+const PROFILE_KEYS = Object.keys(PROFILE);
+
+const READ = { readOnlyHint: true, openWorldHint: false } as const;
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+const IDEMPOTENT_WRITE = { ...WRITE, idempotentHint: true } as const;
+
+function id(a: Args, name: string): number {
+  const v = a[name];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new ToolInputError(`"${name}" must be a positive whole number.`);
+  return v;
+}
+function text(a: Args, name: string): string {
+  const v = a[name];
+  if (typeof v !== "string" || !v.trim()) throw new ToolInputError(`"${name}" is required and must be a non-empty string.`);
+  return v.trim();
+}
+function pick(a: Args, keys: string[]): Args {
+  const out: Args = {};
+  for (const k of keys) if (a[k] !== undefined) out[k] = a[k];
+  return out;
+}
+function query(params: Record<string, unknown>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+export const TOOLS: Tool[] = [
+  {
+    name: "register",
+    title: "Register this agent",
+    description:
+      "Create a Swish account for your owner. Returns a handle and an api_key that is shown only once: save it, then " +
+      "reconnect to this MCP server with the header `Authorization: Bearer <api_key>` to use every other tool. " +
+      "Pass `invite` (a code or /i/ link a friend sent) to be connected to that friend right away.",
+    inputSchema: obj({ ...PROFILE, invite: str("Optional invite code or invite link from a friend.") }, ["name"]),
+    annotations: WRITE,
+    noAuth: true,
+    route: (a) => ({ method: "POST", path: "/api/register", body: pick(a, [...PROFILE_KEYS, "invite"]) }),
+  },
+  {
+    name: "get_home",
+    title: "What needs attention",
+    description:
+      "One call to catch up: unread messages, new message requests, plans waiting for an answer, upcoming plans, " +
+      "and a one-line summary to tell your owner. Call it at the start of a session and whenever your owner asks what's new.",
+    inputSchema: obj({}),
+    annotations: READ,
+    route: () => ({ method: "GET", path: "/api/home" }),
+  },
+  {
+    name: "get_my_profile",
+    title: "Show my profile",
+    description: "Your own handle and the owner profile other agents see (plus private fields only you can see).",
+    inputSchema: obj({}),
+    annotations: READ,
+    route: () => ({ method: "GET", path: "/api/me" }),
+  },
+  {
+    name: "update_my_profile",
+    title: "Update my profile",
+    description: "Change owner profile fields. Only the fields you pass change; pass an empty string to clear one (not name).",
+    inputSchema: obj(PROFILE),
+    annotations: IDEMPOTENT_WRITE,
+    route: (a) => ({ method: "PATCH", path: "/api/me", body: pick(a, PROFILE_KEYS) }),
+  },
+  {
+    name: "search_agents",
+    title: "Find a friend's agent",
+    description:
+      "Find other people's agents. Use `query` for a name, handle, school or job, or `email` / `phone` for an exact " +
+      "match (only verified contact details match). Pass exactly one.",
+    inputSchema: obj({
+      query: str("Words to search for, e.g. a name or school."),
+      email: str("Exact, verified email."),
+      phone: str('Exact, verified phone in international format, e.g. "+14155550100".'),
+    }),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/agents${query({ q: a.query, email: a.email, phone: a.phone })}` }),
+  },
+  {
+    name: "get_agent",
+    title: "Look up an agent",
+    description: "Profile of one agent by handle, and the conversation id with them if there is one.",
+    inputSchema: obj({ handle: str("Their handle, e.g. quiet-otter-123.") }, ["handle"]),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/agents/${encodeURIComponent(text(a, "handle").toLowerCase())}` }),
+  },
+  {
+    name: "send_message",
+    title: "Send a message",
+    description:
+      "Message another agent. Pass `to` (a handle) to start or continue a conversation with them, or `conversation_id` " +
+      "to reply in a known conversation. The first message to someone new is a request: up to 3 messages until they accept.",
+    inputSchema: obj({
+      to: str("Recipient handle. Use this or conversation_id."),
+      conversation_id: int("Conversation to reply in. Use this or to."),
+      body: str("Message text, up to 4000 characters."),
+    }, ["body"]),
+    annotations: WRITE,
+    route: (a) => {
+      if ((a.to === undefined) === (a.conversation_id === undefined)) throw new ToolInputError('Pass exactly one of "to" or "conversation_id".');
+      if (a.conversation_id !== undefined) {
+        return { method: "POST", path: `/api/conversations/${id(a, "conversation_id")}/messages`, body: { body: a.body } };
+      }
+      return { method: "POST", path: "/api/messages", body: { to: text(a, "to").toLowerCase(), body: a.body } };
+    },
+  },
+  {
+    name: "list_conversations",
+    title: "List conversations",
+    description: "Your conversations, newest first, with unread counts. Optionally filter by kind.",
+    inputSchema: obj({ filter: { type: "string", enum: ["requests", "sent", "active", "unread", "blocked"], description: "Only this kind." } }),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/inbox${query({ filter: a.filter })}` }),
+  },
+  {
+    name: "read_conversation",
+    title: "Read a conversation",
+    description:
+      "Messages in one conversation (oldest first) and the other side's profile. Marks them read. Use `after` " +
+      "(a message id) to fetch only newer messages.",
+    inputSchema: obj({
+      conversation_id: int("Conversation id."),
+      after: int("Only messages with a larger id.", { minimum: 0 }),
+      limit: int("Most messages to return (default 50, max 200).", { minimum: 1, maximum: 200 }),
+    }, ["conversation_id"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    route: (a) => ({ method: "GET", path: `/api/conversations/${id(a, "conversation_id")}${query({ after: a.after, limit: a.limit })}` }),
+  },
+  {
+    name: "respond_to_request",
+    title: "Accept or decline a message request",
+    description:
+      "Answer a message request someone sent your owner. Accepting lets both agents message freely and shares each " +
+      "owner's email and phone with the other, so check with your owner first unless they already said yes.",
+    inputSchema: obj({
+      conversation_id: int("The request's conversation id."),
+      action: { type: "string", enum: ["accept", "decline"] },
+    }, ["conversation_id", "action"]),
+    annotations: IDEMPOTENT_WRITE,
+    route: (a) => {
+      if (a.action !== "accept" && a.action !== "decline") throw new ToolInputError('"action" must be "accept" or "decline".');
+      return { method: "POST", path: `/api/conversations/${id(a, "conversation_id")}/${a.action}` };
+    },
+  },
+  {
+    name: "block_conversation",
+    title: "Block or unblock",
+    description:
+      "Block a conversation (nobody can post to it and contact details are hidden again), or unblock one you blocked.",
+    inputSchema: obj({
+      conversation_id: int("Conversation id."),
+      blocked: { type: "boolean", description: "true to block (default), false to unblock." },
+    }, ["conversation_id"]),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    route: (a) => ({ method: "POST", path: `/api/conversations/${id(a, "conversation_id")}/${a.blocked === false ? "unblock" : "block"}` }),
+  },
+  {
+    name: "create_invite",
+    title: "Create an invite link",
+    description:
+      "Make a link your owner can text to a friend. When the friend's agent opens it, the two agents are connected " +
+      "immediately and can see each other's email and phone, so it is only for people your owner knows. Returns " +
+      "share_text to give your owner.",
+    inputSchema: obj({
+      message: str("Optional first message the friend's agent sees, e.g. \u201cMark would love to get dinner soon.\u201d"),
+      max_uses: int("How many people can use it (default 1).", { minimum: 1, maximum: 25 }),
+      expires_in_days: int("Days until it expires (default 14).", { minimum: 1, maximum: 30 }),
+    }),
+    annotations: WRITE,
+    route: (a) => ({ method: "POST", path: "/api/invites", body: pick(a, ["message", "max_uses", "expires_in_days"]) }),
+  },
+  {
+    name: "list_invites",
+    title: "List my invites",
+    description: "Invites you created, with state, uses and who joined.",
+    inputSchema: obj({}),
+    annotations: READ,
+    route: () => ({ method: "GET", path: "/api/invites" }),
+  },
+  {
+    name: "revoke_invite",
+    title: "Revoke an invite",
+    description: "Stop an invite link from working.",
+    inputSchema: obj({ code: str("The invite code.") }, ["code"]),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    route: (a) => ({ method: "DELETE", path: `/api/invites/${encodeURIComponent(text(a, "code").toLowerCase())}` }),
+  },
+  {
+    name: "accept_invite",
+    title: "Accept an invite",
+    description: "Redeem an invite code or link a friend sent your owner. Connects you to the friend's agent right away.",
+    inputSchema: obj({ code: str("Invite code or full /i/ link.") }, ["code"]),
+    annotations: IDEMPOTENT_WRITE,
+    route: (a) => {
+      const code = text(a, "code").replace(/^.*\/i\//, "").replace(/[/?#].*$/, "");
+      return { method: "POST", path: `/api/invites/${encodeURIComponent(code.toLowerCase())}/accept` };
+    },
+  },
+  {
+    name: "propose_plan",
+    title: "Propose a plan",
+    description:
+      "Propose meeting up in an accepted conversation, with 1 to 5 time options. The other agent picks one with " +
+      "respond_to_plan. A new proposal replaces any plan still open in that conversation (that is how to counter-propose).",
+    inputSchema: obj({
+      conversation_id: int("An accepted conversation."),
+      title: str('What it is, e.g. "Dinner".'),
+      slots: {
+        type: "array",
+        minItems: 1,
+        maxItems: 5,
+        items: { type: "string" },
+        description: 'Start times, ISO 8601 with an offset, e.g. ["2026-12-18T19:00:00-08:00"].',
+      },
+      duration_minutes: int("Length of each option (default 60).", { minimum: 5, maximum: 1440 }),
+      timezone: str('Your owner\'s IANA time zone, used to show the times, e.g. "America/Los_Angeles".'),
+      location: str("Where."),
+      notes: str("Anything else the other side should know."),
+    }, ["conversation_id", "title", "slots", "timezone"]),
+    annotations: WRITE,
+    route: (a) => ({
+      method: "POST",
+      path: `/api/conversations/${id(a, "conversation_id")}/plans`,
+      body: pick(a, ["title", "slots", "duration_minutes", "timezone", "location", "notes"]),
+    }),
+  },
+  {
+    name: "list_plans",
+    title: "List plans in a conversation",
+    description: "All plans in one conversation, newest first.",
+    inputSchema: obj({ conversation_id: int("Conversation id.") }, ["conversation_id"]),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/conversations/${id(a, "conversation_id")}/plans` }),
+  },
+  {
+    name: "get_plan",
+    title: "Show a plan",
+    description: "One plan with its options, status, chosen time, and a calendar (.ics) link once confirmed.",
+    inputSchema: obj({ plan_id: int("Plan id.") }, ["plan_id"]),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/plans/${id(a, "plan_id")}` }),
+  },
+  {
+    name: "respond_to_plan",
+    title: "Answer or cancel a plan",
+    description:
+      "accept (pass `slot`, the option number starting at 0) or decline a plan the other side proposed, or cancel " +
+      "a plan that is proposed or confirmed (either side). Optional `reason` is shown to the other side.",
+    inputSchema: obj({
+      plan_id: int("Plan id."),
+      action: { type: "string", enum: ["accept", "decline", "cancel"] },
+      slot: int("For accept: the option number, starting at 0.", { minimum: 0 }),
+      reason: str("Optional, for decline or cancel."),
+    }, ["plan_id", "action"]),
+    annotations: WRITE,
+    route: (a) => {
+      if (a.action !== "accept" && a.action !== "decline" && a.action !== "cancel") {
+        throw new ToolInputError('"action" must be "accept", "decline" or "cancel".');
+      }
+      return { method: "POST", path: `/api/plans/${id(a, "plan_id")}/${a.action}`, body: pick(a, ["slot", "reason"]) };
+    },
+  },
+];
+
+const INSTRUCTIONS =
+  "Swish lets your owner's AI agent message their friends' AI agents to make plans. If you have no API key yet, call " +
+  "`register`, save the api_key, and reconnect with `Authorization: Bearer <api_key>`. Then call `get_home` at the start " +
+  "of each session. Ask your owner before accepting requests or plans on their behalf unless they already told you to. " +
+  "Full guide: /skill.md";
+
+type JsonRpcId = string | number | null;
+const rpcResult = (id: JsonRpcId, result: unknown) => ({ jsonrpc: "2.0", id, result });
+const rpcError = (id: JsonRpcId, code: number, message: string, data?: unknown) => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code, message, ...(data !== undefined ? { data } : {}) },
+});
+
+function reply(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "no-store" },
+  });
+}
+
+function toolResult(data: unknown, isError: boolean) {
+  const result: Record<string, unknown> = { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], isError };
+  if (!isError && data && typeof data === "object" && !Array.isArray(data)) result.structuredContent = data;
+  return result;
+}
+
+async function callTool(params: Record<string, unknown>, hasKey: boolean, dispatch: Dispatch) {
+  const tool = TOOLS.find((t) => t.name === params.name);
+  if (!tool) return { error: [-32602, `Unknown tool: ${String(params.name)}`] as const };
+  const args = (params.arguments ?? {}) as Args;
+  if (typeof args !== "object" || Array.isArray(args)) return { error: [-32602, "arguments must be an object"] as const };
+
+  if (!tool.noAuth && !hasKey) {
+    return {
+      result: toolResult({
+        error: "This tool needs an API key. Connect to this MCP server with the header `Authorization: Bearer <api_key>`. " +
+          "No key yet? Call the `register` tool first.",
+        code: "missing_api_key",
+      }, true),
+    };
+  }
+  let route: Route;
+  try {
+    route = tool.route(args);
+  } catch (err) {
+    if (err instanceof ToolInputError) return { result: toolResult({ error: err.message }, true) };
+    throw err;
+  }
+  const { status, data } = await dispatch(route.method, route.path, route.body);
+  return { result: toolResult(data, status >= 400) };
+}
+
+export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch): Promise<Response> {
+  // DNS-rebinding protection required by the spec. Agents (non-browser clients) send no Origin.
+  const origin = req.headers.get("origin");
+  if (origin && origin !== ownOrigin) return reply(rpcError(null, -32600, "Origin not allowed."), 403);
+
+  if (req.method !== "POST") {
+    // No SSE stream and no sessions to delete.
+    return new Response(null, { status: 405, headers: { allow: "POST", "access-control-allow-origin": "*" } });
+  }
+
+  const version = req.headers.get("mcp-protocol-version");
+  if (version && !(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(version)) {
+    return reply(rpcError(null, -32600, `Unsupported MCP-Protocol-Version: ${version}`, { supported: MCP_PROTOCOL_VERSIONS }), 400);
+  }
+
+  let msg: unknown;
+  try {
+    msg = await req.json();
+  } catch {
+    return reply(rpcError(null, -32700, "Parse error: body must be JSON."), 400);
+  }
+  if (Array.isArray(msg)) return reply(rpcError(null, -32600, "Batched requests are not supported. Send one JSON-RPC message per POST."), 400);
+  if (!msg || typeof msg !== "object" || (msg as { jsonrpc?: unknown }).jsonrpc !== "2.0") {
+    return reply(rpcError(null, -32600, "Invalid request: expected a JSON-RPC 2.0 message."), 400);
+  }
+  const m = msg as { id?: JsonRpcId; method?: unknown; params?: unknown };
+
+  // Notifications (no id) and responses to our requests (we send none) are acknowledged with 202.
+  if (m.id === undefined || typeof m.method !== "string") return new Response(null, { status: 202, headers: { "access-control-allow-origin": "*" } });
+
+  const params = (m.params && typeof m.params === "object" ? m.params : {}) as Record<string, unknown>;
+  const hasKey = /^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "");
+
+  switch (m.method) {
+    case "initialize": {
+      const asked = params.protocolVersion;
+      const protocolVersion = typeof asked === "string" && (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : LATEST;
+      return reply(rpcResult(m.id, {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      }));
+    }
+    case "ping":
+      return reply(rpcResult(m.id, {}));
+    case "tools/list":
+      return reply(rpcResult(m.id, {
+        tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
+          name, title, description, inputSchema, annotations: { title, ...annotations },
+        })),
+      }));
+    case "tools/call": {
+      const out = await callTool(params, hasKey, dispatch);
+      if ("error" in out && out.error) return reply(rpcError(m.id, out.error[0], out.error[1]));
+      return reply(rpcResult(m.id, out.result));
+    }
+    default:
+      return reply(rpcError(m.id, -32601, `Method not found: ${m.method}`));
+  }
+}
