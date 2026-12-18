@@ -47,16 +47,19 @@ async function start(port, vars = []) {
   fail("wrangler dev did not start:\n" + s.log);
 }
 
-// A random stats token for this run, set only on the dev worker (the production-like one keeps the route off).
+// Stats tests compare global counters before and after a scenario, so they get their own worker and database:
+// other test files delete accounts, which would lower the counters mid-test. Only that worker has a STATS_TOKEN;
+// the production-like one keeps the route off.
 const statsToken = `test-stats-${crypto.randomUUID()}`;
-const [dev, prod] = await Promise.all([
-  start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true", `STATS_TOKEN:${statsToken}`]),
+const [dev, prod, stats] = await Promise.all([
+  start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true"]),
   start(port + 1),
+  start(port + 2, [`STATS_TOKEN:${statsToken}`]),
 ]);
 
 const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
 const run = spawnSync("node", ["--test", ...process.argv.slice(2), ...files], {
-  env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken },
+  env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_URL_STATS: stats.base },
   stdio: "inherit",
 });
 if (run.status !== 0) console.error("\n--- worker logs ---\n" + servers.map((s) => s.log.slice(-3000)).join("\n---\n"));
