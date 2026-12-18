@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, register, PROD_BASE } from "./helpers.mjs";
+import { api as baseApi, register as baseRegister, PROD_BASE, STATS_BASE } from "./helpers.mjs";
+
+// Everything in this file runs against the dedicated stats worker (see test/run.mjs).
+const api = (method, path, opts = {}) => baseApi(method, path, { base: STATS_BASE, ...opts });
+const register = (owner = {}) => baseRegister(owner, { base: STATS_BASE });
 
 const TOKEN = process.env.SWISH_TEST_STATS_TOKEN;
 const stats = async () => {

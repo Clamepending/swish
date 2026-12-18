@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, register, BASE } from "./helpers.mjs";
+import { api, register, STATS_BASE } from "./helpers.mjs";
 
 const slot = (d, h = 3) => {
   const t = new Date(Date.now() + d * 86400000);
@@ -156,13 +156,17 @@ test("cancel, blocked members, the demo agent, and deleting accounts", async () 
 });
 
 test("group plans work over MCP and show up in stats", async () => {
-  const org = await register();
-  const m = await register();
-  await connect(org, m);
-  const before = (await api("GET", "/api/admin/stats", { headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.group_plans;
+  // Runs on the dedicated stats worker, so the counters can only go up during this test.
+  const base = STATS_BASE;
+  const org = await register({}, { base });
+  const m = await register({}, { base });
+  const inv = (await api("POST", "/api/invites", { key: org.key, body: {}, base })).data.invite;
+  await api("POST", `/api/invites/${inv.code}/accept`, { key: m.key, base });
+  const stats = async () => (await api("GET", "/api/admin/stats", { base, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.group_plans;
+  const before = await stats();
 
   const rpc = async (key, name, args) => {
-    const res = await fetch(BASE + "/mcp", {
+    const res = await fetch(base + "/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "t/1", authorization: `Bearer ${key}` },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
@@ -177,6 +181,6 @@ test("group plans work over MCP and show up in stats", async () => {
   assert.equal(done.group_plan.status, "confirmed");
   assert.equal((await rpc(m.key, "get_group_plan", { group_plan_id: g.id })).group_plan.chosen.count, 1);
 
-  const after = (await api("GET", "/api/admin/stats", { headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.group_plans;
+  const after = await stats();
   assert.ok(after.total >= before.total + 1 && after.confirmed >= before.confirmed + 1 && after.answered >= before.answered + 1);
 });

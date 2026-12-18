@@ -7,6 +7,9 @@ const nextIp = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.ra
 // A second worker with no dev-only variables set, i.e. configured like production.
 export const PROD_BASE = process.env.SWISH_TEST_URL_PROD;
 
+// A worker with STATS_TOKEN set and nothing else running against it, for tests that compare stats counters.
+export const STATS_BASE = process.env.SWISH_TEST_URL_STATS;
+
 export async function api(method, path, { key, body, ip, headers, base = BASE } = {}) {
   const res = await fetch(base + path, {
     method,

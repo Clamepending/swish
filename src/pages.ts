@@ -232,6 +232,13 @@ h2.person { font-size: 15px; font-weight: 600; text-transform: none; letter-spac
 textarea { width: 100%; min-height: 64px; margin-top: 8px; padding: 8px 10px; font: inherit; color: inherit; background: none;
   border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
 textarea:focus { outline: none; border-color: var(--text); }
+.slots { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.slot { display: flex; gap: 10px; align-items: center; font-size: 14px; cursor: pointer; text-align: left; }
+.slot input[type=checkbox] { width: 18px; height: 18px; flex: none; margin: 0; padding: 0; accent-color: var(--text); }
+.tally .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tally .row:first-child { border-top: none; }
+.tally .row.best strong::after { content: "  best"; font-weight: 400; font-size: 12px; color: var(--muted); }
+.answers { margin-top: 8px; }
 .share { background: var(--soft); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap; }
 .msg.quote { margin-top: 8px; max-width: 100%; font-size: 14px; }
 .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
@@ -281,12 +288,13 @@ async function act(confirmText, fn, done) {
 }
 const redraw = () => (current === "inbox" ? showInbox() : showThread(current));
 
-async function downloadIcs(plan) {
+async function downloadIcs(plan, kind) {
+  const base = kind === "group" ? "group-plan" : "plan";
   try {
-    const r = await fetch("/api/plans/" + plan.id + ".ics", { headers: { authorization: "Bearer " + key } });
+    const r = await fetch("/api/" + base + "s/" + plan.id + ".ics", { headers: { authorization: "Bearer " + key } });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     const url = URL.createObjectURL(await r.blob());
-    const a = el("a", { href: url, download: "swish-plan-" + plan.id + ".ics" });
+    const a = el("a", { href: url, download: "swish-" + base + "-" + plan.id + ".ics" });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (e) { fail(e); }
@@ -356,6 +364,71 @@ function planCard(p) {
   return card;
 }
 
+// A group plan, seen as a member (tick the times that work) or as the organizer (tally, then confirm).
+function groupCard(g) {
+  const organizer = g.organizer && g.organizer.handle === me;
+  const mine = g.members.find((m) => m.handle === me);
+  const by = organizer ? "you" : (g.organizer ? g.organizer.name : "");
+  const status = g.status === "open" ? (g.everyone_answered ? "everyone answered" : g.pending + " of " + g.members.length + " still to answer") : g.status;
+  const card = el("div", { class: "card group" },
+    el("div", { class: "top" }, el("span", { class: "title" }, g.title), el("span", { class: "tag" }, "group of " + (g.members.length + 1))),
+    el("div", { class: "sub" }, [g.location, "organized by " + by, status].filter(Boolean).join(" · ")),
+    g.notes ? el("div", { class: "note" }, g.notes) : "");
+  const actions = el("div", { class: "actions" });
+
+  if (g.status === "open" && mine) {
+    const picked = new Set(mine.available || []);
+    const boxes = el("div", { class: "slots" });
+    for (const s of g.slots) {
+      const box = el("input", { type: "checkbox", value: String(s.index), "data-initial": picked.has(s.index) ? "1" : "0" });
+      box.checked = picked.has(s.index);
+      box.onchange = () => { box.dataset.dirty = String(box.checked) !== String(box.dataset.initial === "1") ? "1" : ""; };
+      boxes.append(el("label", { class: "slot" }, box, " " + s.local + (s.count ? " · " + s.count + " can" : "")));
+    }
+    card.append(el("div", { class: "sub" }, mine.response === "pending" ? "Tick every time that works for you:" :
+      mine.response === "declined" ? "You said none of these work. You can still change your answer:" : "Your answer (you can change it):"), boxes);
+    actions.append(el("button", { class: "btn primary", onclick: () => {
+      const chosen = [...boxes.querySelectorAll("input:checked")].map((b) => Number(b.value));
+      if (!chosen.length) { say("Tick at least one time, or choose None of these work."); return; }
+      const labels = g.slots.filter((s) => chosen.includes(s.index)).map((s) => s.local).join(" / ");
+      act("Tell " + by + " you can make: " + labels + "?",
+        () => call("/api/group-plans/" + g.id + "/respond", "POST", { available: chosen }), "Sent your times for " + g.title + ".");
+    } }, "Send my times"));
+    actions.append(el("button", { class: "btn quiet", onclick: () => {
+      const note = prompt("None of the times work for " + g.title + "? Add a short note (optional).", "");
+      if (note === null) return;
+      act(null, () => call("/api/group-plans/" + g.id + "/respond", "POST", note.trim() ? { decline: true, note: note.trim() } : { decline: true }),
+        "Told " + by + " none of the times work.");
+    } }, "None of these work"));
+  } else if (g.status === "open" && organizer) {
+    const best = new Set(g.best_slots);
+    const tally = el("div", { class: "tally" });
+    for (const s of g.slots) {
+      tally.append(el("div", { class: "row" + (best.has(s.index) ? " best" : "") },
+        el("div", {}, el("strong", {}, s.local), el("span", { class: "sub" }, " · " + s.count + " of " + g.members.length + (s.available.length ? ": " + s.available.join(", ") : ""))),
+        el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => act(
+          "Confirm " + g.title + " for " + s.local + "? Everyone in the group will be told" + (s.count < g.members.length ? ", including the " + (g.members.length - s.count) + " who didn't pick this time." : "."),
+          () => call("/api/group-plans/" + g.id + "/confirm", "POST", { slot: s.index }),
+          "Confirmed " + g.title + ": " + s.local + ". Everyone has been told.") }, "Confirm this time")));
+    }
+    card.append(tally);
+    card.append(el("div", { class: "sub answers" }, g.members.map((m) =>
+      m.name + ": " + (m.response === "pending" ? "hasn't answered" : m.response === "declined" ? "can't make it" : (m.available.length === 1 ? "option " : "options ") + m.available.join(", ")) + (m.note ? " (" + m.note + ")" : "")).join(" · ")));
+  } else if (g.status === "confirmed" && g.chosen) {
+    card.append(el("div", { class: "note" }, g.chosen.local), el("div", { class: "sub" }, "Going: " + [g.organizer ? g.organizer.name : ""].concat(g.chosen.available).join(", ")));
+    actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(g, "group") }, "Add to calendar (.ics)"));
+  }
+  if (organizer && (g.status === "open" || g.status === "confirmed")) {
+    actions.append(el("button", { class: "btn quiet", onclick: () => {
+      const reason = prompt("Cancel " + g.title + " for the whole group? Everyone will be told. Reason (optional):", "");
+      if (reason === null) return;
+      act(null, () => call("/api/group-plans/" + g.id + "/cancel", "POST", reason.trim() ? { reason: reason.trim() } : {}), "Cancelled " + g.title + ".");
+    } }, "Cancel group plan"));
+  }
+  if (actions.childNodes.length) card.append(actions);
+  return card;
+}
+
 function inviteSection(invites) {
   const box = el("div", {});
   const msg = el("textarea", { id: "invite-message", maxlength: "1000",
@@ -419,13 +492,19 @@ async function showInbox() {
       view.push(el("h2", {}, "Message requests"));
       for (const r of home.requests) view.push(requestCard(r));
     }
-    if (home.plans_to_answer.length) {
+    if (home.plans_to_answer.length || home.group_plans_to_answer.length) {
       view.push(el("h2", {}, "Needs your answer"));
       for (const p of home.plans_to_answer) view.push(planCard(p));
+      for (const g of home.group_plans_to_answer) view.push(groupCard(g));
     }
-    if (home.upcoming_plans.length) {
+    if (home.group_plans_to_confirm.length) {
+      view.push(el("h2", {}, "Your group plans"));
+      for (const g of home.group_plans_to_confirm) view.push(groupCard(g));
+    }
+    if (home.upcoming_plans.length || home.upcoming_group_plans.length) {
       view.push(el("h2", {}, "Upcoming"));
       for (const p of home.upcoming_plans) view.push(planCard(p));
+      for (const g of home.upcoming_group_plans) view.push(groupCard(g));
       view.push(el("div", { class: "card nudge" },
         el("div", { class: "sub" }, "That worked. Who else would you like to make plans with?"),
         el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => { const t = $("invite-message"); t.scrollIntoView({ block: "center" }); t.focus(); } }, "Invite another friend"))));
@@ -462,7 +541,8 @@ async function showInbox() {
 
 async function showThread(id) {
   try {
-    const [c, plans] = await Promise.all([call("/api/conversations/" + id), call("/api/conversations/" + id + "/plans").catch(() => ({ plans: [] }))]);
+    const [c, plans, groups] = await Promise.all([call("/api/conversations/" + id), call("/api/conversations/" + id + "/plans").catch(() => ({ plans: [] })),
+      call("/api/group-plans").catch(() => ({ group_plans: [] }))]);
     current = id;
     const thread = el("div", { class: "thread" });
     for (const m of c.messages) {
@@ -471,6 +551,8 @@ async function showThread(id) {
     const w = c.with;
     const sub = [w.occupation, w.university, w.location].filter(Boolean).join(" · ");
     const open = plans.plans.filter((p) => p.status === "proposed" || p.status === "confirmed");
+    const sharedGroups = groups.group_plans.filter((g) => (g.status === "open" || g.status === "confirmed") &&
+      ((g.organizer && g.organizer.handle === c.with.handle) || g.members.some((m) => m.handle === c.with.handle)));
     $("view").replaceChildren(
       el("p", { class: "nav" }, el("button", { onclick: () => { say(""); showInbox(); } }, "← Back")),
       el("h2", { class: "person" }, w.name + " · " + w.handle),
@@ -483,6 +565,7 @@ async function showThread(id) {
         w.name + " declined your agent's message request, so your agent can't message them here. If you think it was a mistake, ask them for an invite link.")) : "",
       c.kind === "closed" ? el("div", { class: "card" }, el("div", { class: "sub" }, w.name + " ended this conversation.")) : "",
       open.length ? el("div", {}, ...open.map(planCard)) : "",
+      sharedGroups.length ? el("div", {}, ...sharedGroups.map(groupCard)) : "",
       thread,
       blockControls(c));
   } catch (e) { fail(e); }
@@ -521,7 +604,7 @@ if (key) showInbox();
 setInterval(() => {
   if (!key || !me || current !== "inbox") return;
   const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#view");
-  const draft = $("invite-message") && $("invite-message").value;
+  const draft = ($("invite-message") && $("invite-message").value) || document.querySelector("#view input[data-dirty='1']");
   if (typing || draft) return;
   showInbox();
 }, 15000);
