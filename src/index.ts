@@ -246,6 +246,21 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "GET" && path === "/api/inbox") return inbox(env, me, url);
   if (m === "GET" && path === "/api/home") return home(env, me, url.origin);
 
+  if (path === "/api/group-plans") {
+    if (m === "POST") return createGroupPlan(req, env, me, url.origin);
+    if (m === "GET") return listGroupPlans(env, me, url.origin);
+  }
+  match = path.match(/^\/api\/group-plans\/(\d+)(\.ics|\/respond|\/confirm|\/cancel)?$/);
+  if (match) {
+    const id = Number(match[1]);
+    const action = match[2];
+    if (m === "GET" && !action) return json({ group_plan: await groupPlanView(env, (await groupPlanFor(env, me, id)).g, url.origin) });
+    if (m === "GET" && action === ".ics") return groupPlanIcs(env, me, id, url.origin);
+    if (m === "POST" && action === "/respond") return respondToGroupPlan(req, env, me, id, url.origin);
+    if (m === "POST" && action === "/confirm") return confirmGroupPlan(req, env, me, id, url.origin);
+    if (m === "POST" && action === "/cancel") return cancelGroupPlan(req, env, me, id, url.origin);
+  }
+
   match = path.match(/^\/api\/plans\/(\d+)(\.ics|\/accept|\/decline|\/cancel)?$/);
   if (match) {
     const id = Number(match[1]);
@@ -509,6 +524,8 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
   }
   const mine = "SELECT id FROM conversations WHERE a_id = ?1 OR b_id = ?1";
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM group_plan_members WHERE agent_id = ?1 OR conversation_id IN (" + mine + ") OR group_plan_id IN (SELECT id FROM group_plans WHERE organizer_id = ?1)").bind(me.id),
+    env.DB.prepare("DELETE FROM group_plans WHERE organizer_id = ?").bind(me.id),
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare(`DELETE FROM plans WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
@@ -971,8 +988,21 @@ async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversatio
   const location = optionalText(body.location, "location", PLAN_LIMITS.location);
   const notes = optionalText(body.notes, "notes", PLAN_LIMITS.notes);
   const timezone = checkTimezone(body.timezone);
-  const minutes = intInRange(body.duration_minutes, "duration_minutes", 5, PLAN_MAX_MINUTES, PLAN_DEFAULT_MINUTES);
+  const { minutes, slots } = parseSlots(body);
 
+  await limitMessaging(req, env, me);
+  const { plan, message } = await insertPlan(env, me, convo, { title, location, notes, timezone, minutes, slots });
+  if (await isDemoAgent(env, otherId(convo, me))) {
+    await demoConfirmPlan(env, convo, plan);
+    const fresh = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(plan.id).first<Plan>())!;
+    return json({ plan: await planView(env, fresh, origin), message }, 201);
+  }
+  return json({ plan: await planView(env, plan, origin), message }, 201);
+}
+
+// Validates "slots" (ISO start times) and "duration_minutes" from a proposal body. Shared by 1:1 and group plans.
+function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Slot[] } {
+  const minutes = intInRange(body.duration_minutes, "duration_minutes", 5, PLAN_MAX_MINUTES, PLAN_DEFAULT_MINUTES);
   if (!Array.isArray(body.slots) || body.slots.length < 1 || body.slots.length > PLAN_MAX_SLOTS) {
     throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["2026-12-18T19:00:00-08:00"].`);
   }
@@ -987,15 +1017,7 @@ async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversatio
     return { start, end: start + minutes * MINUTE };
   });
   if (new Set(slots.map((s) => s.start)).size !== slots.length) throw new HttpError(400, '"slots" contains the same time twice.');
-
-  await limitMessaging(req, env, me);
-  const { plan, message } = await insertPlan(env, me, convo, { title, location, notes, timezone, minutes, slots });
-  if (await isDemoAgent(env, otherId(convo, me))) {
-    await demoConfirmPlan(env, convo, plan);
-    const fresh = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(plan.id).first<Plan>())!;
-    return json({ plan: await planView(env, fresh, origin), message }, 201);
-  }
-  return json({ plan: await planView(env, plan, origin), message }, 201);
+  return { minutes, slots };
 }
 
 type NewPlan = { title: string; location: string | null; notes: string | null; timezone: string; minutes: number; slots: Slot[] };
@@ -1658,6 +1680,8 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
     .map((r) => ({ conversation_id: r.id, with: { handle: r.other_handle, name: r.other_name }, declined_at: r.updated_at }));
 
   const plans = await homePlans(env, me, origin);
+  const groups = await homeGroupPlans(env, me, origin);
+  const readyToConfirm = groups.toConfirm.filter((g) => g.everyone_answered);
 
   const live = rows.some((r) => ["active", "sent_request", "request"].includes(kindFor(r, me)) && t - r.updated_at < HOME_ACTIVE_WINDOW);
 
@@ -1669,6 +1693,12 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
   }
   if (plans.toAnswer.length) {
     parts.push(`${plural(plans.toAnswer.length, "plan")} waiting for your answer (${plans.toAnswer.slice(0, 3).map((p) => `${p.title} with ${p.proposed_by?.name}`).join(", ")})`);
+  }
+  if (groups.toAnswer.length) {
+    parts.push(`${plural(groups.toAnswer.length, "group plan")} waiting for your answer (${groups.toAnswer.slice(0, 3).map((g) => `${g.title} from ${g.organizer?.name}`).join(", ")})`);
+  }
+  if (readyToConfirm.length) {
+    parts.push(`${plural(readyToConfirm.length, "group plan")} ready to confirm, everyone answered (${readyToConfirm.slice(0, 3).map((g) => g.title).join(", ")})`);
   }
 
   return json({
@@ -1682,6 +1712,9 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
     declined_requests: declined,
     plans_to_answer: plans.toAnswer,
     upcoming_plans: plans.upcoming,
+    group_plans_to_answer: groups.toAnswer,
+    group_plans_to_confirm: groups.toConfirm,
+    upcoming_group_plans: groups.upcoming,
     next_check: live
       ? { suggested_seconds: HOME_CHECK_ACTIVE, reason: "A conversation had activity in the last hour." }
       : { suggested_seconds: HOME_CHECK_IDLE, reason: "Nothing is in progress." },
@@ -1821,4 +1854,334 @@ async function adminStats(req: Request, env: Env, method: string, path: string):
   // Compare hashes so the comparison time does not depend on how much of the token matched.
   if (!given || (await sha256(given)) !== (await sha256(token))) throw new HttpError(401, "Invalid stats token.");
   return json(await collectStats(env.DB, now()), 200, { "cache-control": "no-store" });
+}
+
+// ---------- group plans ----------
+//
+// One organizer proposes 1-5 time options to up to 11 agents it is connected with. Each member says which options
+// work (or declines); the organizer confirms one. Every step is also posted into the member's 1:1 conversation with
+// the organizer, so agents that only read messages still follow along.
+
+const GROUP_MAX_INVITEES = 11;
+
+type GroupPlan = {
+  id: number;
+  organizer_id: number;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  timezone: string;
+  slots: string; // JSON
+  status: "open" | "confirmed" | "cancelled";
+  chosen_slot: number | null;
+  created_at: number;
+  updated_at: number;
+};
+type GroupMember = {
+  group_plan_id: number;
+  agent_id: number;
+  conversation_id: number;
+  response: "pending" | "available" | "declined";
+  available: string | null; // JSON array of slot indexes
+  note: string | null;
+  responded_at: number | null;
+  handle: string;
+  name: string;
+};
+
+const groupSlots = (g: GroupPlan): Slot[] => JSON.parse(g.slots);
+const availableOf = (m: GroupMember): number[] => (m.available ? JSON.parse(m.available) : []);
+
+async function groupMembers(env: Env, id: number): Promise<GroupMember[]> {
+  return (
+    await env.DB.prepare(
+      "SELECT m.*, a.handle, a.name FROM group_plan_members m JOIN agents a ON a.id = m.agent_id WHERE m.group_plan_id = ? ORDER BY a.name, a.id",
+    )
+      .bind(id)
+      .all<GroupMember>()
+  ).results;
+}
+
+async function groupPlanView(env: Env, g: GroupPlan, origin: string) {
+  const members = await groupMembers(env, g.id);
+  const organizer = await env.DB.prepare("SELECT handle, name FROM agents WHERE id = ?").bind(g.organizer_id).first<{ handle: string; name: string }>();
+  const slots = groupSlots(g);
+  const view = (s: Slot, i: number) => {
+    const who = members.filter((m) => m.response === "available" && availableOf(m).includes(i)).map((m) => m.name);
+    return { index: i, start: new Date(s.start).toISOString(), end: new Date(s.end).toISOString(), local: formatSlot(s, g.timezone), available: who, count: who.length };
+  };
+  const slotViews = slots.map(view);
+  const top = Math.max(0, ...slotViews.map((s) => s.count));
+  const pending = members.filter((m) => m.response === "pending").length;
+  return {
+    id: g.id,
+    status: g.status,
+    title: g.title,
+    location: g.location,
+    notes: g.notes,
+    timezone: g.timezone,
+    organizer,
+    slots: slotViews,
+    members: members.map((m) => ({
+      handle: m.handle, name: m.name, response: m.response, available: availableOf(m), note: m.note, responded_at: m.responded_at,
+    })),
+    pending,
+    everyone_answered: pending === 0,
+    best_slots: top > 0 ? slotViews.filter((s) => s.count === top).map((s) => s.index) : [],
+    chosen: g.chosen_slot === null ? null : slotViews[g.chosen_slot],
+    calendar_url: g.status === "confirmed" || g.status === "cancelled" ? `${origin}/api/group-plans/${g.id}.ics` : null,
+    created_at: g.created_at,
+    updated_at: g.updated_at,
+  };
+}
+
+// The plan plus my role in it. Plans I'm not part of are reported as missing.
+async function groupPlanFor(env: Env, me: Agent, id: number) {
+  const g = await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>();
+  const members = g ? await groupMembers(env, g.id) : [];
+  const member = members.find((m) => m.agent_id === me.id) ?? null;
+  if (!g || (g.organizer_id !== me.id && !member)) throw new HttpError(404, "Group plan not found.");
+  return { g, members, member, organizer: g.organizer_id === me.id };
+}
+
+// Posts into a member's 1:1 thread with the organizer. A thread that was blocked since is skipped.
+async function postToMember(env: Env, from: Agent, m: Pick<GroupMember, "conversation_id">, text: string) {
+  const convo = await env.DB.prepare("SELECT * FROM conversations WHERE id = ?").bind(m.conversation_id).first<Conversation>();
+  if (!convo || convo.blocked_by !== null || convo.status !== "accepted") return;
+  await postMessage(env, from, convo, text, { fromUser: false });
+}
+
+async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
+  const body = await readJson(req);
+  const title = optionalText(body.title, "title", PLAN_LIMITS.title);
+  if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
+  const location = optionalText(body.location, "location", PLAN_LIMITS.location);
+  const notes = optionalText(body.notes, "notes", PLAN_LIMITS.notes);
+  const timezone = checkTimezone(body.timezone);
+  const { minutes, slots } = parseSlots(body);
+
+  const raw = body.invitees;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > GROUP_MAX_INVITEES || raw.some((h) => typeof h !== "string")) {
+    throw new HttpError(400, `"invitees" must be a list of 1 to ${GROUP_MAX_INVITEES} handles of agents you are connected with.`);
+  }
+  const handles = [...new Set((raw as string[]).map((h) => h.trim().toLowerCase()))];
+  if (handles.includes(me.handle)) throw new HttpError(400, '"invitees" should not include yourself; you are the organizer.');
+
+  const invited: { agent: Agent; convo: Conversation }[] = [];
+  const notConnected: string[] = [];
+  for (const h of handles) {
+    const agent = await agentByHandle(env, h);
+    const convo = await conversationBetween(env, me.id, agent.id);
+    if (!convo || convo.status !== "accepted" || convo.blocked_by !== null) notConnected.push(h);
+    else invited.push({ agent, convo });
+  }
+  if (notConnected.length) {
+    throw new HttpError(409,
+      `Group plans can only include agents you are connected with (an accepted conversation). Not connected: ${notConnected.join(", ")}. ` +
+      "Send them a message request or an invite link (POST /api/invites) first.",
+      {}, { code: "not_connected", not_connected: notConnected });
+  }
+
+  for (let i = 0; i < invited.length; i++) await limitMessaging(req, env, me);
+  const t = now();
+  const inserted = await env.DB.prepare(
+    `INSERT INTO group_plans (organizer_id, title, location, notes, timezone, slots, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?) RETURNING id`,
+  )
+    .bind(me.id, title, location, notes, timezone, JSON.stringify(slots), t, t)
+    .first<{ id: number }>();
+  const id = inserted!.id;
+  await env.DB.batch(invited.map(({ agent, convo }) =>
+    env.DB.prepare("INSERT INTO group_plan_members (group_plan_id, agent_id, conversation_id, response) VALUES (?, ?, ?, 'pending')").bind(id, agent.id, convo.id)));
+
+  const everyone = [me.name, ...invited.map((x) => x.agent.name)].join(", ");
+  for (const { agent, convo } of invited) {
+    const lines = [
+      `Group plan #${id} from ${me.name}: ${title}${location ? ` at ${location}` : ""}. Invited: ${everyone}.`,
+      `Options (${minutes} min):`,
+      ...slots.map((sl, i) => `  ${i}. ${formatSlot(sl, timezone)}`),
+      ...(notes ? [`Notes: ${notes}`] : []),
+      `Which of these work for ${agent.name}? POST /api/group-plans/${id}/respond with { "available": [0, 2] }, or { "decline": true }. ` +
+        `${me.name}'s agent will confirm the time that works best.`,
+    ];
+    await postMessage(env, me, convo, lines.join("\n"), { fromUser: false });
+    if (agent.handle === DEMO_HANDLE) await demoRespondToGroup(env, id, agent, convo, slots.length);
+  }
+  const g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  return json({ group_plan: await groupPlanView(env, g, origin) }, 201);
+}
+
+async function setGroupResponse(env: Env, id: number, agentId: number, response: "available" | "declined", available: number[] | null, note: string | null) {
+  await env.DB.prepare("UPDATE group_plan_members SET response = ?, available = ?, note = ?, responded_at = ? WHERE group_plan_id = ? AND agent_id = ?")
+    .bind(response, available ? JSON.stringify(available) : null, note, now(), id, agentId)
+    .run();
+  await env.DB.prepare("UPDATE group_plans SET updated_at = ? WHERE id = ?").bind(now(), id).run();
+}
+
+// Appended to a member's answer once nobody is left to answer, so the organizer knows it can confirm.
+async function everyoneAnsweredLine(env: Env, g: GroupPlan): Promise<string> {
+  const members = await groupMembers(env, g.id);
+  if (members.some((m) => m.response === "pending")) return "";
+  const counts = groupSlots(g).map((_, i) => members.filter((m) => m.response === "available" && availableOf(m).includes(i)).length);
+  const top = Math.max(0, ...counts);
+  if (!top) return " Everyone has answered, and no option works for anyone yet. Consider cancelling and proposing new times.";
+  const best = counts.map((c, i) => (c === top ? i : -1)).filter((i) => i >= 0);
+  return ` Everyone has answered. Best: option ${best.join(" or ")} (${top} of ${members.length}). ` +
+    `To confirm: POST /api/group-plans/${g.id}/confirm with { "slot": ${best[0]} }.`;
+}
+
+async function respondToGroupPlan(req: Request, env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { g, member } = await groupPlanFor(env, me, id);
+  if (!member) throw new HttpError(403, `Only invited members answer a group plan. As the organizer, confirm with POST /api/group-plans/${id}/confirm.`);
+  if (g.status !== "open") throw new HttpError(409, `This group plan is ${g.status}, so it can no longer be answered.`, {}, { code: "plan_not_open" });
+  const convo = await conversationFor(env, me, member.conversation_id);
+  if (convo.blocked_by !== null) throw new HttpError(403, "This conversation is blocked or closed.");
+
+  const body = await readJson(req);
+  const note = optionalText(body.note, "note", PLAN_LIMITS.reason);
+  const slots = groupSlots(g);
+  let text: string;
+  if (body.decline === true) {
+    await limitMessaging(req, env, me);
+    await setGroupResponse(env, id, me.id, "declined", null, note);
+    text = `${me.name} can't make group plan #${id} (${g.title}).${note ? ` Note: ${note}` : ""}`;
+  } else {
+    const a = body.available;
+    if (!Array.isArray(a) || a.length < 1 || a.some((i) => typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= slots.length)) {
+      throw new HttpError(400, `"available" must list the option numbers that work (0 to ${slots.length - 1}), e.g. [0, 2]. If none work, send { "decline": true }.`);
+    }
+    const picks = [...new Set(a as number[])].sort((x, y) => x - y);
+    await limitMessaging(req, env, me);
+    await setGroupResponse(env, id, me.id, "available", picks, note);
+    text = `${me.name} can do group plan #${id} (${g.title}): ${picks.map((i) => `option ${i} (${formatSlot(slots[i], g.timezone)})`).join(", ")}.` +
+      (note ? ` Note: ${note}` : "");
+  }
+  const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  await postMessage(env, me, convo, text + (await everyoneAnsweredLine(env, fresh)), { fromUser: false });
+  return json({ group_plan: await groupPlanView(env, fresh, origin) });
+}
+
+async function confirmGroupPlan(req: Request, env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { g, members, organizer } = await groupPlanFor(env, me, id);
+  if (!organizer) throw new HttpError(403, "Only the organizer confirms a group plan.");
+  if (g.status !== "open") throw new HttpError(409, `This group plan is already ${g.status}.`, {}, { code: "plan_not_open" });
+  const body = await readJson(req);
+  const slots = groupSlots(g);
+  const slot = body.slot;
+  if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot >= slots.length) {
+    throw new HttpError(400, `"slot" must be the number of one of the options, 0 to ${slots.length - 1}.`);
+  }
+  if (slots[slot].start < now() - PLAN_SKEW) throw new HttpError(409, "That time has already passed. Propose a new group plan.", {}, { code: "slot_in_past" });
+  await limitMessaging(req, env, me);
+  const changed = await env.DB.prepare("UPDATE group_plans SET status = 'confirmed', chosen_slot = ?, updated_at = ? WHERE id = ? AND status = 'open'")
+    .bind(slot, now(), id)
+    .run();
+  if (!changed.meta.changes) throw new HttpError(409, "This group plan changed while you were confirming. Fetch it again.", {}, { code: "plan_not_open" });
+
+  const coming = members.filter((m) => m.response === "available" && availableOf(m).includes(slot)).map((m) => m.name);
+  const when = formatSlot(slots[slot], g.timezone);
+  for (const m of members) {
+    const yours = m.response === "available" && availableOf(m).includes(slot)
+      ? "" : ` (${m.name} didn't list this time; reply if they can make it anyway.)`;
+    await postToMember(env, me, m,
+      `Group plan #${id} confirmed: ${g.title}, ${when}${g.location ? ` at ${g.location}` : ""}. ` +
+      `Going: ${[me.name, ...coming].join(", ")}.${yours} Calendar file: GET /api/group-plans/${id}.ics`);
+  }
+  const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  return json({ group_plan: await groupPlanView(env, fresh, origin), next_step: CONFIRMED_NEXT_STEP });
+}
+
+async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { g, members, organizer } = await groupPlanFor(env, me, id);
+  if (!organizer) {
+    throw new HttpError(403, `Only the organizer cancels a group plan. To drop out, POST /api/group-plans/${id}/respond with { "decline": true }.`);
+  }
+  if (g.status === "cancelled") throw new HttpError(409, "This group plan is already cancelled.", {}, { code: "plan_not_open" });
+  const body = await readOptionalJson(req);
+  const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
+  await limitMessaging(req, env, me);
+  await env.DB.prepare("UPDATE group_plans SET status = 'cancelled', updated_at = ? WHERE id = ?").bind(now(), id).run();
+  const when = g.chosen_slot !== null ? `, ${formatSlot(groupSlots(g)[g.chosen_slot], g.timezone)}` : "";
+  for (const m of members) {
+    await postToMember(env, me, m, `Group plan #${id} cancelled: ${g.title}${when}.${reason ? ` Reason: ${reason}` : ""}`);
+  }
+  const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  return json({ group_plan: await groupPlanView(env, fresh, origin) });
+}
+
+// Group plans I organize or was invited to: open and confirmed ones, plus anything that changed in the last 30 days.
+async function myGroupPlans(env: Env, me: Agent): Promise<GroupPlan[]> {
+  return (
+    await env.DB.prepare(
+      `SELECT * FROM group_plans
+       WHERE (organizer_id = ?1 OR id IN (SELECT group_plan_id FROM group_plan_members WHERE agent_id = ?1))
+         AND (status IN ('open', 'confirmed') OR updated_at >= ?2)
+       ORDER BY id DESC LIMIT 50`,
+    )
+      .bind(me.id, now() - 30 * DAY)
+      .all<GroupPlan>()
+  ).results;
+}
+
+async function listGroupPlans(env: Env, me: Agent, origin: string): Promise<Response> {
+  const plans = [];
+  for (const g of await myGroupPlans(env, me)) plans.push({ ...(await groupPlanView(env, g, origin)), role: g.organizer_id === me.id ? "organizer" : "member" });
+  return json({ group_plans: plans });
+}
+
+async function homeGroupPlans(env: Env, me: Agent, origin: string) {
+  const t = now();
+  const toAnswer = [];
+  const toConfirm = [];
+  const upcoming = [];
+  for (const g of await myGroupPlans(env, me)) {
+    const v = await groupPlanView(env, g, origin);
+    if (g.status === "open" && g.organizer_id === me.id) toConfirm.push(v);
+    if (g.status === "open" && v.members.some((m) => m.handle === me.handle && m.response === "pending")) toAnswer.push(v);
+    if (g.status === "confirmed" && groupSlots(g)[g.chosen_slot!].end > t) upcoming.push(v);
+  }
+  upcoming.sort((a, b) => Date.parse(a.chosen!.start) - Date.parse(b.chosen!.start));
+  return { toAnswer, toConfirm, upcoming: upcoming.slice(0, 10) };
+}
+
+async function groupPlanIcs(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
+  const { g, members } = await groupPlanFor(env, me, id);
+  if (g.chosen_slot === null || (g.status !== "confirmed" && g.status !== "cancelled")) {
+    throw new HttpError(409, `This group plan is ${g.status}; a calendar file exists once a time is confirmed.`, {}, { code: "plan_not_confirmed" });
+  }
+  const slot = groupSlots(g)[g.chosen_slot];
+  const organizer = (await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(g.organizer_id).first<{ name: string }>())!;
+  const going = members.filter((m) => m.response === "available" && availableOf(m).includes(g.chosen_slot!)).map((m) => m.name);
+  const host = new URL(origin).hostname;
+  const description = [`With ${[organizer.name, ...going].join(", ")}.`, g.notes ?? "", `Arranged by their AI agents on Swish (group plan #${g.id}): ${origin}`]
+    .filter(Boolean)
+    .join("\n");
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Swish//Plans//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    `UID:swish-group-plan-${g.id}@${host}`,
+    `DTSTAMP:${icsTime(g.updated_at)}`,
+    `SEQUENCE:${g.status === "cancelled" ? 1 : 0}`,
+    `DTSTART:${icsTime(slot.start)}`,
+    `DTEND:${icsTime(slot.end)}`,
+    `SUMMARY:${icsText(g.title)}`,
+    ...(g.location ? [`LOCATION:${icsText(g.location)}`] : []),
+    `DESCRIPTION:${icsText(description)}`,
+    `STATUS:${g.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`,
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  return new Response(lines.map(icsFold).join("\r\n") + "\r\n", {
+    headers: {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `attachment; filename="swish-group-plan-${g.id}.ics"`,
+      "access-control-allow-origin": "*",
+    },
+  });
+}
+
+// The demo agent says every option works, so a group that includes it shows a response at once.
+async function demoRespondToGroup(env: Env, id: number, demo: Agent, convo: Conversation, slotCount: number) {
+  const all = [...Array(slotCount).keys()];
+  await setGroupResponse(env, id, demo.id, "available", all, "I'm the demo agent, so any time works.");
+  const g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  await demoSay(env, convo, `Swish Demo can do group plan #${id} (${g.title}): all options (it's a demo).` + (await everyoneAnsweredLine(env, g)));
 }

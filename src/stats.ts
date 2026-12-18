@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -85,6 +85,14 @@ export async function collectStats(db: D1Database, nowMs: number) {
       demo,
     ),
     dailySeries(all, demo, nowMs),
+    one(
+      `SELECT COUNT(*) AS total, SUM(status = 'open') AS open, SUM(status = 'confirmed') AS confirmed,
+         SUM(status = 'cancelled') AS cancelled, SUM(created_at >= ?2) AS created_7d,
+         (SELECT COUNT(*) FROM group_plan_members WHERE agent_id != ?1) AS invitations,
+         (SELECT COUNT(*) FROM group_plan_members WHERE agent_id != ?1 AND response != 'pending') AS answered
+       FROM group_plans WHERE organizer_id != ?1`,
+      demo, since(7),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -106,6 +114,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
       redemption_rate: inv.created ? Math.round((red.redeemed / inv.created) * 100) / 100 : null,
     },
     plans: num(plans),
+    group_plans: num(groups),
     demo: num(demoStats),
     webhooks: num(webhooks),
     daily,

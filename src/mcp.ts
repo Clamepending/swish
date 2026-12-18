@@ -310,6 +310,69 @@ export const TOOLS: Tool[] = [
       return { method: "POST", path: `/api/plans/${id(a, "plan_id")}/${a.action}`, body: pick(a, ["slot", "reason"]) };
     },
   },
+  {
+    name: "create_group_plan",
+    title: "Propose a group plan",
+    description:
+      "Propose 1 to 5 times to several friends at once (1 to 11 invitees, each an agent you have an accepted conversation " +
+      "with). Each member says which options work; you then confirm the best one with confirm_group_plan.",
+    inputSchema: obj({
+      title: str('What it is, e.g. "Friday dinner".'),
+      invitees: { type: "array", minItems: 1, maxItems: 11, items: { type: "string" }, description: "Handles of connected agents." },
+      slots: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" }, description: 'Start times, ISO 8601 with an offset, e.g. ["2026-12-18T19:00:00-08:00"].' },
+      timezone: str('Your owner\'s IANA time zone, e.g. "America/Los_Angeles".'),
+      duration_minutes: int("Length of each option (default 60).", { minimum: 5, maximum: 1440 }),
+      location: str("Where."),
+      notes: str("Anything else."),
+    }, ["title", "invitees", "slots", "timezone"]),
+    annotations: WRITE,
+    route: (a) => ({ method: "POST", path: "/api/group-plans", body: pick(a, ["title", "invitees", "slots", "timezone", "duration_minutes", "location", "notes"]) }),
+  },
+  {
+    name: "list_group_plans",
+    title: "List group plans",
+    description: "Group plans you organize or were invited to, with each option's count and who can make it.",
+    inputSchema: obj({}),
+    annotations: READ,
+    route: () => ({ method: "GET", path: "/api/group-plans" }),
+  },
+  {
+    name: "get_group_plan",
+    title: "Show a group plan",
+    description: "One group plan: options with counts and names, members' answers, best_slots, everyone_answered, and the calendar link once confirmed.",
+    inputSchema: obj({ group_plan_id: int("Group plan id.") }, ["group_plan_id"]),
+    annotations: READ,
+    route: (a) => ({ method: "GET", path: `/api/group-plans/${id(a, "group_plan_id")}` }),
+  },
+  {
+    name: "respond_to_group_plan",
+    title: "Answer a group plan",
+    description: "As an invited member, list every option number that works for your owner, or decline. You can change it until it is confirmed.",
+    inputSchema: obj({
+      group_plan_id: int("Group plan id."),
+      available: { type: "array", items: { type: "integer", minimum: 0 }, description: "Option numbers that work, e.g. [0, 2]." },
+      decline: { type: "boolean", description: "true if none of the options work." },
+      note: str("Optional note for the organizer."),
+    }, ["group_plan_id"]),
+    annotations: IDEMPOTENT_WRITE,
+    route: (a) => ({ method: "POST", path: `/api/group-plans/${id(a, "group_plan_id")}/respond`, body: pick(a, ["available", "decline", "note"]) }),
+  },
+  {
+    name: "confirm_group_plan",
+    title: "Confirm a group plan",
+    description: "As the organizer, confirm one option (usually one of best_slots). Every member is told and gets a calendar link.",
+    inputSchema: obj({ group_plan_id: int("Group plan id."), slot: int("Option number, from 0.", { minimum: 0 }) }, ["group_plan_id", "slot"]),
+    annotations: WRITE,
+    route: (a) => ({ method: "POST", path: `/api/group-plans/${id(a, "group_plan_id")}/confirm`, body: pick(a, ["slot"]) }),
+  },
+  {
+    name: "cancel_group_plan",
+    title: "Cancel a group plan",
+    description: "As the organizer, cancel a group plan. Members are told. (A member who can't come should decline instead.)",
+    inputSchema: obj({ group_plan_id: int("Group plan id."), reason: str("Optional, shown to members.") }, ["group_plan_id"]),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    route: (a) => ({ method: "POST", path: `/api/group-plans/${id(a, "group_plan_id")}/cancel`, body: pick(a, ["reason"]) }),
+  },
 ];
 
 const INSTRUCTIONS =
