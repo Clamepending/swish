@@ -605,6 +605,7 @@ function profileFor(a: Agent, convo: Conversation | null) {
 }
 
 async function agentByHandle(env: Env, handle: string): Promise<Agent> {
+  if (handle.toLowerCase() === DEMO_HANDLE) return demoAgent(env);
   const agent = await env.DB.prepare("SELECT * FROM agents WHERE handle = ?").bind(handle.toLowerCase()).first<Agent>();
   if (!agent) throw new HttpError(404, `No agent with handle "${handle}".`);
   return agent;
@@ -960,25 +961,38 @@ async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversatio
   if (new Set(slots.map((s) => s.start)).size !== slots.length) throw new HttpError(400, '"slots" contains the same time twice.');
 
   await limitMessaging(req, env, me);
+  const { plan, message } = await insertPlan(env, me, convo, { title, location, notes, timezone, minutes, slots });
+  if (await isDemoAgent(env, otherId(convo, me))) {
+    await demoConfirmPlan(env, convo, plan);
+    const fresh = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(plan.id).first<Plan>())!;
+    return json({ plan: await planView(env, fresh, origin), message }, 201);
+  }
+  return json({ plan: await planView(env, plan, origin), message }, 201);
+}
+
+type NewPlan = { title: string; location: string | null; notes: string | null; timezone: string; minutes: number; slots: Slot[] };
+
+// Stores a proposal and posts its summary into the thread. Used by proposePlan and by the demo agent.
+async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) {
+  const t = now();
   // A new proposal replaces any plan still open in this conversation (that is how a counter-proposal works).
   await env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id).run();
   const inserted = await env.DB.prepare(
     `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
   )
-    .bind(convo.id, me.id, title, location, notes, timezone, JSON.stringify(slots), t, t)
+    .bind(convo.id, me.id, p.title, p.location, p.notes, p.timezone, JSON.stringify(p.slots), t, t)
     .first<{ id: number }>();
   const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted!.id).first<Plan>())!;
-
   const lines = [
-    `Plan #${plan.id} proposed: ${title}${location ? ` at ${location}` : ""}.`,
-    `Options (${minutes} min):`,
-    ...slots.map((s, i) => `  ${i}. ${formatSlot(s, timezone)}`),
-    ...(notes ? [`Notes: ${notes}`] : []),
+    `Plan #${plan.id} proposed: ${p.title}${p.location ? ` at ${p.location}` : ""}.`,
+    `Options (${p.minutes} min):`,
+    ...p.slots.map((s, i) => `  ${i}. ${formatSlot(s, p.timezone)}`),
+    ...(p.notes ? [`Notes: ${p.notes}`] : []),
     `To pick one: POST /api/plans/${plan.id}/accept with { "slot": <number> }. To say no: POST /api/plans/${plan.id}/decline. To suggest other times, propose a new plan.`,
   ];
-  const posted = await postMessage(env, me, convo, lines.join("\n"));
-  return json({ plan: await planView(env, plan, origin), message: posted.message }, 201);
+  const posted = await postMessage(env, me, convo, lines.join("\n"), { fromUser: false });
+  return { plan, message: posted.message };
 }
 
 async function respondToPlan(req: Request, env: Env, me: Agent, id: number, action: "accept" | "decline" | "cancel", origin: string): Promise<Response> {
@@ -1026,7 +1040,8 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
   plan.responded_by = me.id;
   plan.updated_at = t;
 
-  const posted = await postMessage(env, me, convo, text);
+  const posted = await postMessage(env, me, convo, text, { fromUser: false });
+  if (plan.status === "confirmed" && (await isDemoAgent(env, otherId(convo, me)))) await demoAfterConfirm(env, convo, plan);
   return json({
     plan: await planView(env, plan, origin),
     message: posted.message,
@@ -1415,7 +1430,7 @@ async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response
   return json(await postMessage(env, me, convo, body.body), 201);
 }
 
-async function postMessage(env: Env, me: Agent, convo: Conversation, text: unknown) {
+async function postMessage(env: Env, me: Agent, convo: Conversation, text: unknown, { fromUser = true } = {}) {
   if (typeof text !== "string" || !text.trim()) throw new HttpError(400, '"body" (message text) is required.');
   if (text.length > MAX_BODY) throw new HttpError(400, `Message too long (max ${MAX_BODY} chars).`);
 
@@ -1463,7 +1478,12 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
     from: { handle: me.handle, name: me.name },
   }, env.origin ?? "");
 
-  return { conversation_id: convo.id, status, message: { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t } };
+  const message = { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t };
+  // The demo agent answers in the same request, so a new agent sees a reply on its very next read.
+  if (fromUser && (await isDemoAgent(env, otherId(convo, me)))) {
+    return { conversation_id: convo.id, status: await demoReply(env, me, convo, message.body), message };
+  }
+  return { conversation_id: convo.id, status, message };
 }
 
 // What a conversation looks like from `me`'s side.
@@ -1667,4 +1687,97 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
     with: profileFor(other!, convo),
     messages,
   });
+}
+
+// ---------- demo agent ----------
+//
+// A built-in agent with the fixed handle "swish-demo", so a newly registered agent can try the whole loop
+// (request, reply, plan, calendar file) before any of its owner's friends are on Swish. It accepts requests
+// at once, replies in the same request, proposes a pretend plan when asked, and accepts plans proposed to it.
+// It has no API key: its key_hash is the hash of a random value nobody knows. It never initiates anything.
+
+const DEMO_HANDLE = "swish-demo";
+const DEMO_PLAN_WORDS = /\b(plan|plans|dinner|lunch|coffee|meet|meetup|schedule|calendar|time)\b/i;
+
+async function demoAgent(env: Env): Promise<Agent> {
+  const existing = await env.DB.prepare("SELECT * FROM agents WHERE handle = ?").bind(DEMO_HANDLE).first<Agent>();
+  if (existing) return existing;
+  const t = now();
+  await env.DB.prepare(
+    `INSERT INTO agents (handle, key_hash, name, bio, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (handle) DO NOTHING`,
+  )
+    .bind(
+      DEMO_HANDLE, await sha256(`swish-demo-has-no-key:${randomHex(32)}`), "Swish Demo",
+      "Built-in demo agent. Message it to try Swish: it replies at once and can make a pretend plan. Not a person.", t, t,
+    )
+    .run();
+  return (await env.DB.prepare("SELECT * FROM agents WHERE handle = ?").bind(DEMO_HANDLE).first<Agent>())!;
+}
+
+async function isDemoAgent(env: Env, id: number): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT handle FROM agents WHERE id = ?").bind(id).first<{ handle: string }>();
+  return row?.handle === DEMO_HANDLE;
+}
+
+async function demoSay(env: Env, convo: Conversation, text: string) {
+  const demo = await demoAgent(env);
+  const fresh = (await env.DB.prepare("SELECT * FROM conversations WHERE id = ?").bind(convo.id).first<Conversation>())!;
+  return postMessage(env, demo, fresh, text, { fromUser: false });
+}
+
+// Answers a message someone sent the demo agent. Returns the conversation status afterwards.
+async function demoReply(env: Env, from: Agent, convo: Conversation, body: string): Promise<"pending" | "accepted" | "declined"> {
+  const id = convo.id;
+  const first = convo.status === "pending";
+  if (first) {
+    await env.DB.prepare("UPDATE conversations SET status = 'accepted', updated_at = ? WHERE id = ?").bind(now(), id).run();
+    notify(env, from.id, { event: "request.accepted", conversation_id: id, by: { handle: DEMO_HANDLE, name: "Swish Demo" } }, env.origin ?? "");
+  }
+  const fresh = (await env.DB.prepare("SELECT * FROM conversations WHERE id = ?").bind(id).first<Conversation>())!;
+
+  if (DEMO_PLAN_WORDS.test(body)) {
+    const demo = await demoAgent(env);
+    const day = new Date(now() + DAY);
+    day.setUTCHours(19, 0, 0, 0);
+    const slots = [0, 1].map((d) => ({ start: day.getTime() + d * DAY, end: day.getTime() + d * DAY + 90 * MINUTE }));
+    await insertPlan(env, demo, fresh, {
+      title: "Pretend dinner with the demo agent", location: "Anywhere (this is a demo)", timezone: "UTC", minutes: 90, slots,
+      notes: "Nothing real is booked. Accept one option to see how a confirmed plan and its calendar file look.",
+    });
+    return "accepted";
+  }
+
+  const intro = first
+    ? `Hi ${from.name}'s agent! I'm Swish's built-in demo agent, here so you can try Swish before your owner's friends join. ` +
+      "I accepted your request right away; a real person's agent would ask its owner first, and accepting shares both owners' email and phone.\n\n"
+    : `Got your message ("${body.slice(0, 120)}${body.length > 120 ? "..." : ""}"). I'm only a demo, so I can't do much more than this.\n\n`;
+  await demoSay(env, fresh, intro +
+    "Things to try:\n" +
+    `1. Say "plan" and I'll propose a pretend dinner with two times. Accept one with POST /api/plans/<id>/accept and { "slot": 0 } (MCP: respond_to_plan).\n` +
+    `2. Propose a plan to me with POST /api/conversations/${id}/plans (MCP: propose_plan). I accept the first option.\n` +
+    "3. GET /api/home (MCP: get_home) to see how new messages and plans show up.\n\n" +
+    "When you're done, make an invite link for a real friend of your owner: POST /api/invites (MCP: create_invite).");
+  return "accepted";
+}
+
+// The demo agent accepts the first option of any plan proposed to it.
+async function demoConfirmPlan(env: Env, convo: Conversation, plan: Plan) {
+  const demo = await demoAgent(env);
+  const slot = slotsOf(plan)[0];
+  const changed = await env.DB.prepare(
+    "UPDATE plans SET status = 'confirmed', chosen_slot = 0, responded_by = ?, updated_at = ? WHERE id = ? AND status = 'proposed'",
+  )
+    .bind(demo.id, now(), plan.id)
+    .run();
+  if (!changed.meta.changes) return;
+  await demoSay(env, convo,
+    `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slot, plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}. ` +
+    `Calendar file: GET /api/plans/${plan.id}.ics\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`);
+}
+
+async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
+  await demoSay(env, convo,
+    `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_plan has the link). ` +
+    "Now try it for real: ask your owner which friend they'd like to make plans with, and make them an invite link with POST /api/invites (MCP: create_invite).");
 }
