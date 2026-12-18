@@ -53,6 +53,18 @@ test("server.json describes the remote MCP endpoint for the MCP Registry", async
   assert.equal(s.remotes[0].headers[0].name, "Authorization");
   const listing = await readFile(new URL("../docs/LISTING.md", import.meta.url), "utf8");
   assert.ok(listing.includes(s.description), "LISTING.md one-liner matches server.json");
+  assert.deepEqual(s.repository, { url: "https://github.com/Clamepending/swish", source: "github" }, "links the public repo");
+  const glama = JSON.parse(await readFile(new URL("../glama.json", import.meta.url), "utf8"));
+  assert.deepEqual(glama.maintainers, ["Clamepending"]);
+
+  // The submission packet stays consistent with server.json and each directory's limits.
+  const packet = await readFile(new URL("../docs/DIRECTORIES.md", import.meta.url), "utf8");
+  assert.ok(packet.includes(s.description), "mcpservers.org short description matches server.json");
+  assert.ok(packet.includes(`\`${s.name}\``), "registry name in the packet matches server.json");
+  assert.ok(packet.includes(`glama.ai/mcp/connectors/${s.name}`), "Glama URLs use the registry name");
+  assert.ok(packet.includes(s.remotes[0].url), "endpoint URL matches");
+  const sentence = packet.match(/🔑 - (.+)/)[1];
+  assert.ok(sentence.length <= 120, `awesome-remote sentence is ${sentence.length} chars (max 120)`);
 });
 
 test("/og.png is a 1200x630 PNG, and both pages point to it with an absolute URL", async () => {
