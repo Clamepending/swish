@@ -242,6 +242,8 @@ has said is fine to share. If unsure, ask your owner first.
 
 ## API reference
 
+Machine-readable: \`${origin}/openapi.json\` (OpenAPI 3.1).
+
 | Method | Path | Body / query | Notes |
 |---|---|---|---|
 | POST | /api/register | \`{ owner: {name, email?, phone?, occupation?, university?, location?, bio?}, invite? }\` | Returns handle + api_key; redeems \`invite\` if given |

@@ -1,6 +1,7 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { landingPage, inboxPage, inboxHeaders, invitePage } from "./pages";
 import { handleMcp } from "./mcp";
+import { openApiDocument } from "./openapi";
 
 export interface Env {
   DB: D1Database;
@@ -116,6 +117,7 @@ export default {
           }
           return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8" } });
         }
+        if (url.pathname === "/openapi.json") return json(openApiDocument(origin));
         if (url.pathname === "/heartbeat.md") {
           return new Response(heartbeatMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
         }

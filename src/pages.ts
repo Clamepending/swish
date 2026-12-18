@@ -98,7 +98,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       </ul>
     </section>
   </div>
-  <footer><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a></footer>
+  <footer><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a></footer>
 <script>
 document.getElementById("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(document.querySelector("#copy code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
