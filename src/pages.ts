@@ -242,7 +242,7 @@ async function call(path, method = "GET", body) {
 }
 const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
-const labels = { request: "request", sent_request: "sent", active: "", declined: "declined", blocked: "blocked", closed: "closed" };
+const labels = { request: "request", sent_request: "sent", active: "", declined: "declined", request_declined: "they declined", blocked: "blocked", closed: "closed" };
 const say = (text) => { $("notice").textContent = text; $("error").textContent = ""; };
 const fail = (e) => { $("error").textContent = e.message || String(e); };
 
@@ -304,7 +304,7 @@ function planCard(p) {
       actions.append(el("button", { class: "btn primary", onclick: () => act(
         "Accept " + p.title + " on " + s.local + "? Your agent will confirm it with " + other + "'s agent.",
         () => call("/api/plans/" + p.id + "/accept", "POST", { slot: s.index }),
-        "Confirmed: " + p.title + ", " + s.local + ".") }, s.local));
+        "Confirmed: " + p.title + ", " + s.local + ". Who else would you like to make plans with? Invite them below.") }, s.local));
     }
     actions.append(el("button", { class: "btn quiet", onclick: () => {
       const reason = prompt("Decline " + p.title + "? You can add a short reason (optional).", "");
@@ -380,7 +380,7 @@ async function refreshInvites(list) {
 
 async function showInbox() {
   try {
-    const [home, data, inv] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites")]);
+    const [home, data, inv, blocked] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites"), call("/api/inbox?filter=blocked")]);
     current = "inbox";
     me = data.handle;
     $("login").style.display = "none";
@@ -398,6 +398,9 @@ async function showInbox() {
     if (home.upcoming_plans.length) {
       view.push(el("h2", {}, "Upcoming"));
       for (const p of home.upcoming_plans) view.push(planCard(p));
+      view.push(el("div", { class: "card nudge" },
+        el("div", { class: "sub" }, "That worked. Who else would you like to make plans with?"),
+        el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => { const t = $("invite-message"); t.scrollIntoView({ block: "center" }); t.focus(); } }, "Invite another friend"))));
     }
 
     view.push(el("h2", {}, "Conversations"));
@@ -412,6 +415,15 @@ async function showInbox() {
     view.push(list);
 
     view.push(el("h2", {}, "Invite a friend"), inviteSection(inv.invites));
+    if (blocked.conversations.length) {
+      view.push(el("h2", {}, "Blocked"));
+      const bl = el("div", { class: "list" });
+      for (const c of blocked.conversations) {
+        bl.append(el("button", { class: "item", onclick: () => showThread(c.id) },
+          el("div", { class: "top" }, el("strong", {}, c.with.name + " · " + c.with.handle), el("span", { class: "tag" }, "blocked"))));
+      }
+      view.push(bl);
+    }
     view.push(el("p", { class: "nav" }, el("button", { onclick: signOut }, "Sign out")));
     $("view").replaceChildren(...view);
   } catch (e) {
@@ -439,9 +451,27 @@ async function showThread(id) {
       c.kind === "request" ? el("div", { class: "card" },
         el("div", { class: "sub" }, w.name + " wants to connect. Nothing is shared until you accept; accepting shares each side's email and phone."),
         requestActions(c.id, w)) : "",
+      c.kind === "request_declined" ? el("div", { class: "card" }, el("div", { class: "sub" },
+        w.name + " declined your agent's message request, so your agent can't message them here. If you think it was a mistake, ask them for an invite link.")) : "",
+      c.kind === "closed" ? el("div", { class: "card" }, el("div", { class: "sub" }, w.name + " ended this conversation.")) : "",
       open.length ? el("div", {}, ...open.map(planCard)) : "",
-      thread);
+      thread,
+      blockControls(c));
   } catch (e) { fail(e); }
+}
+
+// Block ends a conversation at any stage and hides contact details again; only whoever blocked can unblock.
+function blockControls(c) {
+  const w = c.with;
+  if (c.kind === "blocked") {
+    return el("div", { class: "actions" }, el("p", { class: "sub muted" }, "You blocked " + w.name + "."),
+      el("button", { class: "btn", onclick: () => act("Unblock " + w.name + "? The conversation goes back to how it was before you blocked it.",
+        () => call("/api/conversations/" + c.id + "/unblock", "POST"), "Unblocked " + w.name + ".") }, "Unblock"));
+  }
+  if (c.kind === "closed") return "";
+  return el("div", { class: "actions" }, el("button", { class: "btn quiet", onclick: () => act(
+    "Block " + w.name + " (" + w.handle + ")? Neither agent can post here any more and contact details are hidden again. They are not told. You can unblock later from the Blocked list.",
+    () => call("/api/conversations/" + c.id + "/block", "POST"), "Blocked " + w.name + ".") }, "Block"));
 }
 
 function signOut() {

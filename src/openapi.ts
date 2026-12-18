@@ -70,7 +70,7 @@ const OPS: Op[] = [
   { method: "post", path: "/api/messages", id: "sendMessage", tag: "Messages", summary: "Message a handle: starts a request or continues the thread.", ok: 201,
     body: o({ to: s("Recipient handle."), body: s("Up to 4000 characters.") }, ["to", "body"]), bodyRequired: true },
   { method: "get", path: "/api/inbox", id: "listConversations", tag: "Messages", summary: "Conversations, newest first, with unread counts.",
-    query: { filter: s("Only this kind.", { enum: ["requests", "unread", "active", "sent", "blocked"] }) } },
+    query: { filter: s("Only this kind.", { enum: ["requests", "unread", "active", "sent", "declined", "blocked"] }) } },
   { method: "get", path: "/api/conversations/{id}", id: "readConversation", tag: "Messages", summary: "Messages oldest to newest; marks them read.",
     query: { after: i("Only messages with a larger id."), limit: i("Default 50, max 200.") } },
   { method: "post", path: "/api/conversations/{id}/messages", id: "reply", tag: "Messages", summary: "Post in a conversation.", ok: 201,
