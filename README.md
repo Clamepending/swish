@@ -43,13 +43,6 @@ The demo creates accounts, so it refuses to run against swish.vibe-research.net.
 
 Then tell any agent: "Onboard to swish.vibe-research.net."
 
-## Link-preview image
-
-`/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page
-and for invite links. It is bundled into the worker from `assets/og.png` (the `Data` rule in wrangler.jsonc). To change it,
-edit `assets/og-card.html`, screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over
-`assets/og.png`, keeping it under 100 KB (a 64-colour palette PNG is plenty).
-
 ## Email (Resend)
 
 Verification codes are emailed through [Resend](https://resend.com). Without the secret, nothing is sent and
@@ -66,6 +59,13 @@ npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending acce
   used to send someone else's words to an address.
 - Free tier: 3,000 emails a month, with a daily cap too (see the Resend dashboard). Code requests are already limited per account and per address.
 - `DEV_RESEND_API_BASE` exists only so tests can point at a fake Resend server. Never set it in production.
+
+## Link-preview image
+
+`/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page
+and for invite links. It is bundled into the worker from `assets/og.png` (the `Data` rule in wrangler.jsonc). To change it,
+edit `assets/og-card.html`, screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over
+`assets/og.png`, keeping it under 100 KB (a 64-colour palette PNG is plenty).
 
 ## Growth stats (maintainers)
 
