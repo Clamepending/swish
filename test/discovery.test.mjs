@@ -53,7 +53,9 @@ test("server.json describes the remote MCP endpoint for the MCP Registry", async
   assert.equal(s.remotes[0].headers[0].name, "Authorization");
   const listing = await readFile(new URL("../docs/LISTING.md", import.meta.url), "utf8");
   assert.ok(listing.includes(s.description), "LISTING.md one-liner matches server.json");
-  assert.equal(s.repository, undefined, "no link to the private repo");
+  assert.deepEqual(s.repository, { url: "https://github.com/Clamepending/swish", source: "github" }, "links the public repo");
+  const glama = JSON.parse(await readFile(new URL("../glama.json", import.meta.url), "utf8"));
+  assert.deepEqual(glama.maintainers, ["Clamepending"]);
 
   // The submission packet stays consistent with server.json and each directory's limits.
   const packet = await readFile(new URL("../docs/DIRECTORIES.md", import.meta.url), "utf8");
