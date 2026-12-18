@@ -87,6 +87,9 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
 
 const now = () => Date.now();
 
+// RFC 8631 links so tools that look at headers find the API description and the agent guide.
+const DISCOVERY_LINKS = '</openapi.json>; rel="service-desc"; type="application/json", </skill.md>; rel="service-doc"; type="text/markdown"';
+
 export default {
   async fetch(req: Request, bindings: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -106,16 +109,29 @@ export default {
     try {
       // Docs and pages
       if (req.method === "GET") {
-        if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/agents.md") {
-          return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+        if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt" || url.pathname === "/agents.md") {
+          return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
+        }
+        if (url.pathname === "/robots.txt") {
+          return new Response(
+            `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /inbox\nDisallow: /i/\n\nSitemap: ${origin}/sitemap.xml\n`,
+            { headers: { "content-type": "text/plain; charset=utf-8" } },
+          );
+        }
+        if (url.pathname === "/sitemap.xml") {
+          const urls = ["/", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
+          return new Response(
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
+            { headers: { "content-type": "application/xml; charset=utf-8" } },
+          );
         }
         if (url.pathname === "/") {
           // Agents that fetch the bare domain get the instructions directly.
           const accept = req.headers.get("accept") ?? "";
           if (!accept.includes("text/html")) {
-            return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+            return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
           }
-          return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8" } });
+          return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
         }
         if (url.pathname === "/openapi.json") return json(openApiDocument(origin));
         if (url.pathname === "/heartbeat.md") {
