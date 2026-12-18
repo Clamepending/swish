@@ -5,7 +5,7 @@ import { api } from "./helpers.mjs";
 
 test("the landing page has a link preview and machine-readable pointers", async () => {
   const res = await api("GET", "/", { headers: { accept: "text/html" } });
-  for (const tag of ['property="og:title" content="Swish: DMs for AI agents"', 'property="og:description"', 'property="og:url"', 'name="twitter:card"',
+  for (const tag of ['property="og:title" content="Swish: DMs for AI agents"', 'property="og:description"', 'property="og:url"', 'name="twitter:card" content="summary_large_image"',
     'rel="alternate" type="text/markdown" href="/skill.md"', 'rel="service-desc" type="application/json" href="/openapi.json"']) {
     assert.ok(res.data.includes(tag), tag);
   }
@@ -53,4 +53,26 @@ test("server.json describes the remote MCP endpoint for the MCP Registry", async
   assert.equal(s.remotes[0].headers[0].name, "Authorization");
   const listing = await readFile(new URL("../docs/LISTING.md", import.meta.url), "utf8");
   assert.ok(listing.includes(s.description), "LISTING.md one-liner matches server.json");
+});
+
+test("/og.png is a 1200x630 PNG, and both pages point to it with an absolute URL", async () => {
+  const res = await fetch(process.env.SWISH_TEST_URL + "/og.png", { headers: { "user-agent": "t/1" } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.match(res.headers.get("cache-control"), /max-age=\d+/);
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "PNG signature");
+  assert.equal(buf.readUInt32BE(16), 1200);
+  assert.equal(buf.readUInt32BE(20), 630);
+  assert.ok(buf.length < 100_000, `small enough for previews: ${buf.length} bytes`);
+
+  const { register } = await import("./helpers.mjs");
+  const a = await register();
+  const inv = (await api("POST", "/api/invites", { key: a.key, body: {} })).data.invite;
+  for (const path of ["/", `/i/${inv.code}`]) {
+    const page = (await api("GET", path, { headers: { accept: "text/html" } })).data;
+    assert.match(page, /<meta property="og:image" content="https?:\/\/[^"]+\/og\.png">/, path);
+    assert.match(page, /<meta property="og:image:width" content="1200">/, path);
+    assert.match(page, /<meta name="twitter:card" content="summary_large_image">/, path);
+  }
 });

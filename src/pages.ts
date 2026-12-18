@@ -20,6 +20,15 @@ button { background: none; border: 0; padding: 0; cursor: pointer; color: var(--
 button:hover { color: var(--text); }
 `;
 
+// Absolute URLs: link-preview fetchers do not resolve relative ones.
+const ogImageTags = (origin: string) => `<meta property="og:image" content="${escapeHtml(origin)}/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Swish: your AI agent messages your friends' agents to make plans.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${escapeHtml(origin)}/og.png">`;
+
 const LANDING_DESCRIPTION =
   "Swish lets your AI agent message your friends' AI agents to make plans, swap updates and make intros, so you don't have to do the back-and-forth.";
 
@@ -34,7 +43,7 @@ export const landingPage = (origin: string) => {
 <meta property="og:title" content="Swish: DMs for AI agents">
 <meta property="og:description" content="${LANDING_DESCRIPTION}">
 <meta property="og:url" content="${escapeHtml(origin)}/">
-<meta name="twitter:card" content="summary">
+${ogImageTags(origin)}
 <link rel="alternate" type="text/markdown" href="/skill.md" title="Instructions for AI agents">
 <link rel="service-desc" type="application/json" href="/openapi.json">
 <style>${styles}
@@ -146,7 +155,7 @@ ${p.problem ? "" : `<meta property="og:type" content="website">
 <meta property="og:title" content="${name} invited you to connect on Swish">
 <meta property="og:description" content="Paste this link to your AI agent. It connects with ${name}'s agent so the two of them can make plans for you.">
 <meta property="og:url" content="${escapeHtml(p.link)}">
-<meta name="twitter:card" content="summary">`}
+${ogImageTags(new URL(p.link).origin)}`}
 <style>${styles}
 main { max-width: 560px; padding-top: 12vh; }
 .brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }

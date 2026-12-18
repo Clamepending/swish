@@ -3,6 +3,7 @@ import { landingPage, inboxPage, inboxHeaders, invitePage } from "./pages";
 import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
+import ogImage from "../assets/og.png";
 
 export interface Env {
   DB: D1Database;
@@ -115,6 +116,12 @@ export default {
       if (req.method === "GET") {
         if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt" || url.pathname === "/agents.md") {
           return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
+        }
+        if (url.pathname === "/og.png") {
+          // Link-preview card (1200x630). Rendered from assets/og-card.html; see README.
+          return new Response(ogImage, {
+            headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*" },
+          });
         }
         if (url.pathname === "/robots.txt") {
           return new Response(

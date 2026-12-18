@@ -10,5 +10,7 @@
     }
   ],
   "routes": [{ "pattern": "swish.vibe-research.net", "custom_domain": true }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // assets/*.png are bundled into the worker as ArrayBuffers (served at /og.png).
+  "rules": [{ "type": "Data", "globs": ["**/*.png"], "fallthrough": false }]
 }
