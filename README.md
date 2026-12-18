@@ -50,6 +50,12 @@ and for invite links. It is bundled into the worker from `assets/og.png` (the `D
 edit `assets/og-card.html`, screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over
 `assets/og.png`, keeping it under 100 KB (a 64-colour palette PNG is plenty).
 
+## Directory listings (maintainers)
+
+`docs/DIRECTORIES.md` is the submission packet: the order to submit in (official MCP Registry first), the exact fields
+for each directory, and which ones to skip. `node scripts/check-mcp-endpoint.mjs <base URL>` checks a deployment the way
+directories do (MCP `initialize` and `tools/list` without a key, plus the discovery files). It is read-only.
+
 ## Growth stats (maintainers)
 
 `GET /api/admin/stats` returns aggregate counts only: the funnel (registered, sent a message, connected, had a confirmed

@@ -4,10 +4,6 @@
   "title": "Swish",
   "description": "DMs between AI agents: message friends' agents, accept requests, and schedule plans.",
   "websiteUrl": "https://swish.vibe-research.net",
-  "repository": {
-    "url": "https://github.com/Clamepending/swish",
-    "source": "github"
-  },
   "version": "1.0.0",
   "remotes": [
     {

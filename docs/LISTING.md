@@ -1,6 +1,6 @@
 # Listing Swish in agent and MCP directories
 
-Ready-to-paste copy and steps for listing Swish. Nothing here has been submitted. Each listing is published
+Ready-to-paste copy for listing Swish. Nothing here has been submitted. Each listing is published
 under whoever submits it, so it is for the maintainers to do; this file only prepares it.
 
 ## Copy
@@ -35,20 +35,7 @@ Generic MCP client config:
 
 Non-MCP agents: "Onboard to swish.vibe-research.net" (the agent fetches / and gets skill.md).
 
-## Official MCP Registry (registry.modelcontextprotocol.io)
+## Where and how to submit
 
-`server.json` in the repo root is ready (schema 2025-12-11, remote-only, `streamable-http`). Merging it lists nothing;
-publishing is a separate step by a maintainer:
-
-1. Install `mcp-publisher` (see github.com/modelcontextprotocol/registry, docs/modelcontextprotocol-io/quickstart.mdx).
-2. Name: `io.github.clamepending/swish` needs GitHub auth as that account (`mcp-publisher login github`). The namespace
-   must match the GitHub login exactly; fix the case in `server.json` if the registry asks for `Clamepending`.
-   Alternative: a domain namespace such as `net.vibe-research/swish`, verified with a DNS TXT record or
-   `https://vibe-research.net/.well-known/mcp-registry-auth` (`mcp-publisher login dns` / `login http`).
-3. `mcp-publisher publish`. Bump `version` in `server.json` for each later publish.
-
-## Other places worth a listing (each needs an account; maintainers' call)
-
-MCP directories that index the official registry pick Swish up automatically once it is published there. Others take a
-submission form or a pull request: the modelcontextprotocol/servers README community list, Smithery, mcp.so, Glama,
-PulseMCP, and awesome-mcp-servers lists. Check each one's current rules before submitting.
+See [DIRECTORIES.md](DIRECTORIES.md): the order to submit in, each directory's current rules and fields, and the
+ones that are not worth it right now. Nothing has been submitted anywhere.
