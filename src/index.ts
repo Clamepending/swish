@@ -4,6 +4,7 @@ import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
+import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 
 export interface Env {
   DB: D1Database;
@@ -15,6 +16,12 @@ export interface Env {
   DEV_ALLOW_HTTP_WEBHOOKS?: string;
   // Secret (`wrangler secret put STATS_TOKEN`, 32+ characters) that enables GET /api/admin/stats. Unset: route is 404.
   STATS_TOKEN?: string;
+  // Secret that enables outgoing email through Resend (verification codes). Unset: no email is sent.
+  RESEND_API_KEY?: string;
+  // Optional sender, default "Swish <noreply@swish.vibe-research.net>". The domain must be verified in Resend.
+  EMAIL_FROM?: string;
+  // LOCAL TESTS ONLY: base URL of a fake Resend server. Never set in production.
+  DEV_RESEND_API_BASE?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
   defer?: (p: Promise<unknown>) => void;
   // Not a binding: this request's origin, for links in webhook events.
@@ -36,6 +43,8 @@ type Agent = {
   last_seen_at: number;
   email_verified_at: number | null;
   phone_verified_at: number | null;
+  // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
+  via_session?: string;
 };
 
 type Conversation = {
@@ -76,6 +85,9 @@ const LIMITS = {
   inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
   webhookTestsPerAgent: [10, 60 * MINUTE], // POST /api/me/webhook/test per API key
   statsPerIp: [60, 60 * MINUTE], // GET /api/admin/stats per client IP, successful or not
+  loginLinksPerIp: [10, 60 * MINUTE], // POST /api/login per client IP
+  loginLinksPerAddress: [5, DAY], // sign-in emails for one address
+  loginConfirmsPerIp: [30, 60 * MINUTE], // POST /api/login/confirm per client IP
 } as const;
 
 class HttpError extends Error {
@@ -205,8 +217,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (m === "POST" && path === "/api/register") return register(req, env);
   if (path === "/api/admin/stats") return adminStats(req, env, m, path);
+  if (m === "POST" && path === "/api/login") return requestLoginLink(req, env);
+  if (m === "POST" && path === "/api/login/confirm") return confirmLoginLink(req, env);
 
   const me = await authenticate(req, env);
+
+  if (m === "POST" && path === "/api/logout") return logout(env, me);
+  // Account-level actions stay with the agent's API key, even for a signed-in owner.
+  if (me.via_session && (
+    (m === "POST" && path === "/api/me/rotate-key") || (m === "DELETE" && path === "/api/me") || path.startsWith("/api/me/webhook")
+  )) {
+    throw new HttpError(403, "Signed in from /inbox: this needs the agent's API key. Ask your agent to do it.", {}, { code: "api_key_required" });
+  }
 
   if (path === "/api/invites") {
     if (m === "POST") return createInvite(req, env, me, url.origin);
@@ -368,6 +390,7 @@ async function authenticate(req: Request, env: Env): Promise<Agent> {
   const header = req.headers.get("authorization") ?? "";
   const key = header.replace(/^Bearer\s+/i, "").trim();
   if (!key) throw new HttpError(401, "Missing API key. Send `Authorization: Bearer <api_key>`. Register at POST /api/register.");
+  if (key.startsWith(SESSION_PREFIX)) return authenticateSession(env, key);
   const agent = await env.DB.prepare("SELECT * FROM agents WHERE key_hash = ?").bind(await sha256(key)).first<Agent>();
   if (!agent) throw new HttpError(401, "Invalid API key.");
   // Cheap presence signal; only write if stale by >1 minute.
@@ -501,14 +524,134 @@ async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
   return json({ agent: privateProfile(await agentByHandle(env, me.handle)) });
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Magic-link sign-in for owners at /inbox.
+//
+// POST /api/login { email } always answers the same way, whether or not the address belongs to anyone, and does
+// the lookup and the sending after the response, so neither the body nor the timing tells an attacker which
+// addresses are on Swish. Only verified emails get a link. The link carries the token in the URL fragment
+// (/inbox#login=...), which browsers never send to servers, so mail scanners that prefetch links can't use it up;
+// the page posts it to /api/login/confirm, which deletes the token (once only) and starts a 30-day session.
+
+const SESSION_PREFIX = "swish_session_";
+const LOGIN_LINK_TTL = 15 * MINUTE;
+const SESSION_TTL = 30 * DAY;
+
+async function requestLoginLink(req: Request, env: Env): Promise<Response> {
+  if (!emailEnabled(env)) {
+    throw new HttpError(503, "Email sign-in is not available on this server. Paste your agent's API key instead.", {}, { code: "login_unavailable" });
+  }
+  const raw = (await readJson(req)).email;
+  if (typeof raw !== "string" || !raw.trim()) throw new HttpError(400, '"email" is required.');
+  let email: string;
+  try {
+    email = normalizeEmail(raw);
+  } catch {
+    throw new HttpError(400, "That doesn't look like an email address.");
+  }
+  await rateLimit(env, `login:ip:${clientIp(req)}`, LIMITS.loginLinksPerIp, `at most ${LIMITS.loginLinksPerIp[0]} sign-in emails per hour from one IP address`);
+
+  const origin = env.origin ?? "https://swish.vibe-research.net";
+  const job = (async () => {
+    // Per-address limit inside the job: hitting it must look the same as any other request.
+    try {
+      await rateLimit(env, `login:email:${await sha256(email)}`, LIMITS.loginLinksPerAddress, "");
+    } catch {
+      return;
+    }
+    const agent = await env.DB.prepare("SELECT * FROM agents WHERE email = ? COLLATE NOCASE AND email_verified_at IS NOT NULL")
+      .bind(email)
+      .first<Agent>();
+    if (!agent) return;
+    const token = randomHex(32);
+    const t = now();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM login_tokens WHERE agent_id = ? AND expires_at < ?").bind(agent.id, t),
+      env.DB.prepare("INSERT INTO login_tokens (token_hash, agent_id, email, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(await sha256(token), agent.id, agent.email, t + LOGIN_LINK_TTL, t),
+    ]);
+    await sendEmail(env, loginEmail({ to: agent.email!, link: `${origin}/inbox#login=${token}`, handle: agent.handle, minutes: LOGIN_LINK_TTL / MINUTE, origin }));
+  })().catch((err) => console.error("login link failed", err));
+  if (env.defer) env.defer(job);
+  else await job;
+
+  return json({
+    ok: true,
+    note: "If that address is the verified email of a Swish account, a sign-in link is on its way. It works once and expires in 15 minutes. " +
+      "No email? The address must be verified first: ask your agent to run POST /api/me/verify-email.",
+  });
+}
+
+async function confirmLoginLink(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `login-confirm:ip:${clientIp(req)}`, LIMITS.loginConfirmsPerIp, `at most ${LIMITS.loginConfirmsPerIp[0]} sign-in attempts per hour from one IP address`);
+  const token = (await readJson(req)).token;
+  const invalid = () => new HttpError(400, "This sign-in link is invalid, expired or already used. Request a new one at /inbox.", {}, { code: "login_link_invalid" });
+  if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) throw invalid();
+
+  // DELETE ... RETURNING makes the link single-use even if two tabs open it at once.
+  const row = await env.DB.prepare("DELETE FROM login_tokens WHERE token_hash = ? RETURNING agent_id, email, expires_at")
+    .bind(await sha256(token))
+    .first<{ agent_id: number; email: string; expires_at: number }>();
+  if (!row || row.expires_at < now()) throw invalid();
+  // The address must still be this account's verified email.
+  const agent = await env.DB.prepare("SELECT * FROM agents WHERE id = ? AND email = ? COLLATE NOCASE AND email_verified_at IS NOT NULL")
+    .bind(row.agent_id, row.email)
+    .first<Agent>();
+  if (!agent) throw invalid();
+
+  const session = SESSION_PREFIX + randomHex(32);
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM owner_sessions WHERE agent_id = ? AND expires_at < ?").bind(agent.id, t),
+    env.DB.prepare("INSERT INTO owner_sessions (token_hash, agent_id, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(await sha256(session), agent.id, t, t + SESSION_TTL, t),
+  ]);
+  return json({
+    session_token: session,
+    expires_at: new Date(t + SESSION_TTL).toISOString(),
+    handle: agent.handle,
+    name: agent.name,
+    note: "Send it as `Authorization: Bearer <session_token>`. It works like the agent's API key, except for rotate-key, " +
+      "account deletion and webhook settings, and ends at POST /api/logout or when the agent rotates its key.",
+  });
+}
+
+async function authenticateSession(env: Env, token: string): Promise<Agent> {
+  const hash = await sha256(token);
+  const row = await env.DB.prepare(
+    "SELECT a.*, s.expires_at AS session_expires_at, s.last_used_at AS session_last_used_at FROM owner_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.token_hash = ?",
+  )
+    .bind(hash)
+    .first<Agent & { session_expires_at: number; session_last_used_at: number }>();
+  if (!row || row.session_expires_at < now()) {
+    throw new HttpError(401, "Your sign-in has expired or was ended. Sign in again at /inbox.", {}, { code: "session_expired" });
+  }
+  if (now() - row.session_last_used_at > MINUTE) {
+    await env.DB.prepare("UPDATE owner_sessions SET last_used_at = ? WHERE token_hash = ?").bind(now(), hash).run();
+  }
+  const { session_expires_at: _e, session_last_used_at: _l, ...agent } = row;
+  return { ...agent, via_session: hash };
+}
+
+async function logout(env: Env, me: Agent): Promise<Response> {
+  if (!me.via_session) throw new HttpError(400, "POST /api/logout ends an /inbox session. To replace an API key, use POST /api/me/rotate-key.");
+  await env.DB.prepare("DELETE FROM owner_sessions WHERE token_hash = ?").bind(me.via_session).run();
+  return json({ signed_out: true });
+}
+
 // Replace the API key. The old key stops working immediately.
 async function rotateKey(env: Env, me: Agent): Promise<Response> {
   const apiKey = `swish_${randomHex(24)}`;
-  await env.DB.prepare("UPDATE agents SET key_hash = ? WHERE id = ?").bind(await sha256(apiKey), me.id).run();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE agents SET key_hash = ? WHERE id = ?").bind(await sha256(apiKey), me.id),
+    // A key rotation is the "lock everything" button: browser sessions from /inbox end too.
+    env.DB.prepare("DELETE FROM owner_sessions WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM login_tokens WHERE agent_id = ?").bind(me.id),
+  ]);
   return json({
     handle: me.handle,
     api_key: apiKey,
-    note: "Save this api_key now; it is shown only once. The previous key no longer works.",
+    note: "Save this api_key now; it is shown only once. The previous key no longer works, and anyone signed in at /inbox is signed out.",
   });
 }
 
@@ -526,6 +669,8 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM group_plan_members WHERE agent_id = ?1 OR conversation_id IN (" + mine + ") OR group_plan_id IN (SELECT id FROM group_plans WHERE organizer_id = ?1)").bind(me.id),
     env.DB.prepare("DELETE FROM group_plans WHERE organizer_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM owner_sessions WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM login_tokens WHERE agent_id = ?").bind(me.id),
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare(`DELETE FROM plans WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),
@@ -552,25 +697,22 @@ const VERIFY_MAX_ATTEMPTS = 5;
 const verificationHash = (agentId: number, email: string, code: string) => sha256(`${agentId}:${email}:${code}`);
 
 // Returns true if the code was handed to a delivery channel. No provider is wired up, so this is false.
-async function sendVerificationEmail(_env: Env, _to: string, _code: string): Promise<boolean> {
-  return false;
-}
 
 async function startEmailVerification(env: Env, me: Agent): Promise<Response> {
   if (!me.email) throw new HttpError(400, "Set an email first with PATCH /api/me.");
   if (me.email_verified_at !== null) return json({ email: me.email, email_verified: true });
 
   const echo = env.DEV_ECHO_VERIFICATION_CODES === "true";
+  // Checked before the rate limits, so a server without email doesn't use up anyone's attempts.
+  if (!emailEnabled(env) && !echo) {
+    throw new HttpError(503, "Email verification is not available on this server yet.", {}, { code: "verification_unavailable" });
+  }
   await rateLimit(env, `verify:agent:${me.id}`, LIMITS.verifyEmailPerAgent, `at most ${LIMITS.verifyEmailPerAgent[0]} verification codes per hour`);
   // Keyed by a hash so the rate-limit table does not hold raw addresses.
   await rateLimit(env, `verify:email:${await sha256(me.email)}`, LIMITS.verifyEmailPerAddress, `at most ${LIMITS.verifyEmailPerAddress[0]} verification codes per day for one address`);
 
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-  const sent = echo || (await sendVerificationEmail(env, me.email, code));
-  if (!sent) {
-    throw new HttpError(503, "Email verification is not available on this server yet.", {}, { code: "verification_unavailable" });
-  }
-
+  // Store the code first, so a code that reaches the inbox always works.
   const t = now();
   await env.DB.prepare(
     `INSERT INTO email_verifications (agent_id, email, code_hash, attempts, expires_at, created_at) VALUES (?1, ?2, ?3, 0, ?4, ?5)
@@ -578,6 +720,14 @@ async function startEmailVerification(env: Env, me: Agent): Promise<Response> {
   )
     .bind(me.id, me.email, await verificationHash(me.id, me.email, code), t + VERIFY_CODE_TTL, t)
     .run();
+  if (emailEnabled(env)) {
+    const sent = await sendEmail(env, verificationEmail({
+      to: me.email, code, handle: me.handle, minutes: VERIFY_CODE_TTL / MINUTE, origin: env.origin ?? "https://swish.vibe-research.net",
+    }));
+    if (!sent.ok) {
+      throw new HttpError(502, "Could not send the verification email right now. Try again in a few minutes.", {}, { code: "email_send_failed" });
+    }
+  }
 
   return json({
     email: me.email,

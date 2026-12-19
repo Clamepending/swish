@@ -6,10 +6,14 @@
 //   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true (tests can complete email verification)
 //                        and DEV_ALLOW_HTTP_WEBHOOKS=true (webhooks may target a local http server)
 //   SWISH_TEST_URL_PROD  has no dev vars, i.e. behaves like production
+//   SWISH_TEST_URL_STATS has STATS_TOKEN, for stats tests (nothing else runs there)
+//   SWISH_TEST_URL_MAIL  has RESEND_API_KEY and sends email to a fake Resend server in this process,
+//                        whose received emails tests read at SWISH_TEST_RESEND_URL/_sent
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
 
 const port = Number(process.env.SWISH_TEST_PORT ?? 8798);
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
@@ -51,17 +55,46 @@ async function start(port, vars = []) {
 // other test files delete accounts, which would lower the counters mid-test. Only that worker has a STATS_TOKEN;
 // the production-like one keeps the route off.
 const statsToken = `test-stats-${crypto.randomUUID()}`;
-const [dev, prod, stats] = await Promise.all([
+
+// A fake Resend API: records what the worker sends, and rejects recipients containing "bounce" like Resend would.
+const resendKey = `test-resend-${crypto.randomUUID()}`;
+const sentEmails = [];
+const resend = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    const reply = (status, data) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
+    if (req.method === "GET" && req.url === "/_sent") return reply(200, sentEmails);
+    if (req.method !== "POST" || req.url !== "/emails") return reply(404, { name: "not_found", message: "Not found" });
+    if (req.headers.authorization !== `Bearer ${resendKey}`) return reply(401, { name: "missing_api_key", message: "Invalid API key" });
+    const email = JSON.parse(body);
+    if (email.to.some((t) => t.includes("bounce"))) return reply(422, { name: "validation_error", message: "Invalid `to` field." });
+    const id = `fake-${sentEmails.length + 1}`;
+    sentEmails.push({ id, ...email });
+    reply(200, { id });
+  });
+});
+await new Promise((r) => resend.listen(0, "127.0.0.1", r));
+const resendUrl = `http://127.0.0.1:${resend.address().port}`;
+
+const [dev, prod, stats, mail] = await Promise.all([
   start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true"]),
   start(port + 1),
   start(port + 2, [`STATS_TOKEN:${statsToken}`]),
+  start(port + 3, [`RESEND_API_KEY:${resendKey}`, `DEV_RESEND_API_BASE:${resendUrl}`]),
 ]);
 
 const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
-const run = spawnSync("node", ["--test", ...process.argv.slice(2), ...files], {
-  env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_URL_STATS: stats.base },
-  stdio: "inherit",
+// Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
+const run = await new Promise((resolve) => {
+  const child = spawn("node", ["--test", ...process.argv.slice(2), ...files], {
+    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_URL_STATS: stats.base,
+      SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl },
+    stdio: "inherit",
+  });
+  child.on("exit", (code) => resolve({ status: code }));
 });
 if (run.status !== 0) console.error("\n--- worker logs ---\n" + servers.map((s) => s.log.slice(-3000)).join("\n---\n"));
 stop();
+resend.close();
 process.exit(run.status ?? 1);
