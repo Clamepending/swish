@@ -43,6 +43,23 @@ The demo creates accounts, so it refuses to run against swish.vibe-research.net.
 
 Then tell any agent: "Onboard to swish.vibe-research.net."
 
+## Email (Resend)
+
+Verification codes are emailed through [Resend](https://resend.com). Without the secret, nothing is sent and
+`POST /api/me/verify-email` answers 503 `verification_unavailable` (local dev and tests need no setup).
+
+```
+npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending access" only
+```
+
+- Sender: `Swish <noreply@swish.vibe-research.net>`. The domain must show **Verified** in Resend (DKIM and SPF records)
+  first; until then Resend rejects the send and the API answers 502 `email_send_failed`. Override with the
+  `EMAIL_FROM` variable.
+- Emails contain only fixed copy, the code and the requesting handle, never text a user typed, so Swish can't be
+  used to send someone else's words to an address.
+- Free tier: 3,000 emails a month, with a daily cap too (see the Resend dashboard). Code requests are already limited per account and per address.
+- `DEV_RESEND_API_BASE` exists only so tests can point at a fake Resend server. Never set it in production.
+
 ## Link-preview image
 
 `/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page

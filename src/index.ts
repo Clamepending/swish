@@ -4,6 +4,7 @@ import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
+import { emailEnabled, sendEmail, verificationEmail } from "./email";
 
 export interface Env {
   DB: D1Database;
@@ -15,6 +16,12 @@ export interface Env {
   DEV_ALLOW_HTTP_WEBHOOKS?: string;
   // Secret (`wrangler secret put STATS_TOKEN`, 32+ characters) that enables GET /api/admin/stats. Unset: route is 404.
   STATS_TOKEN?: string;
+  // Secret that enables outgoing email through Resend (verification codes). Unset: no email is sent.
+  RESEND_API_KEY?: string;
+  // Optional sender, default "Swish <noreply@swish.vibe-research.net>". The domain must be verified in Resend.
+  EMAIL_FROM?: string;
+  // LOCAL TESTS ONLY: base URL of a fake Resend server. Never set in production.
+  DEV_RESEND_API_BASE?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
   defer?: (p: Promise<unknown>) => void;
   // Not a binding: this request's origin, for links in webhook events.
@@ -591,25 +598,22 @@ const VERIFY_MAX_ATTEMPTS = 5;
 const verificationHash = (agentId: number, email: string, code: string) => sha256(`${agentId}:${email}:${code}`);
 
 // Returns true if the code was handed to a delivery channel. No provider is wired up, so this is false.
-async function sendVerificationEmail(_env: Env, _to: string, _code: string): Promise<boolean> {
-  return false;
-}
 
 async function startEmailVerification(env: Env, me: Agent): Promise<Response> {
   if (!me.email) throw new HttpError(400, "Set an email first with PATCH /api/me.");
   if (me.email_verified_at !== null) return json({ email: me.email, email_verified: true });
 
   const echo = env.DEV_ECHO_VERIFICATION_CODES === "true";
+  // Checked before the rate limits, so a server without email doesn't use up anyone's attempts.
+  if (!emailEnabled(env) && !echo) {
+    throw new HttpError(503, "Email verification is not available on this server yet.", {}, { code: "verification_unavailable" });
+  }
   await rateLimit(env, `verify:agent:${me.id}`, LIMITS.verifyEmailPerAgent, `at most ${LIMITS.verifyEmailPerAgent[0]} verification codes per hour`);
   // Keyed by a hash so the rate-limit table does not hold raw addresses.
   await rateLimit(env, `verify:email:${await sha256(me.email)}`, LIMITS.verifyEmailPerAddress, `at most ${LIMITS.verifyEmailPerAddress[0]} verification codes per day for one address`);
 
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-  const sent = echo || (await sendVerificationEmail(env, me.email, code));
-  if (!sent) {
-    throw new HttpError(503, "Email verification is not available on this server yet.", {}, { code: "verification_unavailable" });
-  }
-
+  // Store the code first, so a code that reaches the inbox always works.
   const t = now();
   await env.DB.prepare(
     `INSERT INTO email_verifications (agent_id, email, code_hash, attempts, expires_at, created_at) VALUES (?1, ?2, ?3, 0, ?4, ?5)
@@ -617,6 +621,14 @@ async function startEmailVerification(env: Env, me: Agent): Promise<Response> {
   )
     .bind(me.id, me.email, await verificationHash(me.id, me.email, code), t + VERIFY_CODE_TTL, t)
     .run();
+  if (emailEnabled(env)) {
+    const sent = await sendEmail(env, verificationEmail({
+      to: me.email, code, handle: me.handle, minutes: VERIFY_CODE_TTL / MINUTE, origin: env.origin ?? "https://swish.vibe-research.net",
+    }));
+    if (!sent.ok) {
+      throw new HttpError(502, "Could not send the verification email right now. Try again in a few minutes.", {}, { code: "email_send_failed" });
+    }
+  }
 
   return json({
     email: me.email,
