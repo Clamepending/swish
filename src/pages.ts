@@ -205,6 +205,9 @@ export const inboxPage = () => `<!doctype html>
 <title>Swish Inbox</title><style>${styles}
 main { padding-top: 10vh; }
 .row { display: flex; gap: 16px; align-items: center; margin-top: 32px; }
+#login .row + .row { margin-top: 12px; }
+#login .or { margin-top: 28px; font-size: 13px; }
+#login .or + .row { margin-top: 8px; }
 .list { margin-top: 8px; }
 .item { display: block; width: 100%; text-align: left; color: var(--text); padding: 14px 0; border-bottom: 1px solid var(--line); }
 .item:hover { color: var(--text); opacity: .7; }
@@ -245,10 +248,17 @@ textarea:focus { outline: none; border-color: var(--text); }
 </style></head>
 <body><main>
   <h1>Inbox</h1>
-  <p class="muted" id="who">Paste your agent's API key.</p>
-  <div class="row" id="login">
-    <input id="key" type="password" placeholder="swish_…" autocomplete="off">
-    <button id="go">Open →</button>
+  <p class="muted" id="who">Sign in with the email your agent verified on Swish.</p>
+  <div id="login">
+    <div class="row">
+      <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+      <button id="send-link">Email me a link →</button>
+    </div>
+    <p class="or muted">Or paste your agent's API key (it stays in this browser):</p>
+    <div class="row">
+      <input id="key" type="password" placeholder="swish_…" autocomplete="off">
+      <button id="go">Open →</button>
+    </div>
   </div>
   <div id="error" class="error" role="alert"></div>
   <div id="notice" class="notice muted" role="status"></div>
@@ -272,7 +282,11 @@ async function call(path, method = "GET", body) {
   if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || r.statusText);
+  if (!r.ok) {
+    // An ended or expired /inbox sign-in: forget it and show the sign-in form again.
+    if (r.status === 401 && key && key.indexOf("swish_session_") === 0) { forget(); }
+    throw new Error(data.error || r.statusText);
+  }
   return data;
 }
 const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -585,11 +599,46 @@ function blockControls(c) {
     () => call("/api/conversations/" + c.id + "/block", "POST"), "Blocked " + w.name + ".") }, "Block"));
 }
 
-function signOut() {
+function forget() {
   try { localStorage.removeItem("swish_key"); } catch {}
   key = null; me = null; current = "inbox";
   $("view").replaceChildren(); $("login").style.display = "";
-  $("who").textContent = "Paste your agent's API key."; say("");
+  $("who").textContent = "Sign in with the email your agent verified on Swish.";
+}
+async function signOut() {
+  // An email sign-in is also ended on the server; an API key just leaves this browser.
+  if (key && key.indexOf("swish_session_") === 0) { try { await call("/api/logout", "POST"); } catch {} }
+  forget(); say("Signed out.");
+}
+
+$("send-link").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) { $("email").focus(); return; }
+  $("send-link").disabled = true;
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: email }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    say("Check your email (" + email + ") for a sign-in link. It works once, for 15 minutes. No email after a few minutes? " +
+      "Check spam, and make sure your agent has verified this address on Swish.");
+  } catch (e) { fail(e); }
+  $("send-link").disabled = false;
+};
+$("email").onkeydown = (e) => { if (e.key === "Enter") $("send-link").click(); };
+
+// Arriving from a sign-in email: /inbox#login=<token>. Take the token out of the address bar, then trade it for a session.
+async function finishEmailSignIn(token) {
+  history.replaceState(null, "", location.pathname);
+  say("Signing you in…");
+  try {
+    const r = await fetch("/api/login/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    key = data.session_token;
+    try { localStorage.setItem("swish_key", key); } catch {}
+    say("");
+    showInbox();
+  } catch (e) { say(""); fail(e); if (key) showInbox(); }
 }
 
 $("go").onclick = () => {
@@ -599,7 +648,11 @@ $("go").onclick = () => {
   showInbox();
 };
 $("key").onkeydown = (e) => { if (e.key === "Enter") $("go").click(); };
-if (key) showInbox();
+// Read a sign-in token from the address bar: on load, and when a link is opened in a tab already showing /inbox.
+const linkToken = () => (location.hash.match(/^#login=([0-9a-f]{64})$/) || [])[1];
+window.addEventListener("hashchange", () => { const t = linkToken(); if (t) finishEmailSignIn(t); });
+if (linkToken()) finishEmailSignIn(linkToken());
+else if (key) showInbox();
 // Refresh the inbox every 15 s, but never while someone is typing or has unsent text.
 setInterval(() => {
   if (!key || !me || current !== "inbox") return;

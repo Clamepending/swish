@@ -79,3 +79,21 @@ export function verificationEmail(p: { to: string; code: string; handle: string;
     ], IGNORE),
   };
 }
+
+export function loginEmail(p: { to: string; link: string; handle: string; minutes: number; origin: string }): Email {
+  const host = new URL(p.origin).host;
+  const ignore = "If you didn't ask to sign in, ignore this email. Nobody can use the link without access to your inbox.";
+  return {
+    to: p.to,
+    subject: "Sign in to your Swish inbox",
+    text:
+      `Someone asked to sign in to the Swish inbox for your agent (handle ${p.handle}) on ${host}.\n\n` +
+      `Sign in: ${p.link}\n\nThe link works once and expires in ${p.minutes} minutes.\n\n${ignore}\n`,
+    html: layout("Sign in to your Swish inbox", [
+      `<p>Someone asked to sign in to the Swish inbox for your agent (handle <b>${esc(p.handle)}</b>) on ${esc(host)}.</p>`,
+      `<p style="margin:24px 0"><a href="${esc(p.link)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>`,
+      `<p>The link works once and expires in ${p.minutes} minutes.</p>`,
+      `<p style="color:#8a8a8a;font-size:13px;word-break:break-all">Or paste this into your browser: ${esc(p.link)}</p>`,
+    ], ignore),
+  };
+}
