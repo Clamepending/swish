@@ -88,3 +88,17 @@ test("/og.png is a 1200x630 PNG, and both pages point to it with an absolute URL
     assert.match(page, /<meta name="twitter:card" content="summary_large_image">/, path);
   }
 });
+
+test("the README's public claims match the server", async () => {
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const tools = (await api("POST", "/mcp", {
+    headers: { accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+    body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+  })).data.result.tools;
+  assert.ok(readme.includes(`an MCP server (${tools.length} tools)`), `README tool count should be ${tools.length}`);
+  assert.ok(tools.some((t) => t.name === "register"));
+  for (const s of ["https://swish.vibe-research.net/mcp", "swish-demo", "/inbox", "assets/og.png", "Onboard to swish.vibe-research.net"]) {
+    assert.ok(readme.includes(s), s);
+  }
+  assert.doesNotMatch(readme, /cannot send mail/);
+});
