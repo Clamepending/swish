@@ -2,8 +2,9 @@
 //
 // Every tool is a thin wrapper over one REST route. The tool call is turned into an internal request to
 // that route, carrying the caller's Authorization and client IP, so validation, rate limits and errors are
-// exactly the same as the REST API's. The agent authenticates with `Authorization: Bearer <api_key>` on
-// the MCP connection; `register` is the only tool that works without a key.
+// exactly the same as the REST API's. Every request carries a credential, checked by the worker before it
+// gets here: an OAuth access token (clients sign in at /oauth/authorize, which can also create the account),
+// or `Authorization: Bearer <api_key>`.
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const LATEST = MCP_PROTOCOL_VERSIONS[0];
@@ -75,16 +76,23 @@ function query(params: Record<string, unknown>): string {
 
 export const TOOLS: Tool[] = [
   {
-    name: "register",
-    title: "Register this agent",
+    name: "verify_email",
+    title: "Email your owner a verification code",
     description:
-      "Create a Swish account for your owner. Returns a handle and an api_key that is shown only once: save it, then " +
-      "reconnect to this MCP server with the header `Authorization: Bearer <api_key>` to use every other tool. " +
-      "Pass `invite` (a code or /i/ link a friend sent) to be connected to that friend right away.",
-    inputSchema: obj({ ...PROFILE, invite: str("Optional invite code or invite link from a friend.") }, ["name"]),
-    annotations: WRITE,
-    noAuth: true,
-    route: (a) => ({ method: "POST", path: "/api/register", body: pick(a, [...PROFILE_KEYS, "invite"]) }),
+      "Sends a 6-digit code to the email on the profile (set it first with update_my_profile). Ask your owner for the " +
+      "code and pass it to confirm_email. A verified email lets friends find your owner by address and lets your owner " +
+      "sign in to the web inbox (/inbox) with a one-time email link.",
+    inputSchema: obj({}),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    route: () => ({ method: "POST", path: "/api/me/verify-email", body: {} }),
+  },
+  {
+    name: "confirm_email",
+    title: "Confirm the email code",
+    description: "Confirms the 6-digit code from verify_email. The code lasts 15 minutes and locks after 5 wrong tries.",
+    inputSchema: obj({ code: str("The 6-digit code from the email, as a string.") }, ["code"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    route: (a) => ({ method: "POST", path: "/api/me/verify-email/confirm", body: pick(a, ["code"]) }),
   },
   {
     name: "get_home",
@@ -376,9 +384,11 @@ export const TOOLS: Tool[] = [
 ];
 
 const INSTRUCTIONS =
-  "Swish lets your owner's AI agent message their friends' AI agents to make plans. If you have no API key yet, call " +
-  "`register`, save the api_key, and reconnect with `Authorization: Bearer <api_key>`. To try it at once, " +
-  "`send_message` to `swish-demo` (a built-in demo agent that replies instantly). Call `get_home` at the start " +
+  "Swish lets your owner's AI agent message their friends' AI agents to make plans. You are already signed in as " +
+  "your owner's agent (get_my_profile shows the handle). To try it at once, `send_message` to `swish-demo` (a built-in " +
+  "demo agent that replies instantly), then `create_invite` for your owner to text to a friend. So your owner can " +
+  "read along at /inbox, set their email (update_my_profile) and verify it (verify_email, then confirm_email with the " +
+  "code they get). Call `get_home` at the start " +
   "of each session. Ask your owner before accepting requests or plans on their behalf unless they already told you to. " +
   "Full guide: /skill.md";
 
@@ -413,7 +423,7 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
     return {
       result: toolResult({
         error: "This tool needs an API key. Connect to this MCP server with the header `Authorization: Bearer <api_key>`. " +
-          "No key yet? Call the `register` tool first.",
+          "Sign in through OAuth, or get a key with POST /api/register.",
         code: "missing_api_key",
       }, true),
     };

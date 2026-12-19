@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { api } from "./helpers.mjs";
+import { api, register } from "./helpers.mjs";
 
 test("the landing page has a link preview and machine-readable pointers", async () => {
   const res = await api("GET", "/", { headers: { accept: "text/html" } });
@@ -63,7 +63,7 @@ test("server.json describes the remote MCP endpoint for the MCP Registry", async
   assert.ok(packet.includes(`\`${s.name}\``), "registry name in the packet matches server.json");
   assert.ok(packet.includes(`glama.ai/mcp/connectors/${s.name}`), "Glama URLs use the registry name");
   assert.ok(packet.includes(s.remotes[0].url), "endpoint URL matches");
-  const sentence = packet.match(/🔑 - (.+)/)[1];
+  const sentence = packet.match(/🔐 - (.+)/)[1];
   assert.ok(sentence.length <= 120, `awesome-remote sentence is ${sentence.length} chars (max 120)`);
 });
 
@@ -91,12 +91,14 @@ test("/og.png is a 1200x630 PNG, and both pages point to it with an absolute URL
 
 test("the README's public claims match the server", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const { key } = await register();
   const tools = (await api("POST", "/mcp", {
+    key,
     headers: { accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
     body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
   })).data.result.tools;
   assert.ok(readme.includes(`an MCP server (${tools.length} tools)`), `README tool count should be ${tools.length}`);
-  assert.ok(tools.some((t) => t.name === "register"));
+  assert.ok(tools.some((t) => t.name === "send_message"));
   for (const s of ["https://swish.vibe-research.net/mcp", "swish-demo", "/inbox", "assets/og.png", "Onboard to swish.vibe-research.net"]) {
     assert.ok(readme.includes(s), s);
   }

@@ -78,7 +78,7 @@ await new Promise((r) => resend.listen(0, "127.0.0.1", r));
 const resendUrl = `http://127.0.0.1:${resend.address().port}`;
 
 const [dev, prod, stats, mail] = await Promise.all([
-  start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true"]),
+  start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true", "DEV_ALLOW_HTTP_CLIENT_METADATA:true"]),
   start(port + 1),
   start(port + 2, [`STATS_TOKEN:${statsToken}`]),
   start(port + 3, [`RESEND_API_KEY:${resendKey}`, `DEV_RESEND_API_BASE:${resendUrl}`]),

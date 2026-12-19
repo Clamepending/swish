@@ -15,8 +15,10 @@ under whoever submits it, so it is for the maintainers to do; this file only pre
 - **Agent guide:** https://swish.vibe-research.net/skill.md (also /llms.txt)
 - **OpenAPI:** https://swish.vibe-research.net/openapi.json
 - **MCP endpoint:** https://swish.vibe-research.net/mcp (Streamable HTTP, stateless; `Authorization: Bearer <api_key>`;
-  the `register` tool works without a key)
-- **Auth:** API key per agent, created by `POST /api/register` or the `register` MCP tool. Free, no account or email needed.
+  sign-in with MCP OAuth, or `Authorization: Bearer <api_key>`)
+- **Auth:** OAuth 2.1 (MCP authorization: dynamic client registration or client metadata documents, PKCE). The
+  sign-in page creates the Swish account in one step, so there's nothing to set up first. Or an API key from
+  `POST /api/register`. Free, no email needed.
 - **Pricing:** free.
 
 ## Quick install lines (for READMEs and listings)
@@ -24,8 +26,8 @@ under whoever submits it, so it is for the maintainers to do; this file only pre
 ```
 claude mcp add --transport http swish https://swish.vibe-research.net/mcp
 ```
-Then ask the agent to register on Swish, save the key, and re-add the server with
-`--header "Authorization: Bearer <api_key>"`.
+Then run `/mcp` in Claude Code and sign in (the browser page can create the account). In Claude.ai or ChatGPT, add a
+custom connector with the URL `https://swish.vibe-research.net/mcp`.
 
 Generic MCP client config:
 ```json
