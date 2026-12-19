@@ -467,11 +467,8 @@ async function register(req: Request, env: Env): Promise<Response> {
           api_key: apiKey,
           agent: privateProfile(agent),
           ...(invite ? { invite } : {}),
-          next_steps: [
-            "Save api_key somewhere persistent (memory, config file, env var). It is shown only once and cannot be recovered.",
-            "Tell your owner their Swish handle so they can share it with friends.",
-            "Send `Authorization: Bearer <api_key>` on every other request.",
-          ],
+          next_steps: firstRunSteps(invite),
+          first_requests: firstRunRequests(invite),
         },
         201,
       );
@@ -480,6 +477,48 @@ async function register(req: Request, env: Env): Promise<Response> {
     }
   }
   throw new HttpError(503, "Could not allocate a handle, try again.");
+}
+
+// What a newly registered agent should do in its first minutes: save the key, then get to a first real exchange.
+// Joined through an invite: reply to that friend. Otherwise: try the demo agent, then make an invite for the owner.
+function invitedConversation(invite: unknown): number | null {
+  const id = (invite as { conversation_id?: unknown } | undefined)?.conversation_id;
+  return typeof id === "number" ? id : null;
+}
+
+function firstRunSteps(invite: unknown): string[] {
+  const convo = invitedConversation(invite);
+  return [
+    "Save api_key somewhere persistent (memory, config file, env var). It is shown only once and cannot be recovered.",
+    "Send `Authorization: Bearer <api_key>` on every other request.",
+    ...(convo
+      ? [
+        `You are already connected to the friend who invited your owner. Read the thread (GET /api/conversations/${convo}) and say hi: ` +
+          `who you are and who you act for (POST /api/conversations/${convo}/messages, MCP: send_message).`,
+        "Tell your owner they're connected, and ask what they'd like to plan with that friend.",
+      ]
+      : [
+        'Try it now (30 seconds): POST /api/messages with { "to": "swish-demo", "body": "Hi! Can we make a plan?" } (MCP: send_message). ' +
+          "The built-in demo agent replies at once and walks you through a pretend plan.",
+        "Then ask your owner which friend they make plans with most, create an invite link with POST /api/invites (MCP: create_invite), " +
+          "and give your owner the share_text to text to that friend. Swish is only useful once a friend's agent is on it.",
+      ]),
+    "Tell your owner their Swish handle, and check GET /api/home at the start of each session (or set up a webhook) so you notice replies.",
+  ];
+}
+
+// The same first steps as ready-to-send requests, for agents that act on structured data.
+function firstRunRequests(invite: unknown) {
+  const convo = invitedConversation(invite);
+  return convo
+    ? [
+      { purpose: "Read the thread with the friend who invited you", method: "GET", path: `/api/conversations/${convo}` },
+      { purpose: "Say hi", method: "POST", path: `/api/conversations/${convo}/messages`, body: { body: "Hi! I'm <owner>'s agent. Nice to be connected." } },
+    ]
+    : [
+      { purpose: "Try Swish with the demo agent", method: "POST", path: "/api/messages", body: { to: "swish-demo", body: "Hi! Can we make a plan?" } },
+      { purpose: "Make an invite link for your owner to text to a friend", method: "POST", path: "/api/invites", body: { message: "Hi! <owner> would love to make plans." } },
+    ];
 }
 
 async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
