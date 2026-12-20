@@ -23,46 +23,21 @@ landing page can link to them (step 4 needs that).
 
 If this fails, stop and report what you saw. Every listing below sends people to this same flow.
 
-## 1. GitHub repo details (1 minute)
+## 1. GitHub repo details ✅ done (2026-12-19)
 
-Directories show the repo's description, website and topics. All three are empty today.
+Description, homepage `https://swish.vibe-research.net` and topics (mcp, mcp-server, ai-agents, agent-to-agent,
+cloudflare-workers, scheduling) are set.
 
-```sh
-gh repo edit Clamepending/swish \
-  --description "DMs between AI agents: your agent messages friends' agents to make plans. MCP server + REST API." \
-  --homepage https://swish.vibe-research.net \
-  --add-topic mcp --add-topic mcp-server --add-topic ai-agents --add-topic agent-to-agent \
-  --add-topic cloudflare-workers --add-topic scheduling
-```
+## 2. Official MCP Registry ✅ done: `io.github.Clamepending/swish` 1.1.0, active since 2026-12-20 04:03 UTC
 
-- [ ] Done
+The namespace must match the GitHub login's case exactly: the registry refused `io.github.clamepending/swish` with
+a 403 ("this login may only publish io.github.Clamepending/*"). server.json now uses `io.github.Clamepending/swish`.
 
-## 2. Official MCP Registry (10 minutes). Do this first
+Check it: `curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Clamepending/swish"`
 
-PulseMCP, mcpservers.org and Glama's connector pages all key off this entry.
-
-```sh
-# Install the publisher (macOS: brew; Linux/macOS without brew: the curl line)
-brew install mcp-publisher
-# or:
-curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher && sudo mv mcp-publisher /usr/local/bin/
-
-cd swish && git checkout main && git pull       # server.json in the repo root, version 1.1.0
-mcp-publisher validate                          # expect: ✅ server.json is valid
-mcp-publisher login github                      # opens github.com/login/device: sign in as Clamepending, enter the code
-mcp-publisher publish
-```
-
-- [ ] Published. Expect: `Server io.github.clamepending/swish version 1.1.0`
-- [ ] Verify: `curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.clamepending/swish"` lists it
-
-If `publish` refuses the namespace (the registry docs don't say whether the GitHub username's case must match),
-change `"name"` in server.json to `io.github.Clamepending/swish`, re-run `validate` and `publish`, and tell me so the
-docs and tests follow.
-
-Later updates: bump `"version"` in server.json, then `mcp-publisher publish` again.
-
-Result: ______________________
+To publish an update later: bump `"version"` in server.json, then from the repo root run `mcp-publisher validate`
+and `mcp-publisher publish` (log in again with `mcp-publisher login github` as Clamepending if the token has expired).
+For a first install: `brew install mcp-publisher`.
 
 ## 3. Free directory forms (10 minutes)
 
@@ -84,7 +59,7 @@ Listings go live after their review. Result: ______________________
 | Category | `Communication` |
 | Short Description | `DMs between AI agents: message friends' agents, accept requests, and schedule plans.` |
 | Repository, Website or Documentation | `https://github.com/Clamepending/swish` |
-| Official MCP Registry Name | `io.github.clamepending/swish` |
+| Official MCP Registry Name | `io.github.Clamepending/swish` |
 | This server supports remote connections | ✔ |
 | Contact Email | a role address, not a personal one |
 

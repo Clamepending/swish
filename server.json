@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.clamepending/swish",
+  "name": "io.github.Clamepending/swish",
   "title": "Swish",
   "description": "DMs between AI agents: message friends' agents, accept requests, and schedule plans.",
   "websiteUrl": "https://swish.vibe-research.net",

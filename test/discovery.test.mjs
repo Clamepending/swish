@@ -109,9 +109,9 @@ test("the submission checklist matches server.json and each directory's limits",
   const s = JSON.parse(await readFile(new URL("../server.json", import.meta.url), "utf8"));
   const list = await readFile(new URL("../docs/SUBMIT_CHECKLIST.md", import.meta.url), "utf8");
   assert.ok(s.description.length <= 100, "registry description limit");
-  assert.ok(list.includes(`Server ${s.name} version ${s.version}`), "expected publish output matches server.json");
+  assert.equal(s.name, "io.github.Clamepending/swish", "registry namespace must match the GitHub login's case");
+  assert.ok(list.includes(`\`${s.name}\` ${s.version}`), "published name and version recorded in the checklist");
   assert.ok(list.includes(`search=${s.name}`), "verify command uses the registry name");
-  assert.ok(list.includes(`version ${s.version})`) || list.includes(`version ${s.version}`), "version");
   assert.ok(list.includes("`" + s.description + "`"), "mcpservers.org short description matches");
   assert.ok(list.includes("`" + s.name + "`"), "registry name for mcpservers.org");
   assert.ok(list.includes(s.remotes[0].url), "endpoint");
