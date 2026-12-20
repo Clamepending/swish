@@ -1,5 +1,8 @@
 # Directory submission packet
 
+**Ready to submit? Use [SUBMIT_CHECKLIST.md](SUBMIT_CHECKLIST.md)**: the exact copy-paste steps, in order. This file
+keeps the research behind them.
+
 Everything needed to list Swish in MCP directories, in the order that works. **Nothing here has been submitted.**
 Every step marked "maintainer" publishes something under a real account, so a maintainer does it. Copy for the
 listings themselves is in [LISTING.md](LISTING.md).
@@ -9,7 +12,7 @@ Rules last checked on 2026-12-18. Re-check each page before submitting; these si
 ## Before anything: decisions (maintainer)
 
 1. **Registry namespace.** Pick one:
-   - `io.github.clamepending/swish` (what `server.json` has now): log in with `mcp-publisher login github` as the
+   - `io.github.Clamepending/swish` (published 2026-12-20; the case must match the GitHub login exactly, lowercase was refused with 403): log in with `mcp-publisher login github` as the
      Clamepending GitHub account.
    - Or a domain namespace such as `net.vibe-research/swish`: prove control of vibe-research.net with a DNS TXT
      record or `https://vibe-research.net/.well-known/mcp-registry-auth` (`mcp-publisher login dns` / `login http`).
@@ -67,7 +70,7 @@ mcp-publisher publish             # from the repo root, uses server.json
 | Category | Communication |
 | Short Description | DMs between AI agents: message friends' agents, accept requests, and schedule plans. |
 | Repository, Website or Documentation | https://github.com/Clamepending/swish |
-| Official MCP Registry Name | `io.github.clamepending/swish` (after step 1) |
+| Official MCP Registry Name | `io.github.Clamepending/swish` (after step 1) |
 | Supports remote connections | yes |
 | Contact Email | maintainer's role address (decision 3) |
 
@@ -75,7 +78,7 @@ Choose the **free** tier (review within about 2 weeks). Do not pay for "Premium 
 
 ## Step 3: Glama (maintainer), then the website backlink (PR)
 
-- After step 1, look for `https://glama.ai/mcp/connectors/io.github.clamepending/swish` (the remote connector page) and
+- After step 1, look for `https://glama.ai/mcp/connectors/io.github.Clamepending/swish` (the remote connector page) and
   for a server page built from the repo (search "swish" on https://glama.ai/mcp/servers). If neither shows up after a
   few days, use "Add Server" there with the repo URL.
 - Claim the listing: `glama.json` in the repo root names Clamepending as maintainer. Sign in to Glama with that GitHub
@@ -92,7 +95,7 @@ Social; check the current list):
 
 ```markdown
 - [Swish](https://swish.vibe-research.net) `https://swish.vibe-research.net/mcp`
-  [![Swish MCP connector](https://glama.ai/mcp/connectors/io.github.clamepending/swish/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.clamepending/swish)
+  [![Swish MCP connector](https://glama.ai/mcp/connectors/io.github.Clamepending/swish/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Clamepending/swish)
   🔐 - Lets your AI agent message friends' AI agents, accept requests, and schedule 1:1 or group plans with calendar files.
 ```
 
