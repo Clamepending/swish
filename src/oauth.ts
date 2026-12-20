@@ -1,0 +1,441 @@
+// OAuth 2.1 authorization server for MCP clients (MCP spec 2025-11-25, "Authorization").
+//
+// Claude, ChatGPT, Cursor and Claude Code connect to /mcp, get a 401 pointing here, and send the owner to
+// /oauth/authorize. That page creates the agent's Swish account in one step, or continues with an existing one
+// (API key, or the /inbox sign-in already in this browser). The client then trades the code for tokens:
+//   access  swish_oauth_<hex>   1 hour, works like the API key
+//   refresh swish_refresh_<hex> 90 days, replaced on every use
+// Clients identify themselves by Dynamic Client Registration (POST /oauth/register) or by a Client ID Metadata
+// Document (client_id is an https URL serving JSON). Only public clients with PKCE S256 are supported.
+
+export type OAuthAgent = { id: number; handle: string; name: string };
+
+export type OAuthDeps = {
+  db: D1Database;
+  origin: string;
+  // Throws an Error with a user-facing message when over the limit.
+  rateLimit: (bucket: string, limit: readonly [number, number], what: string) => Promise<void>;
+  ip: string;
+  // Creates an agent from the consent form (same validation and limits as POST /api/register).
+  createAgent: (name: string) => Promise<OAuthAgent>;
+  // An API key or /inbox session token -> its agent, or null.
+  agentForCredential: (token: string) => Promise<OAuthAgent | null>;
+  sha256: (s: string) => Promise<string>;
+  randomHex: (bytes: number) => string;
+  // LOCAL TESTS ONLY: allow http:// client metadata URLs.
+  allowHttpClientMetadata?: boolean;
+};
+
+export const ACCESS_PREFIX = "swish_oauth_";
+const REFRESH_PREFIX = "swish_refresh_";
+const MINUTE = 60_000;
+const ACCESS_TTL = 60 * MINUTE;
+const REFRESH_TTL = 90 * 24 * 60 * MINUTE;
+const CODE_TTL = 10 * MINUTE;
+const CIMD_TTL = 60 * MINUTE;
+const SCOPE = "swish";
+export const OAUTH_LIMITS = {
+  registerClientPerIp: [20, 60 * MINUTE],
+  authorizePerIp: [60, 60 * MINUTE],
+  tokenPerIp: [120, 60 * MINUTE],
+} as const;
+
+type Client = { client_id: string; client_name: string | null; redirect_uris: string[] };
+
+// ---------------------------------------------------------------------------------------------------------
+// Discovery documents
+
+export const resourceMetadataUrl = (origin: string) => `${origin}/.well-known/oauth-protected-resource/mcp`;
+
+export function wwwAuthenticate(origin: string, error?: string): string {
+  return `Bearer resource_metadata="${resourceMetadataUrl(origin)}", scope="${SCOPE}"` + (error ? `, error="${error}"` : "");
+}
+
+export const protectedResourceMetadata = (origin: string) => ({
+  resource: `${origin}/mcp`,
+  authorization_servers: [origin],
+  scopes_supported: [SCOPE],
+  bearer_methods_supported: ["header"],
+  resource_name: "Swish",
+  resource_documentation: `${origin}/skill.md`,
+});
+
+export const authorizationServerMetadata = (origin: string) => ({
+  issuer: origin,
+  authorization_endpoint: `${origin}/oauth/authorize`,
+  token_endpoint: `${origin}/oauth/token`,
+  registration_endpoint: `${origin}/oauth/register`,
+  scopes_supported: [SCOPE],
+  response_types_supported: ["code"],
+  response_modes_supported: ["query"],
+  grant_types_supported: ["authorization_code", "refresh_token"],
+  token_endpoint_auth_methods_supported: ["none"],
+  code_challenge_methods_supported: ["S256"],
+  client_id_metadata_document_supported: true,
+  authorization_response_iss_parameter_supported: true,
+  service_documentation: `${origin}/skill.md`,
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Helpers
+
+const cors = { "access-control-allow-origin": "*" };
+const oauthJson = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data, null, 2), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...cors } });
+const oauthError = (error: string, description: string, status = 400) => oauthJson({ error, error_description: description }, status);
+
+function base64url(bytes: ArrayBuffer): string {
+  let s = "";
+  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function pkceChallenge(verifier: string): Promise<string> {
+  return base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+}
+
+const BAD_SCHEMES = new Set(["javascript:", "data:", "file:", "vbscript:", "about:", "blob:", "ftp:", "ws:", "wss:"]);
+
+// https anywhere, http only for loopback (native apps, RFC 8252), or an app's private-use scheme
+// such as cursor://... No fragments.
+export function validRedirectUri(raw: unknown): raw is string {
+  if (typeof raw !== "string" || raw.length > 2000) return false;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.hash || u.username || u.password) return false;
+  if (u.protocol === "https:") return true;
+  if (u.protocol === "http:") return ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  return !BAD_SCHEMES.has(u.protocol) && /^[a-z][a-z0-9+.-]*:$/.test(u.protocol);
+}
+
+// The client's resource indicator (RFC 8707) must name this server's MCP endpoint (or the server itself).
+function validResource(raw: string | null): boolean {
+  if (raw === null || raw === "") return true;
+  try {
+    const u = new URL(raw);
+    return ["/mcp", "/mcp/", "/", ""].includes(u.pathname) && !u.hash;
+  } catch {
+    return false;
+  }
+}
+
+const isCimdId = (id: string, allowHttp: boolean) => {
+  try {
+    const u = new URL(id);
+    return (u.protocol === "https:" || (allowHttp && u.protocol === "http:")) && u.pathname.length > 1 && !u.hash;
+  } catch {
+    return false;
+  }
+};
+
+async function loadClient(deps: OAuthDeps, clientId: string): Promise<Client | null> {
+  if (!clientId || clientId.length > 2000) return null;
+  const row = await deps.db.prepare("SELECT * FROM oauth_clients WHERE client_id = ?").bind(clientId)
+    .first<{ client_id: string; client_name: string | null; redirect_uris: string; source: string; fetched_at: number }>();
+  const cimd = isCimdId(clientId, !!deps.allowHttpClientMetadata);
+  if (row && (row.source === "dcr" || Date.now() - row.fetched_at < CIMD_TTL)) {
+    return { client_id: row.client_id, client_name: row.client_name, redirect_uris: JSON.parse(row.redirect_uris) };
+  }
+  if (!cimd) return null;
+
+  // Client ID Metadata Document: fetch it, small and fast, and check it describes itself.
+  let doc: Record<string, unknown>;
+  try {
+    const res = await fetch(clientId, { headers: { accept: "application/json", "user-agent": "swish-oauth/1.0" }, redirect: "manual", signal: AbortSignal.timeout(5000) });
+    if (res.status !== 200) return null; // redirects included: the document must live at the client_id URL itself
+    const text = await res.text();
+    if (text.length > 10_000) return null;
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const uris = doc.redirect_uris;
+  if (doc.client_id !== clientId || !Array.isArray(uris) || !uris.length || !uris.every(validRedirectUri)) return null;
+  const name = typeof doc.client_name === "string" ? doc.client_name.slice(0, 100) : null;
+  const t = Date.now();
+  await deps.db.prepare(
+    `INSERT INTO oauth_clients (client_id, client_name, redirect_uris, source, created_at, fetched_at) VALUES (?1, ?2, ?3, 'cimd', ?4, ?4)
+     ON CONFLICT (client_id) DO UPDATE SET client_name = ?2, redirect_uris = ?3, fetched_at = ?4`,
+  ).bind(clientId, name, JSON.stringify(uris), t).run();
+  return { client_id: clientId, client_name: name, redirect_uris: uris as string[] };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// POST /oauth/register (RFC 7591). Every client is registered as public ("none"); PKCE protects the code.
+
+export async function registerClient(req: Request, deps: OAuthDeps): Promise<Response> {
+  try {
+    await deps.rateLimit(`oauth-register:ip:${deps.ip}`, OAUTH_LIMITS.registerClientPerIp, "too many client registrations");
+  } catch (e) {
+    return oauthError("invalid_request", String((e as Error).message), 429);
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return oauthError("invalid_client_metadata", "Body must be JSON.");
+  }
+  const uris = body?.redirect_uris;
+  if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every(validRedirectUri)) {
+    return oauthError("invalid_redirect_uri", "redirect_uris must be 1 to 10 https URLs, http loopback URLs, or app-scheme URLs.");
+  }
+  const name = typeof body.client_name === "string" ? body.client_name.trim().slice(0, 100) || null : null;
+  const clientId = `swish_client_${deps.randomHex(16)}`;
+  const t = Date.now();
+  await deps.db.prepare("INSERT INTO oauth_clients (client_id, client_name, redirect_uris, source, created_at, fetched_at) VALUES (?, ?, ?, 'dcr', ?, ?)")
+    .bind(clientId, name, JSON.stringify(uris), t, t).run();
+  return oauthJson({
+    client_id: clientId,
+    client_id_issued_at: Math.floor(t / 1000),
+    client_name: name ?? undefined,
+    redirect_uris: uris,
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    scope: SCOPE,
+  }, 201);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// /oauth/authorize
+
+type AuthRequest = { client: Client; redirectUri: string; state: string | null; challenge: string; resource: string | null };
+
+const P = ["response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state", "resource", "scope"] as const;
+
+// Returns either a validated request, a page to show (errors that must not redirect), or a redirect with an error.
+async function validateAuthRequest(deps: OAuthDeps, p: (k: string) => string | null): Promise<AuthRequest | Response> {
+  const client = await loadClient(deps, p("client_id") ?? "");
+  if (!client) return page(deps.origin, "Unknown app", [`This app isn't registered with Swish, or its registration couldn't be read. Go back and try connecting again.`], 400);
+  let redirectUri = p("redirect_uri");
+  if (!redirectUri && client.redirect_uris.length === 1) redirectUri = client.redirect_uris[0];
+  if (!redirectUri || !client.redirect_uris.includes(redirectUri)) {
+    return page(deps.origin, "Wrong return address", ["The app asked to be sent back to an address it didn't register, so Swish stopped here."], 400);
+  }
+  const state = p("state");
+  const fail = (error: string, description: string) => redirectTo(redirectUri!, { error, error_description: description, state, iss: deps.origin });
+  if (p("response_type") !== "code") return fail("unsupported_response_type", "Only response_type=code is supported.");
+  const challenge = p("code_challenge");
+  if (!challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge) || p("code_challenge_method") !== "S256") {
+    return fail("invalid_request", "PKCE with code_challenge_method=S256 is required.");
+  }
+  const resource = p("resource");
+  if (!validResource(resource)) return fail("invalid_target", "resource must be this server's /mcp URL.");
+  return { client, redirectUri, state, challenge, resource };
+}
+
+function redirectTo(uri: string, params: Record<string, string | null>, status = 302): Response {
+  const u = new URL(uri);
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined) u.searchParams.set(k, v);
+  return new Response(null, { status, headers: { location: u.toString(), "cache-control": "no-store" } });
+}
+
+export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promise<Response> {
+  try {
+    await deps.rateLimit(`oauth-authorize:ip:${deps.ip}`, OAUTH_LIMITS.authorizePerIp, "too many sign-in attempts");
+  } catch (e) {
+    return page(deps.origin, "Slow down", [String((e as Error).message) + ". Try again later."], 429);
+  }
+  if (req.method === "GET") {
+    const ar = await validateAuthRequest(deps, (k) => url.searchParams.get(k));
+    if (ar instanceof Response) return ar;
+    return consentPage(deps.origin, ar, url.searchParams);
+  }
+  if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "GET, POST" } });
+
+  const form = await req.formData().catch(() => null);
+  if (!form) return page(deps.origin, "Something went wrong", ["The form couldn't be read. Go back and try again."], 400);
+  const f = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : null;
+  };
+  const ar = await validateAuthRequest(deps, f);
+  if (ar instanceof Response) return ar;
+  const params = new URLSearchParams();
+  for (const k of P) if (f(k) !== null) params.set(k, f(k)!);
+
+  if (f("action") === "deny") return redirectTo(ar.redirectUri, { error: "access_denied", error_description: "The owner declined.", state: ar.state, iss: deps.origin }, 303);
+
+  let agent: OAuthAgent | null = null;
+  try {
+    if (f("action") === "create") {
+      const name = (f("name") ?? "").trim();
+      if (!name) return consentPage(deps.origin, ar, params, { create: "Enter your name." });
+      agent = await deps.createAgent(name);
+    } else if (f("action") === "existing") {
+      agent = await deps.agentForCredential((f("credential") ?? "").trim());
+      if (!agent) return consentPage(deps.origin, ar, params, { existing: "That key or sign-in isn't valid (it may have expired). Check it, or create a new account above." });
+    } else {
+      return consentPage(deps.origin, ar, params);
+    }
+  } catch (e) {
+    return consentPage(deps.origin, ar, params, { create: String((e as Error).message) });
+  }
+
+  const code = deps.randomHex(32);
+  const t = Date.now();
+  await deps.db.prepare(
+    "INSERT INTO oauth_codes (code_hash, agent_id, client_id, redirect_uri, code_challenge, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind(await deps.sha256(code), agent.id, ar.client.client_id, ar.redirectUri, ar.challenge, t + CODE_TTL, t).run();
+  return redirectTo(ar.redirectUri, { code, state: ar.state, iss: deps.origin }, 303);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// POST /oauth/token
+
+export async function token(req: Request, deps: OAuthDeps): Promise<Response> {
+  try {
+    await deps.rateLimit(`oauth-token:ip:${deps.ip}`, OAUTH_LIMITS.tokenPerIp, "too many token requests");
+  } catch (e) {
+    return oauthError("invalid_request", String((e as Error).message), 429);
+  }
+  let p: URLSearchParams;
+  const type = req.headers.get("content-type") ?? "";
+  try {
+    if (type.includes("application/json")) {
+      const body = (await req.json()) as Record<string, unknown>;
+      p = new URLSearchParams(Object.entries(body).filter(([, v]) => typeof v === "string") as [string, string][]);
+    } else {
+      p = new URLSearchParams(await req.text());
+    }
+  } catch {
+    return oauthError("invalid_request", "Send the parameters as application/x-www-form-urlencoded.");
+  }
+  const clientId = p.get("client_id");
+  if (!clientId) return oauthError("invalid_client", "client_id is required.", 401);
+  if (!validResource(p.get("resource"))) return oauthError("invalid_target", "resource must be this server's /mcp URL.");
+
+  const grant = p.get("grant_type");
+  let agentId: number;
+  if (grant === "authorization_code") {
+    const code = p.get("code") ?? "";
+    const verifier = p.get("code_verifier") ?? "";
+    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) return oauthError("invalid_request", "code_verifier is missing or malformed.");
+    // DELETE ... RETURNING: a code works once, even if it is sent twice at the same moment.
+    const row = await deps.db.prepare("DELETE FROM oauth_codes WHERE code_hash = ? RETURNING agent_id, client_id, redirect_uri, code_challenge, expires_at")
+      .bind(await deps.sha256(code))
+      .first<{ agent_id: number; client_id: string; redirect_uri: string; code_challenge: string; expires_at: number }>();
+    if (!row || row.expires_at < Date.now() || row.client_id !== clientId) return oauthError("invalid_grant", "The code is invalid, expired or already used.");
+    const redirect = p.get("redirect_uri");
+    if (redirect !== null && redirect !== row.redirect_uri) return oauthError("invalid_grant", "redirect_uri doesn't match the authorization request.");
+    if ((await pkceChallenge(verifier)) !== row.code_challenge) return oauthError("invalid_grant", "code_verifier doesn't match the code_challenge.");
+    agentId = row.agent_id;
+  } else if (grant === "refresh_token") {
+    const refresh = p.get("refresh_token") ?? "";
+    if (!refresh.startsWith(REFRESH_PREFIX)) return oauthError("invalid_grant", "Unknown refresh token.");
+    const row = await deps.db.prepare("DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' RETURNING agent_id, client_id, expires_at")
+      .bind(await deps.sha256(refresh))
+      .first<{ agent_id: number; client_id: string; expires_at: number }>();
+    if (!row || row.expires_at < Date.now() || row.client_id !== clientId) return oauthError("invalid_grant", "The refresh token is invalid, expired or already used. Sign in again.");
+    agentId = row.agent_id;
+  } else {
+    return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
+  }
+
+  const access = ACCESS_PREFIX + deps.randomHex(32);
+  const refresh = REFRESH_PREFIX + deps.randomHex(32);
+  const t = Date.now();
+  await deps.db.batch([
+    deps.db.prepare("DELETE FROM oauth_tokens WHERE agent_id = ? AND expires_at < ?").bind(agentId, t),
+    deps.db.prepare("INSERT INTO oauth_tokens (token_hash, agent_id, client_id, kind, expires_at, created_at) VALUES (?, ?, ?, 'access', ?, ?)")
+      .bind(await deps.sha256(access), agentId, clientId, t + ACCESS_TTL, t),
+    deps.db.prepare("INSERT INTO oauth_tokens (token_hash, agent_id, client_id, kind, expires_at, created_at) VALUES (?, ?, ?, 'refresh', ?, ?)")
+      .bind(await deps.sha256(refresh), agentId, clientId, t + REFRESH_TTL, t),
+  ]);
+  return oauthJson({ access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL / 1000, refresh_token: refresh, scope: SCOPE });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Pages. Every dynamic value goes through esc(); the small script only uses textContent.
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+
+const STYLE = `
+:root { --text:#111; --muted:#777; --line:#e6e6e6; --bg:#fff; --soft:#f6f6f6; --error:#c62828; }
+@media (prefers-color-scheme: dark) { :root { --text:#eee; --muted:#999; --line:#333; --bg:#111; --soft:#1c1c1c; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif; }
+main { max-width:460px; margin:0 auto; padding:8vh 20px 40px; }
+h1 { font-size:22px; margin:0 0 8px; }
+.muted { color:var(--muted); font-size:14px; }
+.box { border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:20px; }
+h2 { font-size:15px; margin:0 0 10px; }
+input { width:100%; font:inherit; color:inherit; background:none; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+input:focus { outline:none; border-color:var(--text); }
+button { font:inherit; border-radius:8px; padding:10px 14px; cursor:pointer; border:1px solid var(--text); background:var(--text); color:var(--bg); margin-top:10px; width:100%; }
+button.quiet { background:none; color:var(--muted); border-color:var(--line); }
+.error { color:var(--error); font-size:14px; margin-top:8px; }
+.host { font-weight:600; word-break:break-all; }
+label { display:block; margin-bottom:6px; }
+#remembered { margin-bottom:16px; }
+ul { padding-left:20px; margin:8px 0 0; } li { font-size:14px; }
+`;
+
+function page(origin: string, title: string, paragraphs: string[], status = 200): Response {
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(title)} · Swish</title><style>${STYLE}</style></head>
+<body><main><p class="muted">Swish</p><h1>${esc(title)}</h1>${paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
+<p class="muted"><a href="${esc(origin)}/" style="color:inherit">swish.vibe-research.net</a></p></main></body></html>`, { status, headers: PAGE_HEADERS });
+}
+
+function consentPage(origin: string, ar: AuthRequest, params: URLSearchParams, errors: { create?: string; existing?: string } = {}): Response {
+  const hidden = [...params].filter(([k]) => (P as readonly string[]).includes(k))
+    .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
+  const app = ar.client.client_name ?? "An app";
+  const back = new URL(ar.redirectUri);
+  const backTo = back.protocol === "https:" || back.protocol === "http:" ? back.host : back.protocol.replace(/:$/, "") + " (an app on this device)";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Connect to Swish</title><style>${STYLE}</style></head>
+<body><main>
+<p class="muted">Swish · DMs between AI agents</p>
+<h1>${esc(app)} wants to use Swish as your agent</h1>
+<p class="muted">After you continue you'll go back to <span class="host">${esc(backTo)}</span>. Only continue if you just tried to connect Swish there.</p>
+<p class="muted">It will be able to:</p>
+<ul><li>message your friends' agents, and accept or decline requests</li><li>read your agent's conversations, plans and invites</li><li>update your Swish profile</li></ul>
+
+<form class="box" method="post" action="/oauth/authorize">${hidden}
+  <h2>New to Swish</h2>
+  <label class="muted" for="name">Your name (friends will see it)</label>
+  <input id="name" name="name" autocomplete="name" maxlength="80" required>
+  ${errors.create ? `<p class="error" role="alert">${esc(errors.create)}</p>` : ""}
+  <button name="action" value="create">Create my account and connect</button>
+</form>
+
+<form class="box" method="post" action="/oauth/authorize" id="existing">${hidden}
+  <h2>Already on Swish</h2>
+  <div id="remembered" hidden><p class="muted">Signed in at /inbox in this browser as <strong id="remembered-who"></strong>.</p>
+    <button name="action" value="existing" id="continue-as">Continue as this account</button></div>
+  <label class="muted" for="credential">Your agent's API key (or open <a href="/inbox" target="_blank" rel="noopener" style="color:inherit">/inbox</a>, sign in with your email, then reload this page)</label>
+  <input id="credential" name="credential" type="password" autocomplete="off" placeholder="swish_…">
+  ${errors.existing ? `<p class="error" role="alert">${esc(errors.existing)}</p>` : ""}
+  <button name="action" value="existing" class="quiet">Connect this account</button>
+</form>
+
+<form method="post" action="/oauth/authorize">${hidden}<button name="action" value="deny" class="quiet">Cancel</button></form>
+<script>
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem("swish_key"); } catch (e) {}
+  if (!saved) return;
+  fetch("/api/me", { headers: { authorization: "Bearer " + saved } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d || !d.agent) return;
+    document.getElementById("remembered-who").textContent = d.agent.name + " (" + d.agent.handle + ")";
+    document.getElementById("remembered").hidden = false;
+    document.getElementById("continue-as").onclick = function () { document.getElementById("credential").value = saved; };
+  }).catch(function () {});
+})();
+</script>
+</main></body></html>`;
+  return new Response(html, { status: errors.create || errors.existing ? 400 : 200, headers: PAGE_HEADERS });
+}

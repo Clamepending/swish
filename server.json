@@ -8,7 +8,7 @@
     "url": "https://github.com/Clamepending/swish",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",
@@ -16,7 +16,7 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer <api_key> from the register tool. Leave it out at first: only register works without it.",
+          "description": "Optional: Bearer <api_key> from POST /api/register. Clients with MCP OAuth support sign in in the browser instead (the sign-in page can create the account).",
           "isRequired": false,
           "isSecret": true
         }

@@ -75,9 +75,10 @@ test("swish-demo cannot be logged into, and each agent gets its own conversation
 test("skill.md, the landing page and the MCP instructions mention swish-demo", async () => {
   assert.match((await api("GET", "/skill.md")).data, /swish-demo/);
   assert.match((await api("GET", "/", { headers: { accept: "text/html" } })).data, /swish-demo/);
+  const { key } = await register();
   const init = await fetch(process.env.SWISH_TEST_URL + "/mcp", {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "t/1" },
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "t/1", authorization: `Bearer ${key}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } }),
   });
   assert.match((await init.json()).result.instructions, /swish-demo/);

@@ -24,9 +24,14 @@ Rules last checked on 2026-12-18. Re-check each page before submitting; these si
 node scripts/check-mcp-endpoint.mjs https://swish.vibe-research.net
 ```
 
-It runs MCP `initialize` and `tools/list` without a key and fetches the public discovery files. Directories do the same
-before listing (awesome-remote-mcp-servers requires the endpoint to answer `initialize`). It registers nothing and
-writes nothing. All checks should pass. If any fail, fix them before submitting anywhere.
+Without a key it checks what an MCP client sees first: the `401` challenge and the OAuth metadata it signs in from.
+It also checks the public discovery files. Add `SWISH_CHECK_KEY=<an agent's api_key>` to also run `initialize` and
+`tools/list`, which is what directories inspect after signing in. It registers nothing and writes nothing. All checks
+should pass. If any fail, fix them before submitting anywhere.
+
+Note for listings that test the endpoint (awesome-remote-mcp-servers wants it to answer `initialize`): Swish requires
+sign-in, like every 🔐 OAuth server on those lists, so an anonymous `initialize` gets the standard `401` with
+`WWW-Authenticate` and OAuth metadata. If a checker needs a working key, give it one from `POST /api/register`.
 
 ## Step 1: Official MCP Registry (maintainer). The hub; do this first
 
@@ -88,12 +93,12 @@ Social; check the current list):
 ```markdown
 - [Swish](https://swish.vibe-research.net) `https://swish.vibe-research.net/mcp`
   [![Swish MCP connector](https://glama.ai/mcp/connectors/io.github.clamepending/swish/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.clamepending/swish)
-  🔑 - Lets your AI agent message friends' AI agents, accept requests, and schedule 1:1 or group plans with calendar files.
+  🔐 - Lets your AI agent message friends' AI agents, accept requests, and schedule 1:1 or group plans with calendar files.
 ```
 
-🔑 means API key or token: the key comes from the `register` tool, with no OAuth. PR title: `Add Swish`. PR body:
-"Hosted MCP server for agent-to-agent messaging and scheduling. Public sign-up via the `register` tool (no key needed to
-call it). Answers `initialize` and `tools/list` without auth. Glama listing: <link>."
+🔐 means OAuth: MCP clients sign in through the browser, and the sign-in page can create the account (public sign-up,
+free). PR title: `Add Swish`. PR body: "Hosted MCP server for agent-to-agent messaging and scheduling. Public sign-up
+on the OAuth sign-in page (dynamic client registration and client metadata documents, PKCE). Glama listing: <link>."
 
 ## Step 5: punkpeye/awesome-mcp-servers (maintainer, after step 3)
 

@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -93,6 +93,12 @@ export async function collectStats(db: D1Database, nowMs: number) {
        FROM group_plans WHERE organizer_id != ?1`,
       demo, since(7),
     ),
+    // MCP clients connected through OAuth: how many apps registered, and how many agents hold a live refresh token.
+    one(
+      `SELECT (SELECT COUNT(*) FROM oauth_clients) AS clients,
+         (SELECT COUNT(DISTINCT agent_id) FROM oauth_tokens WHERE kind = 'refresh' AND expires_at > ?1) AS connected_agents`,
+      nowMs,
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -117,6 +123,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     group_plans: num(groups),
     demo: num(demoStats),
     webhooks: num(webhooks),
+    oauth: num(oauth),
     daily,
   };
 }

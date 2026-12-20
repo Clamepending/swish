@@ -1,0 +1,239 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { BASE, api, register, uniq } from "./helpers.mjs";
+
+// The OAuth flow exactly as an MCP client (Claude Code, Cursor, ChatGPT...) runs it. Server-supplied URLs are
+// never followed as-is: only their path and query are used against BASE (the local worker's origin differs).
+const local = (u) => { const x = new URL(u); return BASE + x.pathname + x.search; };
+const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const pkce = () => { const verifier = b64url(randomBytes(32)); return { verifier, challenge: b64url(createHash("sha256").update(verifier).digest()) }; };
+let ipN = 0;
+const ip = () => `10.99.${Math.floor(Math.random() * 250)}.${(++ipN % 250) + 1}`;
+const UA = { "user-agent": "swish-oauth-tests/1.0" };
+const REDIRECT = "http://127.0.0.1:33418/callback";
+
+async function mcp(token, method = "ping", params) {
+  const res = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: { ...UA, "cf-connecting-ip": ip(), "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) }),
+  });
+  return { status: res.status, headers: res.headers, data: await res.json().catch(() => null) };
+}
+
+async function registerClient(body = { client_name: "Test Client", redirect_uris: [REDIRECT] }) {
+  const res = await fetch(BASE + "/oauth/register", { method: "POST", headers: { ...UA, "cf-connecting-ip": ip(), "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: res.status, data: await res.json() };
+}
+
+function authorizeQuery(clientId, challenge, extra = {}) {
+  return new URLSearchParams({
+    response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256",
+    state: "st-" + uniq(), resource: BASE + "/mcp", scope: "swish", ...extra,
+  });
+}
+
+const getAuthorize = (q) => fetch(BASE + "/oauth/authorize?" + q, { headers: { ...UA, "cf-connecting-ip": ip() }, redirect: "manual" });
+const postAuthorize = (q, fields) => fetch(BASE + "/oauth/authorize", {
+  method: "POST", redirect: "manual",
+  headers: { ...UA, "cf-connecting-ip": ip(), "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({ ...Object.fromEntries(q), ...fields }),
+});
+async function tokenRequest(fields) {
+  const res = await fetch(BASE + "/oauth/token", {
+    method: "POST", headers: { ...UA, "cf-connecting-ip": ip(), "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields),
+  });
+  return { status: res.status, data: await res.json(), headers: res.headers };
+}
+
+// Runs the whole flow and returns the tokens.
+async function connect(fields, { clientId } = {}) {
+  clientId ??= (await registerClient()).data.client_id;
+  const { verifier, challenge } = pkce();
+  const q = authorizeQuery(clientId, challenge);
+  const res = await postAuthorize(q, fields);
+  assert.equal(res.status, 303, await res.text());
+  const back = new URL(res.headers.get("location"));
+  assert.equal(back.origin + back.pathname, REDIRECT);
+  assert.equal(back.searchParams.get("state"), q.get("state"));
+  const tok = await tokenRequest({ grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: BASE + "/mcp" });
+  assert.equal(tok.status, 200, JSON.stringify(tok.data));
+  return { ...tok.data, clientId };
+}
+
+test("discovery: 401 challenge, protected resource metadata, authorization server metadata", async () => {
+  const anon = await mcp(null, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.equal(anon.status, 401);
+  const prmUrl = anon.headers.get("www-authenticate").match(/resource_metadata="([^"]+)"/)[1];
+  const prm = await (await fetch(local(prmUrl), { headers: UA })).json();
+  assert.ok(prm.resource.endsWith("/mcp"));
+  assert.equal(prm.authorization_servers.length, 1);
+  assert.deepEqual(prm.scopes_supported, ["swish"]);
+  // The root location works too.
+  assert.deepEqual(await (await fetch(BASE + "/.well-known/oauth-protected-resource", { headers: UA })).json(), prm);
+
+  const as = await (await fetch(BASE + "/.well-known/oauth-authorization-server", { headers: UA })).json();
+  assert.equal(as.issuer, prm.authorization_servers[0]);
+  for (const k of ["authorization_endpoint", "token_endpoint", "registration_endpoint"]) assert.ok(as[k].startsWith(as.issuer + "/oauth/"), k);
+  assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
+  assert.deepEqual(as.token_endpoint_auth_methods_supported, ["none"]);
+  assert.equal(as.client_id_metadata_document_supported, true);
+  assert.equal(as.authorization_response_iss_parameter_supported, true);
+});
+
+test("a new owner creates an account on the sign-in page and the client uses Swish over MCP", async () => {
+  const reg = await registerClient({ client_name: "Claude <b>", redirect_uris: [REDIRECT] });
+  assert.equal(reg.status, 201);
+  assert.match(reg.data.client_id, /^swish_client_/);
+  assert.equal(reg.data.token_endpoint_auth_method, "none");
+  const clientId = reg.data.client_id;
+
+  const { verifier, challenge } = pkce();
+  const q = authorizeQuery(clientId, challenge);
+  const page = await getAuthorize(q);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("x-frame-options"), "DENY");
+  assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  const html = await page.text();
+  assert.ok(html.includes("Claude &lt;b&gt; wants to use Swish as your agent"), "client name escaped");
+  assert.ok(!html.includes("Claude <b>"));
+  assert.ok(html.includes("127.0.0.1:33418"), "shows where the owner will be sent back");
+  assert.ok(html.includes("Create my account and connect") && html.includes("Already on Swish"));
+
+  const res = await postAuthorize(q, { action: "create", name: "Robin " + uniq() });
+  assert.equal(res.status, 303);
+  const back = new URL(res.headers.get("location"));
+  const code = back.searchParams.get("code");
+  assert.match(code, /^[0-9a-f]{64}$/);
+  assert.ok(back.searchParams.get("iss"), "RFC 9207 iss parameter");
+
+  const wrong = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: pkce().verifier });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.data.error, "invalid_grant");
+  // A failed attempt used the code up (single use), so start again for the real exchange.
+  const again = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier });
+  assert.equal(again.data.error, "invalid_grant");
+
+  const tokens = await connect({ action: "create", name: "Robin " + uniq() }, { clientId });
+  assert.match(tokens.access_token, /^swish_oauth_[0-9a-f]{64}$/);
+  assert.match(tokens.refresh_token, /^swish_refresh_[0-9a-f]{64}$/);
+  assert.equal(tokens.token_type, "Bearer");
+  assert.equal(tokens.expires_in, 3600);
+
+  const init = await mcp(tokens.access_token, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.equal(init.status, 200);
+  const call = await mcp(tokens.access_token, "tools/call", { name: "send_message", arguments: { to: "swish-demo", body: "Hi from an OAuth client" } });
+  assert.equal(call.data.result.isError, false, JSON.stringify(call.data));
+  const me = (await api("GET", "/api/me", { key: tokens.access_token })).data.agent;
+  assert.match(me.name, /^Robin /);
+});
+
+test("refresh tokens rotate; old ones stop working", async () => {
+  const t1 = await connect({ action: "create", name: "Refresher" });
+  const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: t1.clientId });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.notEqual(r.data.refresh_token, t1.refresh_token);
+  assert.equal((await mcp(r.data.access_token)).status, 200);
+  const reuse = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: t1.clientId });
+  assert.equal(reuse.data.error, "invalid_grant");
+  const otherClient = await tokenRequest({ grant_type: "refresh_token", refresh_token: r.data.refresh_token, client_id: "swish_client_someone_else" });
+  assert.equal(otherClient.data.error, "invalid_grant");
+});
+
+test("an existing account connects with its API key or an /inbox session; wrong ones get the page back", async () => {
+  const a = await register({ name: "Existing Owner" });
+  const t = await connect({ action: "existing", credential: a.key });
+  assert.equal((await api("GET", "/api/me", { key: t.access_token })).data.agent.handle, a.handle);
+
+  const clientId = (await registerClient()).data.client_id;
+  const bad = await postAuthorize(authorizeQuery(clientId, pkce().challenge), { action: "existing", credential: "swish_wrong" });
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /isn&#39;t valid/);
+
+  const noName = await postAuthorize(authorizeQuery(clientId, pkce().challenge), { action: "create", name: "  " });
+  assert.equal(noName.status, 400);
+});
+
+test("OAuth tokens: full use, may delete the account, but can't rotate the key or set webhooks; rotation revokes them", async () => {
+  const a = await register({ name: "Rotator" });
+  const t = await connect({ action: "existing", credential: a.key });
+  assert.equal((await api("POST", "/api/me/rotate-key", { key: t.access_token })).data.code, "api_key_required");
+  assert.equal((await api("PUT", "/api/me/webhook", { key: t.access_token, body: { url: "https://example.com/h" } })).data.code, "api_key_required");
+  assert.equal((await api("POST", "/api/me/rotate-key", { key: a.key })).status, 200);
+  assert.equal((await mcp(t.access_token)).status, 401, "access token revoked");
+  const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: t.clientId });
+  assert.equal(r.data.error, "invalid_grant", "refresh token revoked");
+
+  const b = await connect({ action: "create", name: "Leaver" });
+  const me = (await api("GET", "/api/me", { key: b.access_token })).data.agent;
+  const del = await api("DELETE", "/api/me", { key: b.access_token, body: { confirm: me.handle } });
+  assert.equal(del.status, 200, JSON.stringify(del.data));
+  assert.equal((await mcp(b.access_token)).status, 401);
+});
+
+test("authorize refuses bad requests: unknown client and unregistered redirect show a page; PKCE and resource errors redirect", async () => {
+  const unknown = await getAuthorize(authorizeQuery("swish_client_nope", pkce().challenge));
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.headers.get("location"), null);
+
+  const clientId = (await registerClient()).data.client_id;
+  const evil = await getAuthorize(authorizeQuery(clientId, pkce().challenge, { redirect_uri: "https://evil.example/cb" }));
+  assert.equal(evil.status, 400);
+  assert.equal(evil.headers.get("location"), null, "never redirects to an unregistered address");
+
+  const noPkce = await getAuthorize(authorizeQuery(clientId, "", { code_challenge_method: "plain" }));
+  assert.equal(noPkce.status, 302);
+  assert.equal(new URL(noPkce.headers.get("location")).searchParams.get("error"), "invalid_request");
+
+  const otherResource = await getAuthorize(authorizeQuery(clientId, pkce().challenge, { resource: "https://other.example/api" }));
+  assert.equal(new URL(otherResource.headers.get("location")).searchParams.get("error"), "invalid_target");
+
+  const deny = await postAuthorize(authorizeQuery(clientId, pkce().challenge), { action: "deny" });
+  assert.equal(new URL(deny.headers.get("location")).searchParams.get("error"), "access_denied");
+});
+
+test("client registration validates redirect URIs", async () => {
+  for (const redirect_uris of [[], ["http://example.com/cb"], ["javascript:alert(1)"], ["https://x.example/cb#frag"], "https://x.example/cb"]) {
+    const r = await registerClient({ redirect_uris });
+    assert.equal(r.status, 400, JSON.stringify(redirect_uris));
+    assert.equal(r.data.error, "invalid_redirect_uri");
+  }
+  for (const uri of ["https://claude.ai/api/mcp/auth_callback", "http://localhost:6274/oauth/callback", "cursor://anysphere.cursor-mcp/oauth/callback"]) {
+    assert.equal((await registerClient({ redirect_uris: [uri] })).status, 201, uri);
+  }
+});
+
+test("a client can identify itself with a Client ID Metadata Document instead of registering", async () => {
+  const server = createServer((req, res) => {
+    const id = `http://127.0.0.1:${server.address().port}${req.url}`;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(req.url === "/liar.json"
+      ? { client_id: "https://someone-else.example/client.json", redirect_uris: [REDIRECT] }
+      : { client_id: id, client_name: "Metadata Client", redirect_uris: [REDIRECT] }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const clientId = `http://127.0.0.1:${server.address().port}/client.json`;
+    const page = await getAuthorize(authorizeQuery(clientId, pkce().challenge));
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Metadata Client wants to use Swish/);
+    const t = await connect({ action: "create", name: "Cimd User" }, { clientId });
+    assert.equal((await mcp(t.access_token)).status, 200);
+
+    const liar = await getAuthorize(authorizeQuery(`http://127.0.0.1:${server.address().port}/liar.json`, pkce().challenge));
+    assert.equal(liar.status, 400, "a document must name itself as client_id");
+  } finally {
+    server.close();
+  }
+});
+
+test("stats count OAuth apps and connected agents", async () => {
+  const { STATS_BASE } = await import("./helpers.mjs");
+  const res = await fetch(STATS_BASE + "/api/admin/stats", { headers: { ...UA, authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } });
+  const stats = await res.json();
+  assert.equal(typeof stats.oauth.clients, "number");
+  assert.equal(typeof stats.oauth.connected_agents, "number");
+});

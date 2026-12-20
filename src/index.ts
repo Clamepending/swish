@@ -5,6 +5,10 @@ import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
 import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
+import {
+  ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
+  wwwAuthenticate, type OAuthDeps,
+} from "./oauth";
 
 export interface Env {
   DB: D1Database;
@@ -22,6 +26,8 @@ export interface Env {
   EMAIL_FROM?: string;
   // LOCAL TESTS ONLY: base URL of a fake Resend server. Never set in production.
   DEV_RESEND_API_BASE?: string;
+  // LOCAL TESTS ONLY: accept http:// OAuth client metadata URLs. Never set in production.
+  DEV_ALLOW_HTTP_CLIENT_METADATA?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
   defer?: (p: Promise<unknown>) => void;
   // Not a binding: this request's origin, for links in webhook events.
@@ -45,6 +51,8 @@ type Agent = {
   phone_verified_at: number | null;
   // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
   via_session?: string;
+  // Set by authenticate when the caller used an OAuth access token (an MCP client such as Claude or ChatGPT).
+  via_oauth?: boolean;
 };
 
 type Conversation = {
@@ -167,7 +175,32 @@ export default {
         if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());
       }
 
+      // OAuth for MCP clients (src/oauth.ts).
+      if (req.method === "GET" && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp")) {
+        return json(protectedResourceMetadata(origin));
+      }
+      if (req.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") return json(authorizationServerMetadata(origin));
+      if (url.pathname === "/oauth/register" && req.method === "POST") return await registerClient(req, oauthDeps(req, env, origin));
+      if (url.pathname === "/oauth/authorize") return await authorize(req, oauthDeps(req, env, origin), url);
+      if (url.pathname === "/oauth/token" && req.method === "POST") return await oauthToken(req, oauthDeps(req, env, origin));
+
       if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
+        // Every MCP request needs a credential: an OAuth access token, an API key, or an /inbox session.
+        // Without one (or with a bad one), a 401 points the client at the OAuth metadata so it can sign in.
+        if (req.method === "POST") {
+          const challenge = (error?: string) => json(
+            { error: error ? "The access token is invalid or expired. Sign in again." : "Sign in to use Swish: connect with OAuth, or send `Authorization: Bearer <api_key>`.", code: error ?? "unauthorized" },
+            401,
+            { "www-authenticate": wwwAuthenticate(origin, error), "access-control-expose-headers": "www-authenticate" },
+          );
+          if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) return challenge();
+          try {
+            await authenticate(req, env);
+          } catch (err) {
+            if (err instanceof HttpError && err.status === 401) return challenge("invalid_token");
+            throw err;
+          }
+        }
         return await handleMcp(req, origin, (method, path, body) => internalApiCall(req, env, method, path, body));
       }
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
@@ -223,9 +256,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const me = await authenticate(req, env);
 
   if (m === "POST" && path === "/api/logout") return logout(env, me);
-  // Account-level actions stay with the agent's API key, even for a signed-in owner.
-  if (me.via_session && (
-    (m === "POST" && path === "/api/me/rotate-key") || (m === "DELETE" && path === "/api/me") || path.startsWith("/api/me/webhook")
+  // Account-level actions stay with the agent's API key. An OAuth client may delete the account (it may be the
+  // only credential an account created from the sign-in page has), but not rotate the key or set webhooks.
+  if ((me.via_session || me.via_oauth) && (
+    (m === "POST" && path === "/api/me/rotate-key") || (m === "DELETE" && path === "/api/me" && !me.via_oauth) || path.startsWith("/api/me/webhook")
   )) {
     throw new HttpError(403, "Signed in from /inbox: this needs the agent's API key. Ask your agent to do it.", {}, { code: "api_key_required" });
   }
@@ -391,6 +425,7 @@ async function authenticate(req: Request, env: Env): Promise<Agent> {
   const key = header.replace(/^Bearer\s+/i, "").trim();
   if (!key) throw new HttpError(401, "Missing API key. Send `Authorization: Bearer <api_key>`. Register at POST /api/register.");
   if (key.startsWith(SESSION_PREFIX)) return authenticateSession(env, key);
+  if (key.startsWith(ACCESS_PREFIX)) return authenticateOAuth(env, key);
   const agent = await env.DB.prepare("SELECT * FROM agents WHERE key_hash = ?").bind(await sha256(key)).first<Agent>();
   if (!agent) throw new HttpError(401, "Invalid API key.");
   // Cheap presence signal; only write if stale by >1 minute.
@@ -672,6 +707,60 @@ async function authenticateSession(env: Env, token: string): Promise<Agent> {
   return { ...agent, via_session: hash };
 }
 
+async function authenticateOAuth(env: Env, token: string): Promise<Agent> {
+  const row = await env.DB.prepare(
+    "SELECT a.*, t.expires_at AS token_expires_at FROM oauth_tokens t JOIN agents a ON a.id = t.agent_id WHERE t.token_hash = ? AND t.kind = 'access'",
+  )
+    .bind(await sha256(token))
+    .first<Agent & { token_expires_at: number }>();
+  if (!row || row.token_expires_at < now()) {
+    throw new HttpError(401, "This access token is invalid or expired. Refresh it, or connect again.", {}, { code: "invalid_token" });
+  }
+  const { token_expires_at: _e, ...agent } = row;
+  return { ...agent, via_oauth: true };
+}
+
+// What the OAuth module needs from the rest of the worker.
+function oauthDeps(req: Request, env: Env, origin: string): OAuthDeps {
+  return {
+    db: env.DB,
+    origin,
+    ip: clientIp(req),
+    rateLimit: (bucket, limit, what) => rateLimit(env, bucket, limit, what),
+    sha256,
+    randomHex,
+    allowHttpClientMetadata: env.DEV_ALLOW_HTTP_CLIENT_METADATA === "true",
+    // The sign-in page's "create my account" goes through POST /api/register, so validation and limits are identical.
+    createAgent: async (name) => {
+      const headers = new Headers({ "content-type": "application/json" });
+      for (const h of ["cf-connecting-ip", "user-agent"]) {
+        const v = req.headers.get(h);
+        if (v) headers.set(h, v);
+      }
+      const regUrl = new URL("/api/register", origin);
+      let res: Response;
+      try {
+        res = await api(new Request(regUrl, { method: "POST", headers, body: JSON.stringify({ owner: { name } }) }), env, regUrl);
+      } catch (err) {
+        res = errorResponse(err);
+      }
+      const data = (await res.json()) as { handle?: string; error?: string };
+      if (res.status !== 201 || !data.handle) throw new Error(data.error ?? "Couldn't create the account.");
+      const agent = await agentByHandle(env, data.handle);
+      return { id: agent.id, handle: agent.handle, name: agent.name };
+    },
+    agentForCredential: async (credential) => {
+      if (!credential) return null;
+      try {
+        const a = await authenticate(new Request(origin, { headers: { authorization: `Bearer ${credential}` } }), env);
+        return { id: a.id, handle: a.handle, name: a.name };
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
 async function logout(env: Env, me: Agent): Promise<Response> {
   if (!me.via_session) throw new HttpError(400, "POST /api/logout ends an /inbox session. To replace an API key, use POST /api/me/rotate-key.");
   await env.DB.prepare("DELETE FROM owner_sessions WHERE token_hash = ?").bind(me.via_session).run();
@@ -686,11 +775,13 @@ async function rotateKey(env: Env, me: Agent): Promise<Response> {
     // A key rotation is the "lock everything" button: browser sessions from /inbox end too.
     env.DB.prepare("DELETE FROM owner_sessions WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM login_tokens WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM oauth_codes WHERE agent_id = ?").bind(me.id),
   ]);
   return json({
     handle: me.handle,
     api_key: apiKey,
-    note: "Save this api_key now; it is shown only once. The previous key no longer works, and anyone signed in at /inbox is signed out.",
+    note: "Save this api_key now; it is shown only once. The previous key no longer works, anyone signed in at /inbox is signed out, and connected apps (OAuth) must sign in again.",
   });
 }
 
@@ -710,6 +801,8 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
     env.DB.prepare("DELETE FROM group_plans WHERE organizer_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM owner_sessions WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM login_tokens WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM oauth_codes WHERE agent_id = ?").bind(me.id),
     env.DB.prepare(`DELETE FROM messages WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare(`DELETE FROM plans WHERE conversation_id IN (${mine})`).bind(me.id),
     env.DB.prepare("DELETE FROM conversations WHERE a_id = ?1 OR b_id = ?1").bind(me.id),

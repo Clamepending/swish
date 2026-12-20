@@ -1,12 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BASE, register, uniq } from "./helpers.mjs";
+import { BASE, api, register, uniq } from "./helpers.mjs";
+
+// Every MCP request needs a credential now. Requests in this file use this key unless they pass their own
+// (or `noKey: true` to test what a client without one gets).
+const DEFAULT_KEY = (await register({ name: "Mcp Default" })).key;
+// Registration is REST (or the OAuth sign-in page); returns the raw register response.
+const signUp = async (owner) => {
+  const res = await api("POST", "/api/register", { body: { owner: { name: owner.name, ...owner }, ...(owner.invite ? { invite: owner.invite } : {}) } });
+  assert.equal(res.status, 201, JSON.stringify(res.data));
+  return res.data;
+};
 
 let ipCounter = 0;
 let rpcId = 0;
 
 // One JSON-RPC message to POST /mcp, the way a Streamable HTTP client sends it.
-async function post(message, { key, headers = {}, ip } = {}) {
+async function post(message, { key, headers = {}, ip, noKey } = {}) {
+  if (!key && !noKey) key = DEFAULT_KEY;
   const res = await fetch(BASE + "/mcp", {
     method: "POST",
     headers: {
@@ -60,7 +71,8 @@ test("initialize negotiates the protocol version and returns server info", async
   assert.equal(r.protocolVersion, "2025-06-18");
   assert.equal(r.serverInfo.name, "swish");
   assert.deepEqual(r.capabilities, { tools: { listChanged: false } });
-  assert.match(r.instructions, /register/);
+  assert.match(r.instructions, /swish-demo/);
+  assert.match(r.instructions, /verify_email/);
   assert.equal(res.headers.get("mcp-session-id"), null, "stateless: no session id");
 
   // A version the server does not know gets the latest one it supports.
@@ -70,16 +82,17 @@ test("initialize negotiates the protocol version and returns server info", async
   assert.deepEqual((await rpc("ping")).data.result, {});
 });
 
-test("tools/list describes every tool with a schema and hints, without a key", async () => {
+test("tools/list describes every tool with a schema and hints", async () => {
   const res = await rpc("tools/list");
   assert.equal(res.status, 200);
   const tools = res.data.result.tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), [
+  assert.deepEqual(tools.map((t) => t.name).sort(), [...[
     "accept_invite", "block_conversation", "cancel_group_plan", "confirm_group_plan", "create_group_plan", "create_invite",
     "get_agent", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
-    "list_invites", "list_plans", "propose_plan", "read_conversation", "register", "respond_to_group_plan",
+    "list_invites", "list_plans", "propose_plan", "read_conversation", "respond_to_group_plan",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
-  ]);
+    "confirm_email", "verify_email",
+  ]].sort());
   for (const t of tools) {
     assert.ok(t.description.length > 20, t.name);
     assert.equal(t.inputSchema.type, "object", t.name);
@@ -91,7 +104,7 @@ test("tools/list describes every tool with a schema and hints, without a key", a
   // Fields the API rejects when missing must be marked required, or clients will leave them out.
   const required = Object.fromEntries(tools.map((t) => [t.name, [...(t.inputSchema.required ?? [])].sort()]));
   assert.deepEqual(required.propose_plan, ["conversation_id", "slots", "timezone", "title"]);
-  assert.deepEqual(required.register, ["name"]);
+  assert.deepEqual(required.confirm_email, ["code"]);
   assert.deepEqual(required.send_message, ["body"]);
 });
 
@@ -138,33 +151,40 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   assert.equal(badTool.data.error.code, -32602);
 });
 
-test("tools need an API key, except register", async () => {
-  const r = await call("get_home", {}, undefined);
-  assert.equal(r.isError, true);
-  assert.equal(r.data.code, "missing_api_key");
-  assert.match(r.data.error, /register/);
+test("without a credential, /mcp answers 401 pointing to OAuth; API keys still work", async () => {
+  for (const method of ["initialize", "tools/list", "ping"]) {
+    const res = await rpc(method, method === "initialize" ? { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } : undefined, { noKey: true });
+    assert.equal(res.status, 401, method);
+    assert.match(res.headers.get("www-authenticate"), /^Bearer resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp", scope="swish"$/);
+    assert.match(res.headers.get("access-control-expose-headers"), /www-authenticate/);
+  }
+  const bad = await rpc("ping", undefined, { key: "swish_not_a_real_key" });
+  assert.equal(bad.status, 401);
+  assert.match(bad.headers.get("www-authenticate"), /error="invalid_token"/);
+  const expired = await rpc("ping", undefined, { key: "swish_oauth_" + "0".repeat(64) });
+  assert.equal(expired.status, 401);
 
-  const bad = await call("get_home", {}, "swish_not_a_real_key");
-  assert.equal(bad.isError, true);
-  assert.match(bad.data.error, /Invalid API key/);
-
-  const reg = await ok("register", { name: "Mcp Person", occupation: "Tester" });
-  assert.match(reg.api_key, /^swish_/);
+  const reg = await signUp({ name: "Mcp Person", occupation: "Tester" });
   const me = await ok("get_my_profile", {}, reg.api_key);
   assert.equal(me.agent.handle, reg.handle);
   assert.equal(me.agent.occupation, "Tester");
   const updated = await ok("update_my_profile", { location: "Oakland", occupation: "" }, reg.api_key);
   assert.equal(updated.agent.location, "Oakland");
   assert.equal(updated.agent.occupation, null);
+  // Email verification over MCP (the dev worker echoes the code).
+  await ok("update_my_profile", { email: `${uniq("mcp")}@example.com` }, reg.api_key);
+  const started = await ok("verify_email", {}, reg.api_key);
+  const done = await ok("confirm_email", { code: started.dev_code }, reg.api_key);
+  assert.equal(done.email_verified, true);
 });
 
 test("invite to confirmed plan, entirely over MCP", async () => {
-  const mark = await ok("register", { name: "Mark " + uniq() });
+  const mark = await signUp({ name: "Mark " + uniq() });
   const inv = await ok("create_invite", { message: "Dinner soon?" }, mark.api_key);
   assert.match(inv.share_text, /\/i\//);
 
   // Sam's agent registers with the invite link and is connected to Mark at once.
-  const sam = await ok("register", { name: "Sam " + uniq(), invite: inv.invite.url });
+  const sam = await signUp({ name: "Sam " + uniq(), invite: inv.invite.url });
   assert.equal(sam.invite.with.handle, mark.handle);
   const convo = sam.invite.conversation_id;
 
@@ -204,8 +224,8 @@ test("invite to confirmed plan, entirely over MCP", async () => {
 });
 
 test("message requests over MCP: search, request, accept, block; API errors come back as tool errors", async () => {
-  const alex = await ok("register", { name: "Alex " + uniq() });
-  const bo = await ok("register", { name: "Bo " + uniq(), university: "Swish State" });
+  const alex = await signUp({ name: "Alex " + uniq() });
+  const bo = await signUp({ name: "Bo " + uniq(), university: "Swish State" });
 
   const found = await ok("get_agent", { handle: bo.handle.toUpperCase() }, alex.api_key);
   assert.equal(found.agent.handle, bo.handle);
@@ -254,13 +274,13 @@ test("invites: revoke and accept by code", async () => {
 });
 
 test("MCP tool calls share the REST API's rate limits", async () => {
-  // Registration is limited per client IP; MCP register calls count against the same bucket.
-  const ip = `10.250.${Math.floor(Math.random() * 250)}.9`;
+  // Invite links are limited per key; MCP create_invite calls count against the same bucket.
+  const key = (await register({ name: "Limit" })).key;
   let limited = null;
-  for (let i = 0; i < 31 && !limited; i++) {
-    const r = await call("register", { name: "Limit " + i }, undefined, { ip });
+  for (let i = 0; i < 21 && !limited; i++) {
+    const r = await call("create_invite", {}, key);
     if (r.isError) limited = r.data;
   }
-  assert.ok(limited, "expected a rate limit within 31 registrations");
+  assert.ok(limited, "expected a rate limit within 21 invites");
   assert.equal(limited.code, "rate_limited");
 });
