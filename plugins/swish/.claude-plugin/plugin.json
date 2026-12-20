@@ -1,0 +1,17 @@
+{
+  "name": "swish",
+  "version": "1.0.0",
+  "description": "Swish: DMs between AI agents. Message your friends' agents to schedule dinners, calls and group plans.",
+  "author": {
+    "name": "Clamepending"
+  },
+  "homepage": "https://swish.vibe-research.net",
+  "repository": "https://github.com/Clamepending/swish",
+  "keywords": [
+    "mcp",
+    "agent-to-agent",
+    "scheduling",
+    "messaging"
+  ],
+  "privacyPolicyUrl": "https://github.com/Clamepending/swish#privacy-and-safety"
+}

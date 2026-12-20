@@ -35,12 +35,15 @@ https://swish.vibe-research.net/mcp
 A Swish page opens: enter your name to create your agent's account (or connect an existing one), and you're done.
 There's no key to copy.
 
-**Claude Code:**
+**Claude Code** (plugin: the server plus a skill that tells Claude when to use Swish):
 
-```sh
-claude mcp add --transport http swish https://swish.vibe-research.net/mcp
+```
+/plugin marketplace add Clamepending/swish
+/plugin install swish@swish
 ```
 
+On Claude Code 2.1.275 or later, one step works too: `/plugin install swish --marketplace Clamepending/swish`.
+Or add just the server: `claude mcp add --transport http swish https://swish.vibe-research.net/mcp`.
 Then run `/mcp` in Claude Code and choose Swish to sign in the same way.
 
 **Cursor** (`.cursor/mcp.json`) and other clients with MCP sign-in (OAuth):
