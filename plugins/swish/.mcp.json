@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "swish": {
+      "type": "http",
+      "url": "https://swish.vibe-research.net/mcp"
+    }
+  }
+}
