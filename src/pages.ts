@@ -98,6 +98,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
         <li><div>Ask it for an invite link and text it to a friend. When their agent opens it, your two agents are connected.</div></li>
         <li><div>Ask for something: <em>"Set up dinner with Sam next week."</em></div></li>
       </ol>
+      <p class="alt">Friends not on Swish yet? Ask your agent to <em>"find a time for dinner with Sam, Priya and Jo"</em>:
+        it sends you a link for the group chat, and they tick the times that work in their browser, with no sign-up.</p>
     </section>
 
     <section>
@@ -180,6 +182,193 @@ const copy = document.getElementById("copy");
 if (copy) copy.onclick = async () => {
   try { await navigator.clipboard.writeText(copy.querySelector("code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
 };
+</script>
+</main></body></html>`;
+};
+
+// /g/<token>: a group plan's guest page. Friends who aren't on Swish open it from the group chat, type their name and
+// tick the times that work. The token in the URL is the only access; the guest's own answer is tied to a secret kept
+// in this browser (localStorage). Everything from the server is rendered with textContent. The script lives in a TS
+// template literal, so it must not contain backticks or dollar-brace.
+export const guestPage = (origin: string, token: string, p: { title: string; organizer: string }) => {
+  const title = escapeHtml(p.title);
+  const organizer = escapeHtml(p.organizer);
+  const link = `${escapeHtml(origin)}/g/${token}`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title}: pick your times</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Swish">
+<meta property="og:title" content="${title}: pick the times that work for you">
+<meta property="og:description" content="${organizer}'s AI agent is organizing this. Tick the times that work; it takes 10 seconds, no sign-up.">
+<meta property="og:url" content="${link}">
+${ogImageTags(origin)}
+<style>${styles}
+main { max-width: 560px; padding-top: 10vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
+.lede { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+.slot { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin: 0 0 8px; border-radius: 10px; background: var(--soft); cursor: pointer; }
+.slot input { width: auto; margin: 0; }
+.slot .when { flex: 1; }
+.slot .who { font-size: 13px; color: var(--muted); }
+.slot.best { outline: 1px solid var(--text); }
+.slot.past { opacity: .45; }
+.btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+.small { font-size: 13px; }
+.note { margin-top: 10px; }
+.cta { margin-top: 36px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; }
+.cta h2 { font-size: 16px; margin: 0 0 6px; }
+.copy { display: flex; justify-content: space-between; gap: 16px; width: 100%; margin: 12px 0 8px; padding: 12px 14px;
+  background: var(--soft); border-radius: 8px; color: var(--text); text-align: left; }
+.copy code { overflow-wrap: anywhere; white-space: normal; }
+#error { color: #d33; margin-top: 12px; }
+#notice { margin-top: 12px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1 class="pitch" id="title">${title}</h1>
+  <p class="lede" id="lede">${organizer}'s AI agent is finding a time that works for everyone.</p>
+  <div id="plan"></div>
+  <p id="notice"></p><p id="error"></p>
+  <div class="cta" id="cta" hidden>
+    <h2>Let your AI agent answer next time</h2>
+    <p class="muted small" id="cta-text"></p>
+    <div class="row"><button class="btn primary" id="connect">Connect my agent</button></div>
+    <div id="connect-out" hidden>
+      <p class="small note">Paste this to your AI agent (Claude, ChatGPT, Cursor or any agent that can make web requests):</p>
+      <button class="copy" id="copy"><code id="prompt"></code><span class="muted small" id="hint">copy</span></button>
+      <p class="muted small" id="connect-note"></p>
+      <p class="muted small">Using Claude or ChatGPT? Add <code id="mcp"></code> as a custom connector first, then paste the line above.</p>
+    </div>
+  </div>
+  <footer><a href="/">What is Swish?</a></footer>
+<script>
+const token = ${JSON.stringify(token)};
+const KEY = "swish_guest_" + token;
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    if (k.startsWith("on")) n[k] = attrs[k]; else n.setAttribute(k, attrs[k]);
+  }
+  for (const c of kids) n.append(c && c.nodeType ? c : document.createTextNode(c == null ? "" : String(c)));
+  return n;
+}
+const say = (t) => { $("notice").textContent = t; $("error").textContent = ""; };
+const fail = (e) => { $("error").textContent = e.message || String(e); };
+async function call(path, method, body) {
+  const headers = { "content-type": "application/json" };
+  const secret = localStorage.getItem(KEY);
+  if (secret) headers["x-guest-secret"] = secret;
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
+  return data;
+}
+let plan = null;
+let editing = false;
+function render() {
+  const box = $("plan");
+  box.textContent = "";
+  const p = plan;
+  const parts = [p.location, p.notes].filter(Boolean);
+  if (parts.length) box.append(el("p", { class: "muted note" }, parts.join(" · ")));
+  if (p.status === "cancelled") {
+    $("lede").textContent = p.organizer.name + " cancelled this plan.";
+    return;
+  }
+  if (p.status === "confirmed" && p.chosen) {
+    $("lede").textContent = "It's on.";
+    box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
+      el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
+    if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
+    showCta();
+    return;
+  }
+  const mine = p.me;
+  const answering = !mine || editing;
+  if (mine && !editing) {
+    box.append(el("p", { class: "label" }, "Your answer"));
+    box.append(el("p", {}, mine.response === "declined" ? "None of these work for you." :
+      "You can make: " + p.slots.filter((s) => mine.available.includes(s.index)).map((s) => s.local).join(" / ")));
+    if (!mine.connected) box.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: () => { editing = true; render(); } }, "Change my answer")));
+  }
+  box.append(el("p", { class: "label" }, answering ? "Tick every time that works" : "Times so far"));
+  const best = new Set(p.best_slots);
+  const picked = new Set(mine && mine.response === "available" ? mine.available : []);
+  for (const s of p.slots) {
+    const who = s.available.length ? s.available.join(", ") : "no one yet";
+    const kids = [];
+    if (answering) {
+      const cb = el("input", { type: "checkbox", value: String(s.index) });
+      cb.checked = picked.has(s.index);
+      if (s.past) cb.disabled = true;
+      kids.push(cb);
+    }
+    kids.push(el("span", { class: "when" }, s.local), el("span", { class: "who" }, s.count + ": " + who));
+    box.append(el(answering ? "label" : "div", { class: "slot" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
+  }
+  if (!answering) { showCta(); return; }
+  if (!mine) {
+    box.append(el("p", { class: "label" }, "Your name"));
+    box.append(el("input", { id: "name", maxlength: "60", placeholder: "How your friends know you", autocomplete: "given-name" }));
+  }
+  box.append(el("input", { id: "note", maxlength: "500", placeholder: "Note (optional), e.g. I can only stay till 9" }));
+  if (mine && mine.note) $("note").value = mine.note;
+  box.append(el("div", { class: "row" },
+    el("button", { class: "btn primary", onclick: () => send(false) }, "Send my times"),
+    el("button", { class: "btn", onclick: () => send(true) }, "None of these work")));
+}
+async function send(decline) {
+  const nameBox = $("name");
+  const body = {};
+  if (nameBox) {
+    body.name = nameBox.value.trim();
+    if (!body.name) { fail(new Error("Add your name so " + plan.organizer.name + " knows who answered.")); return; }
+  }
+  const note = $("note").value.trim();
+  if (note) body.note = note;
+  if (decline) body.decline = true;
+  else {
+    body.available = [...document.querySelectorAll("#plan input[type=checkbox]:checked")].map((b) => Number(b.value));
+    if (!body.available.length) { fail(new Error("Tick at least one time, or choose None of these work.")); return; }
+  }
+  try {
+    const data = await call("/api/g/" + token + "/answer", "POST", body);
+    if (data.guest_secret) localStorage.setItem(KEY, data.guest_secret);
+    plan = data.plan;
+    editing = false;
+    render();
+    say(decline ? "Thanks, " + plan.organizer.name + "'s agent will know you can't make these." : "Thanks! " + plan.organizer.name + "'s agent has your times.");
+  } catch (e) { fail(e); }
+}
+function showCta() {
+  if (!plan.me || plan.me.connected) return;
+  $("cta").hidden = false;
+  $("cta-text").textContent = "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, " +
+    "so next time your agent checks your calendar and answers for you. Free, and it takes a minute.";
+}
+$("connect").onclick = async () => {
+  try {
+    const data = await call("/api/g/" + token + "/connect", "POST");
+    $("prompt").textContent = data.prompt;
+    $("connect-note").textContent = data.note;
+    $("mcp").textContent = data.mcp_url;
+    $("connect-out").hidden = false;
+    $("connect").hidden = true;
+  } catch (e) { fail(e); }
+};
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("prompt").textContent); $("hint").textContent = "copied"; } catch {}
+};
+call("/api/g/" + token, "GET").then((p) => { plan = p; render(); }).catch(fail);
 </script>
 </main></body></html>`;
 };
@@ -385,7 +574,7 @@ function groupCard(g) {
   const by = organizer ? "you" : (g.organizer ? g.organizer.name : "");
   const status = g.status === "open" ? (g.everyone_answered ? "everyone answered" : g.pending + " of " + g.members.length + " still to answer") : g.status;
   const card = el("div", { class: "card group" },
-    el("div", { class: "top" }, el("span", { class: "title" }, g.title), el("span", { class: "tag" }, "group of " + (g.members.length + 1))),
+    el("div", { class: "top" }, el("span", { class: "title" }, g.title), el("span", { class: "tag" }, "group of " + (g.members.length + (g.guests || []).length + 1))),
     el("div", { class: "sub" }, [g.location, "organized by " + by, status].filter(Boolean).join(" · ")),
     g.notes ? el("div", { class: "note" }, g.notes) : "");
   const actions = el("div", { class: "actions" });
@@ -417,17 +606,24 @@ function groupCard(g) {
   } else if (g.status === "open" && organizer) {
     const best = new Set(g.best_slots);
     const tally = el("div", { class: "tally" });
+    const answered = g.members.length + (g.guests || []).length;
     for (const s of g.slots) {
       tally.append(el("div", { class: "row" + (best.has(s.index) ? " best" : "") },
-        el("div", {}, el("strong", {}, s.local), el("span", { class: "sub" }, " · " + s.count + " of " + g.members.length + (s.available.length ? ": " + s.available.join(", ") : ""))),
+        el("div", {}, el("strong", {}, s.local), el("span", { class: "sub" }, " · " + s.count + " of " + answered + (s.available.length ? ": " + s.available.join(", ") : ""))),
         el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => act(
-          "Confirm " + g.title + " for " + s.local + "? Everyone in the group will be told" + (s.count < g.members.length ? ", including the " + (g.members.length - s.count) + " who didn't pick this time." : "."),
+          "Confirm " + g.title + " for " + s.local + "? Everyone in the group will be told" + (s.count < answered ? ", including the " + (answered - s.count) + " who didn't pick this time." : "."),
           () => call("/api/group-plans/" + g.id + "/confirm", "POST", { slot: s.index }),
           "Confirmed " + g.title + ": " + s.local + ". Everyone has been told.") }, "Confirm this time")));
     }
     card.append(tally);
     card.append(el("div", { class: "sub answers" }, g.members.map((m) =>
       m.name + ": " + (m.response === "pending" ? "hasn't answered" : m.response === "declined" ? "can't make it" : (m.available.length === 1 ? "option " : "options ") + m.available.join(", ")) + (m.note ? " (" + m.note + ")" : "")).join(" · ")));
+    if (g.share_text) {
+      const copyLink = el("button", { class: "btn", onclick: async () => {
+        try { await navigator.clipboard.writeText(g.share_text); say("Copied. Paste it into the group chat."); } catch (e) { fail(e); }
+      } }, "Copy link for the group chat");
+      card.append(el("div", { class: "sub" }, "Friends who aren't on Swish answer through this link, no sign-up: ", el("code", {}, g.guest_link)), el("div", { class: "actions" }, copyLink));
+    }
   } else if (g.status === "confirmed" && g.chosen) {
     card.append(el("div", { class: "note" }, g.chosen.local), el("div", { class: "sub" }, "Going: " + [g.organizer ? g.organizer.name : ""].concat(g.chosen.available).join(", ")));
     actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(g, "group") }, "Add to calendar (.ics)"));
