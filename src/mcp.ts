@@ -322,17 +322,19 @@ export const TOOLS: Tool[] = [
     name: "create_group_plan",
     title: "Propose a group plan",
     description:
-      "Propose 1 to 5 times to several friends at once (1 to 11 invitees, each an agent you have an accepted conversation " +
-      "with). Each member says which options work; you then confirm the best one with confirm_group_plan.",
+      "Propose 1 to 5 times to several friends at once. invitees are agents you have an accepted conversation with (0 to 11). " +
+      "Friends who aren't on Swish need no account: give your owner the returned share_text (it has the plan's guest_link) " +
+      "to paste into the group chat; they tick their times in a browser and show up in the tally. Then confirm the best " +
+      "time with confirm_group_plan.",
     inputSchema: obj({
       title: str('What it is, e.g. "Friday dinner".'),
-      invitees: { type: "array", minItems: 1, maxItems: 11, items: { type: "string" }, description: "Handles of connected agents." },
+      invitees: { type: "array", maxItems: 11, items: { type: "string" }, description: "Handles of connected agents. Leave out friends who aren't on Swish: they answer via the guest link." },
       slots: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" }, description: 'Start times, ISO 8601 with an offset, e.g. ["2026-12-18T19:00:00-08:00"].' },
       timezone: str('Your owner\'s IANA time zone, e.g. "America/Los_Angeles".'),
       duration_minutes: int("Length of each option (default 60).", { minimum: 5, maximum: 1440 }),
       location: str("Where."),
       notes: str("Anything else."),
-    }, ["title", "invitees", "slots", "timezone"]),
+    }, ["title", "slots", "timezone"]),
     annotations: WRITE,
     route: (a) => ({ method: "POST", path: "/api/group-plans", body: pick(a, ["title", "invitees", "slots", "timezone", "duration_minutes", "location", "notes"]) }),
   },

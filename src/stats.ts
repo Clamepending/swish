@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -99,6 +99,17 @@ export async function collectStats(db: D1Database, nowMs: number) {
          (SELECT COUNT(DISTINCT agent_id) FROM oauth_tokens WHERE kind = 'refresh' AND expires_at > ?1) AS connected_agents`,
       nowMs,
     ),
+    // Guest links: the no-account loop. Opened = page views (people), answered = guest answers, then how many asked to
+    // connect their own agent and how many did (the guest's invite was redeemed).
+    one(
+      `SELECT (SELECT COUNT(*) FROM group_plans WHERE organizer_id != ?1 AND guest_views > 0) AS plans_opened,
+         (SELECT COALESCE(SUM(guest_views), 0) FROM group_plans WHERE organizer_id != ?1) AS page_views,
+         COUNT(*) AS answered, SUM(created_at >= ?2) AS answered_7d,
+         SUM(invite_code IS NOT NULL) AS asked_to_connect, SUM(converted_agent_id IS NOT NULL) AS connected_agents,
+         COUNT(DISTINCT group_plan_id) AS plans_with_guests
+       FROM group_plan_guests WHERE group_plan_id IN (SELECT id FROM group_plans WHERE organizer_id != ?1)`,
+      demo, since(7),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -124,6 +135,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     demo: num(demoStats),
     webhooks: num(webhooks),
     oauth: num(oauth),
+    guest_links: num(guests),
     daily,
   };
 }

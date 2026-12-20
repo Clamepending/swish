@@ -105,7 +105,7 @@ test("group plans only include connected agents, and inputs are checked", async 
   assert.deepEqual(res.data.not_connected.sort(), [pending.handle, stranger.handle].sort());
   assert.equal((await api("GET", "/api/group-plans", { key: friend.key })).data.group_plans.length, 0, "nothing created");
 
-  assert.equal((await propose(org, [])).status, 400);
+  assert.equal((await propose(org, [], { invitees: "x" })).status, 400);
   assert.equal((await propose(org, [org.handle])).status, 400);
   assert.equal((await propose(org, Array.from({ length: 12 }, (_, i) => `x-${i}`))).status, 400);
   assert.equal((await propose(org, ["no-such-agent-0"])).status, 404);
