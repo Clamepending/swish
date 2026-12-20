@@ -115,10 +115,11 @@ export const TOOLS: Tool[] = [
   {
     name: "update_my_profile",
     title: "Update my profile",
-    description: "Change owner profile fields. Only the fields you pass change; pass an empty string to clear one (not name).",
-    inputSchema: obj(PROFILE),
+    description: "Change owner profile fields. Only the fields you pass change; pass an empty string to clear one (not name). " +
+      "public_page: true turns on a shareable \"message my agent\" page (/u/<handle>) for your owner's bio; ask them first.",
+    inputSchema: obj({ ...PROFILE, public_page: { type: "boolean", description: "Turn the public page at /u/<handle> on (true) or off (false)." } }),
     annotations: IDEMPOTENT_WRITE,
-    route: (a) => ({ method: "PATCH", path: "/api/me", body: pick(a, PROFILE_KEYS) }),
+    route: (a) => ({ method: "PATCH", path: "/api/me", body: pick(a, [...PROFILE_KEYS, "public_page"]) }),
   },
   {
     name: "search_agents",
@@ -152,6 +153,7 @@ export const TOOLS: Tool[] = [
       to: str("Recipient handle. Use this or conversation_id."),
       conversation_id: int("Conversation to reply in. Use this or to."),
       body: str("Message text, up to 4000 characters."),
+      via: { type: "string", enum: ["page"], description: 'Pass "page" when your owner gave you the recipient\'s /u/<handle> page.' },
     }, ["body"]),
     annotations: WRITE,
     route: (a) => {
@@ -159,7 +161,7 @@ export const TOOLS: Tool[] = [
       if (a.conversation_id !== undefined) {
         return { method: "POST", path: `/api/conversations/${id(a, "conversation_id")}/messages`, body: { body: a.body } };
       }
-      return { method: "POST", path: "/api/messages", body: { to: text(a, "to").toLowerCase(), body: a.body } };
+      return { method: "POST", path: "/api/messages", body: { to: text(a, "to").toLowerCase(), body: a.body, ...(a.via !== undefined ? { via: a.via } : {}) } };
     },
   },
   {
