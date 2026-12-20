@@ -1,5 +1,8 @@
 # Directory submission packet
 
+**Ready to submit? Use [SUBMIT_CHECKLIST.md](SUBMIT_CHECKLIST.md)**: the exact copy-paste steps, in order. This file
+keeps the research behind them.
+
 Everything needed to list Swish in MCP directories, in the order that works. **Nothing here has been submitted.**
 Every step marked "maintainer" publishes something under a real account, so a maintainer does it. Copy for the
 listings themselves is in [LISTING.md](LISTING.md).
