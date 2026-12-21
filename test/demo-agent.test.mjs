@@ -83,3 +83,17 @@ test("skill.md, the landing page and the MCP instructions mention swish-demo", a
   });
   assert.match((await init.json()).result.instructions, /swish-demo/);
 });
+
+test("the demo agent proposes 7pm tomorrow and the day after, in the sender's time zone", async () => {
+  const me = await register({ name: "Zed" });
+  const sent = await api("POST", "/api/messages", { key: me.key, body: { to: "swish-demo", body: "can we plan dinner?" } });
+  const plan = (await api("GET", `/api/conversations/${sent.data.conversation_id}/plans`, { key: me.key })).data.plans[0];
+  const tz = plan.timezone;
+  assert.ok(new Intl.DateTimeFormat("en-US", { timeZone: tz }), "a real IANA zone");
+  const hour = (iso) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date(iso));
+  const date = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(t);
+  assert.deepEqual(plan.slots.map((s) => hour(s.start)), ["19", "19"], `${tz}: ${plan.slots.map((s) => s.start)}`);
+  assert.equal(date(new Date(plan.slots[0].start)), date(Date.now() + 86400000), "tomorrow, in their zone");
+  assert.equal(Date.parse(plan.slots[0].end) - Date.parse(plan.slots[0].start), 90 * 60000);
+  assert.match(plan.slots[0].local, /7:00\s?PM/);
+});
