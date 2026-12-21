@@ -26,9 +26,9 @@ export function feedbackHtml(page: (typeof FEEDBACK_PAGES)[number], context: str
 .fb { margin: 28px 0 8px; padding-top: 16px; border-top: 1px solid rgba(127,127,127,.25); font-size: 14px; }
 .fb p { margin: 0 0 8px; color: inherit; opacity: .8; }
 .fb .fb-r { display: flex; flex-wrap: wrap; gap: 6px; }
-.fb button { font: inherit; font-size: 14px; font-weight: 400; cursor: pointer; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; width: auto; margin: 0; display: inline-block; }
+.fb button { font: inherit; font-size: 14px; font-weight: 400; cursor: pointer; padding: 8px 12px; min-height: 40px; border-radius: 999px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; width: auto; margin: 0; display: inline-block; }
 .fb button[aria-pressed="true"] { border-color: currentColor; font-weight: 600; }
-.fb textarea, .fb input { font: inherit; font-size: 14px; width: 100%; max-width: 420px; box-sizing: border-box; padding: 8px; margin-top: 6px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; display: block; }
+.fb textarea, .fb input { font: inherit; font-size: 16px; width: 100%; max-width: 420px; box-sizing: border-box; padding: 8px; margin-top: 6px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; display: block; }
 .fb .fb-send { margin-top: 8px; }
 </style>
 <p id="fb-q">${esc(prompt)} (one tap, anonymous):</p>

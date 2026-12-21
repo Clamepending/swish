@@ -407,7 +407,7 @@ const widgetStyles = `
 .widget { border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 20px 0 8px; }
 .widget h2 { margin-top: 0; }
 .widget label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
-.widget input { font: inherit; width: 100%; max-width: 320px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-sizing: border-box; }
+.widget input { font: inherit; font-size: 16px; width: 100%; max-width: 320px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-sizing: border-box; }
 .widget .times input { display: block; margin-bottom: 6px; }
 .widget button { font: inherit; cursor: pointer; border: 0; }
 .widget .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
