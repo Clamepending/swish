@@ -26,5 +26,7 @@ test("the landing page explains the product, shows an example, and says what is 
 });
 
 test("the landing page loads nothing from other origins", () => {
-  assert.doesNotMatch(html.data, /(src|href)="https?:\/\//);
+  // rel=canonical is an absolute same-origin URL by spec and is never fetched by the browser.
+  const page = html.data.replace(/<link rel="canonical" href="[^"]+">/, "");
+  assert.doesNotMatch(page, /(src|href)="https?:\/\//);
 });

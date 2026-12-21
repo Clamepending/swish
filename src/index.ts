@@ -1,4 +1,5 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -159,7 +160,7 @@ export default {
           );
         }
         if (url.pathname === "/sitemap.xml") {
-          const urls = ["/", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
+          const urls = ["/", "/try", "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), `/u/${DEMO_HANDLE}`, "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
             `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
@@ -181,6 +182,11 @@ export default {
           return new Response(inboxPage(), { headers: inboxHeaders });
         }
         if (url.pathname === "/try") return new Response(tryPage(origin), { headers: inboxHeaders });
+        if (url.pathname === "/connect" || url.pathname === "/connect/") return new Response(guidesIndexPage(origin), { headers: guideHeaders });
+        if (url.pathname.startsWith("/connect/")) {
+          const page = guidePage(origin, url.pathname.slice("/connect/".length).replace(/\/$/, ""));
+          if (page) return new Response(page, { headers: guideHeaders });
+        }
         const invite = url.pathname.match(/^\/i\/([a-z0-9]{1,40})\/?$/i);
         if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());
         const req_ = url.pathname.match(/^\/r\/([0-9a-f]{32})\/?$/);
