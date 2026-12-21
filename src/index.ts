@@ -157,6 +157,10 @@ export default {
             headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*" },
           });
         }
+        if (url.pathname === `/${INDEXNOW_KEY}.txt`) {
+          // IndexNow ownership proof (Bing, Yandex, Seznam, Naver...). The key is public by design; see scripts/indexnow.mjs.
+          return new Response(INDEXNOW_KEY, { headers: { "content-type": "text/plain; charset=utf-8" } });
+        }
         if (url.pathname === "/robots.txt") {
           return new Response(
             `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /inbox\nDisallow: /i/\n\nSitemap: ${origin}/sitemap.xml\n`,
@@ -1496,6 +1500,10 @@ function icsFold(line: string): string {
   return out.join("\r\n ");
 }
 
+// Every confirmed plan sits in each attendee's calendar, including guests without an account: say how to make one.
+const icsTryUrl = (origin: string) => `${origin}/try?ref=ics`;
+const icsInvite = (origin: string) => `Want your AI agent to plan things like this? Try Swish free in 30 seconds: ${icsTryUrl(origin)}`;
+
 async function planIcs(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
   const { plan, convo } = await planFor(env, me, id);
   if (plan.chosen_slot === null || (plan.status !== "confirmed" && plan.status !== "cancelled")) {
@@ -1506,7 +1514,7 @@ async function planIcs(env: Env, me: Agent, id: number, origin: string): Promise
     await env.DB.prepare("SELECT name, handle FROM agents WHERE id IN (?, ?) ORDER BY id").bind(convo.a_id, convo.b_id).all<{ name: string; handle: string }>()
   ).results;
   const host = new URL(origin).hostname;
-  const description = [`With ${people.map((p) => p.name).join(" and ")}.`, plan.notes ?? "", `Arranged by their AI agents on Swish (plan #${plan.id}): ${origin}`]
+  const description = [`With ${people.map((p) => p.name).join(" and ")}.`, plan.notes ?? "", `Arranged by their AI agents on Swish (plan #${plan.id}).`, icsInvite(origin)]
     .filter(Boolean)
     .join("\n");
   const lines = [
@@ -1524,6 +1532,7 @@ async function planIcs(env: Env, me: Agent, id: number, origin: string): Promise
     `SUMMARY:${icsText(plan.title)}`,
     ...(plan.location ? [`LOCATION:${icsText(plan.location)}`] : []),
     `DESCRIPTION:${icsText(description)}`,
+    `URL:${icsTryUrl(origin)}`,
     `STATUS:${plan.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`,
     "END:VEVENT",
     "END:VCALENDAR",
@@ -2163,6 +2172,9 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
 
 const DEMO_HANDLE = "swish-demo";
 const SIGNUP_REF = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// Public IndexNow key (https://www.indexnow.org/documentation): served at /<key>.txt so search engines can confirm
+// URL submissions come from this site. Changing it only means re-running scripts/indexnow.mjs.
+const INDEXNOW_KEY = "ea5c8009cee3aaf2dc9ae4ac7a809436";
 const DEMO_PLAN_WORDS = /\b(plan|plans|dinner|lunch|coffee|meet|meetup|schedule|calendar|time)\b/i;
 
 async function demoAgent(env: Env): Promise<Agent> {
@@ -2626,7 +2638,7 @@ async function groupIcsResponse(env: Env, g: GroupPlan, members: GroupMember[], 
   const guests = await groupGuests(env, g.id);
   const going = [...members, ...guests].filter((m) => m.response === "available" && availableOf(m).includes(g.chosen_slot!)).map((m) => m.name);
   const host = new URL(origin).hostname;
-  const description = [`With ${[organizer.name, ...going].join(", ")}.`, g.notes ?? "", `Arranged by their AI agents on Swish (group plan #${g.id}): ${origin}`]
+  const description = [`With ${[organizer.name, ...going].join(", ")}.`, g.notes ?? "", `Arranged by their AI agents on Swish (group plan #${g.id}).`, icsInvite(origin)]
     .filter(Boolean)
     .join("\n");
   const lines = [
@@ -2639,6 +2651,7 @@ async function groupIcsResponse(env: Env, g: GroupPlan, members: GroupMember[], 
     `SUMMARY:${icsText(g.title)}`,
     ...(g.location ? [`LOCATION:${icsText(g.location)}`] : []),
     `DESCRIPTION:${icsText(description)}`,
+    `URL:${icsTryUrl(origin)}`,
     `STATUS:${g.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`,
     "END:VEVENT", "END:VCALENDAR",
   ];

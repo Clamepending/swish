@@ -72,6 +72,9 @@ test("a plan with no Swish friends: guests answer through the link, no account",
   const body = await ics.text();
   assert.match(body, /SUMMARY:Friday dinner/);
   assert.match(body, /With Mark\\, Priya\./);
+  // The guest's calendar entry (no account) invites them to try Swish, with a tagged link.
+  assert.match(body.replace(/\r\n /g, ""), /\r\nURL:https?:\/\/[^\r]+\/try\?ref=ics\r\n/);
+  assert.match(body.replace(/\r\n /g, ""), /Try Swish free in 30 seconds: https?:\/\/[^\s\\]+\/try\?ref=ics/);
   // Answering a confirmed plan is refused.
   assert.equal((await guest(token, null, "/answer", { name: "Late", available: [0] })).data.code, "plan_not_open");
   // Guest links disappear from the organizer's view once the plan is no longer open.

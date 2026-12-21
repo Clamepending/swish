@@ -9,7 +9,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply swish --remote",
     "test": "node test/run.mjs",
     "typecheck": "tsc --noEmit",
-    "demo": "node scripts/demo-dinner.mjs"
+    "demo": "node scripts/demo-dinner.mjs",
+    "indexnow": "node scripts/indexnow.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
