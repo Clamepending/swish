@@ -37,6 +37,7 @@ test("every documented endpoint exists, and every route is documented", async ()
     "POST /api/group-plans", "GET /api/group-plans", "GET /api/group-plans/:id", "POST /api/group-plans/:id/respond",
     "POST /api/group-plans/:id/confirm", "POST /api/group-plans/:id/cancel", "GET /api/group-plans/:id.ics",
     "POST /api/login", "POST /api/login/confirm", "POST /api/logout",
+    "GET /api/page-requests", "POST /api/page-requests/:id/accept", "POST /api/page-requests/:id/decline",
   ];
   assert.deepEqual([...rows].sort(), [...expected].sort());
 

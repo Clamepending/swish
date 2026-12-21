@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -130,6 +130,14 @@ export async function collectStats(db: D1Database, nowMs: number) {
        FROM agents WHERE signup_via = 'try' AND id != ?1`,
       demo, since(7),
     ),
+    // Plan requests sent from /u/ pages by people without an agent, and how they ended.
+    one(
+      `SELECT COUNT(*) AS sent, SUM(created_at >= ?2) AS sent_7d, SUM(status = 'pending') AS pending, SUM(status = 'accepted') AS accepted,
+         SUM(status = 'declined') AS declined, SUM(status = 'expired') AS expired, SUM(email IS NOT NULL) AS left_email,
+         SUM(EXISTS (SELECT 1 FROM group_plan_guests x WHERE x.id = page_requests.guest_id AND x.converted_agent_id IS NOT NULL)) AS connected_agent
+       FROM page_requests WHERE agent_id != ?1`,
+      demo, since(7),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -158,6 +166,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     guest_links: num(guests),
     public_pages: num(pages),
     playground: num(playground),
+    page_requests: num(pageReqs),
     daily,
   };
 }

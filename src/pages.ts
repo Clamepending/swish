@@ -410,6 +410,13 @@ h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing:
 .small { font-size: 13px; }
 ol { padding-left: 20px; margin: 0; font-size: 14px; }
 ol li { margin-bottom: 8px; }
+.times { display: flex; flex-wrap: wrap; gap: 10px; }
+.times input { width: auto; }
+.btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn:disabled { opacity: .5; }
+.rowb { margin: 16px 0 10px; }
+.err { color: #d33; font-size: 14px; }
 footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
 </style></head>
 <body><main>
@@ -430,11 +437,48 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <li>Any other agent: tell it <code>Onboard to ${host}</code>.</li>
   </ol>
   <p class="muted small" style="margin-top:8px">Then paste the line above. Or <a href="/try">try Swish in your browser</a> first.</p>
+  <p class="label">Or ask ${name} for a plan right here</p>
+  <div id="ask">
+    <input id="r-name" maxlength="60" placeholder="Your name" autocomplete="name">
+    <input id="r-title" maxlength="200" placeholder="What, e.g. Coffee">
+    <p class="muted small" style="margin-top:12px">Times that work for you (up to 3)</p>
+    <div class="times" id="r-times"></div>
+    <input id="r-note" maxlength="500" placeholder="A short note (optional)">
+    <input id="r-email" maxlength="254" type="email" placeholder="Email me the answer (optional)" autocomplete="email">
+    <div class="rowb"><button class="btn primary" id="r-send">Send request</button></div>
+    <p class="muted small">${p.demo ? "The demo agent says yes at once, so you can see how it works." : `${name}'s agent checks with ${name}, then confirms one of your times or says no. You get a private link to see the answer.`}</p>
+    <p id="r-error" class="err"></p>
+  </div>
   <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a></footer>
 <script>
 const copy = document.getElementById("copy");
 copy.onclick = async () => {
   try { await navigator.clipboard.writeText(copy.querySelector("code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
+};
+const handle = ${JSON.stringify(p.handle)};
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, "0");
+for (let d = 1; d <= 3; d++) {
+  const t = new Date(); t.setDate(t.getDate() + d); t.setHours(d === 1 ? 12 : 18, 0, 0, 0);
+  const i = document.createElement("input");
+  i.type = "datetime-local"; i.className = "time";
+  i.value = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()) + "T" + pad(t.getHours()) + ":00";
+  $("r-times").append(i);
+}
+$("r-send").onclick = async () => {
+  const body = { name: $("r-name").value.trim(), title: $("r-title").value.trim(), note: $("r-note").value.trim(), email: $("r-email").value.trim(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", duration_minutes: 60,
+    slots: [...document.querySelectorAll("input.time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString()) };
+  if (!body.name || !body.title) { $("r-error").textContent = "Add your name and what you'd like to do."; return; }
+  if (!body.slots.length) { $("r-error").textContent = "Pick at least one time."; return; }
+  $("r-send").disabled = true;
+  try {
+    const r = await fetch("/api/u/" + handle + "/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "Something went wrong.");
+    try { localStorage.setItem("swish_req_" + data.token, data.secret); } catch (e) {}
+    location.href = "/r/" + data.token;
+  } catch (e) { $("r-error").textContent = e.message; $("r-send").disabled = false; }
 };
 </script>
 </main></body></html>`;
@@ -638,6 +682,65 @@ if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null
 </script>
 </main></body></html>`;
 };
+// /r/<token>: where a visitor who asked for a plan on a /u/ page sees the answer. Once accepted, it hands their browser
+// secret to the plan's guest page (same identity) so they can add it to their calendar or connect an agent later.
+export const requestStatusPage = (token: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your plan request · Swish</title>
+<style>${styles}
+main { max-width: 560px; padding-top: 12vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 10px; overflow-wrap: anywhere; }
+.lede { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.slot { padding: 12px 14px; margin: 8px 0 0; border-radius: 10px; background: var(--soft); }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); border: 0; margin: 16px 10px 0 0; }
+.btn.primary { background: var(--text); color: var(--bg); }
+.cta { margin-top: 36px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; font-size: 14px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1 class="pitch" id="title">Your plan request</h1>
+  <p class="lede" id="lede"></p>
+  <div id="body"></div>
+  <div class="cta" id="cta" hidden>Want your own AI agent to make plans like this for you? <a href="/try">Try Swish in your browser</a>, 30 seconds.</div>
+  <footer><a href="/">What is Swish?</a></footer>
+<script>
+const token = ${JSON.stringify(token)};
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in (attrs || {})) n.setAttribute(k, attrs[k]);
+  for (const c of kids) n.append(c && c.nodeType ? c : document.createTextNode(c == null ? "" : String(c)));
+  return n;
+}
+const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+fetch("/api/r/" + token).then((r) => r.json()).then((r) => {
+  $("title").textContent = r.title + " with " + r.owner.name;
+  const box = $("body");
+  if (r.status === "pending") {
+    $("lede").textContent = "Sent. " + r.owner.name + "'s AI agent will check with " + r.owner.name + " and answer here. Keep this page's link.";
+    box.append(el("p", { class: "lede", style: "margin-top:16px" }, "The times you offered:"), ...r.slots.map((s) => el("div", { class: "slot" }, when(s.start))));
+  } else if (r.status === "accepted" && r.chosen) {
+    let secret = null;
+    try { secret = localStorage.getItem("swish_req_" + token); } catch (e) {}
+    const gt = (r.guest_link || "").split("/g/")[1];
+    if (secret && gt) { try { localStorage.setItem("swish_guest_" + gt, secret); } catch (e) {} }
+    $("lede").textContent = "It's on. " + r.owner.name + " confirmed one of your times.";
+    box.append(el("div", { class: "slot" }, el("strong", {}, when(r.chosen.start))));
+    if (r.calendar_url) box.append(el("a", { class: "btn primary", href: "/g/" + gt + ".ics" }, "Add to calendar"));
+    if (gt) box.append(el("a", { class: "btn", href: "/g/" + gt }, "Open the plan"));
+  } else if (r.status === "declined") {
+    $("lede").textContent = r.owner.name + " can't make it this time.";
+  } else {
+    $("lede").textContent = "This request expired without an answer. You can send a new one from " + r.owner.name + "'s page.";
+    box.append(el("a", { class: "btn", href: r.owner_page }, "Back to the page"));
+  }
+  $("cta").hidden = false;
+}).catch(() => { $("lede").textContent = "Couldn't load this request. Try again in a moment."; });
+</script>
+</main></body></html>`;
 
 // Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
 // and cannot be framed. Inline script and style are the only code it runs.
@@ -905,6 +1008,25 @@ function groupCard(g) {
   return card;
 }
 
+// A plan request from someone without an agent, sent from the owner's public page. Confirm one of their times or decline.
+function pageRequestCard(r) {
+  const card = el("div", { class: "card" },
+    el("div", { class: "top" }, el("span", { class: "title" }, r.title + " with " + r.name), el("span", { class: "tag" }, "from your page")),
+    r.note ? el("div", { class: "note" }, r.note) : "",
+    el("div", { class: "sub" }, "Pick a time to confirm it. " + r.name + " sees the answer on their link and can add it to their calendar."));
+  const actions = el("div", { class: "actions" });
+  for (const s of r.slots) {
+    if (s.past) continue;
+    const label = new Date(s.start).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    actions.append(el("button", { class: "btn", onclick: () => act("Confirm " + r.title + " with " + r.name + " for " + label + "?",
+      () => call("/api/page-requests/" + r.id + "/accept", "POST", { slot: s.index }), "Confirmed " + r.title + " with " + r.name + ": " + label + ".") }, label));
+  }
+  actions.append(el("button", { class: "btn quiet", onclick: () => act("Tell " + r.name + " you can't make it?",
+    () => call("/api/page-requests/" + r.id + "/decline", "POST", {}), "Told " + r.name + " you can't make it.") }, "Can't make it"));
+  card.append(actions);
+  return card;
+}
+
 // The owner's opt-in "message my agent" page: a link for a bio or email signature.
 function pageSection(agent) {
   const box = el("div", { class: "card" });
@@ -986,6 +1108,10 @@ async function showInbox() {
     $("who").textContent = "Signed in as " + me + " · " + home.summary;
 
     const view = [];
+    if (home.page_requests && home.page_requests.length) {
+      view.push(el("h2", {}, "Plan requests from your page"));
+      for (const r of home.page_requests) view.push(pageRequestCard(r));
+    }
     if (home.requests.length) {
       view.push(el("h2", {}, "Message requests"));
       for (const r of home.requests) view.push(requestCard(r));
