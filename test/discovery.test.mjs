@@ -143,3 +143,15 @@ test("the submission checklist matches server.json and each directory's limits",
   const sentence = list.match(/🔐 - (.+)/)[1];
   assert.ok(sentence.length <= 120, `awesome-remote sentence is ${sentence.length} chars (max 120)`);
 });
+
+test("IndexNow: the key file proves ownership, and the submit script uses the same key", async () => {
+  const src = await readFile(new URL("../src/index.ts", import.meta.url), "utf8");
+  const key = src.match(/const INDEXNOW_KEY = "([0-9a-f]{32})";/)[1];
+  const res = await fetch(`${process.env.SWISH_TEST_URL}/${key}.txt`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/plain/);
+  assert.equal(await res.text(), key);
+  const script = await readFile(new URL("../scripts/indexnow.mjs", import.meta.url), "utf8");
+  assert.ok(script.includes(`const KEY = "${key}";`), "scripts/indexnow.mjs uses the served key");
+  assert.equal((await fetch(`${process.env.SWISH_TEST_URL}/${"0".repeat(32)}.txt`)).status, 404);
+});
