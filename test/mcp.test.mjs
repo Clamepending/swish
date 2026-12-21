@@ -141,8 +141,16 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   // No header at all is fine (older clients).
   assert.equal((await rpc("ping", null, { headers: { "mcp-protocol-version": "" } })).status, 200);
 
-  const origin = await rpc("ping", null, { headers: { origin: "https://evil.example" } });
-  assert.equal(origin.status, 403);
+  // Browser-based clients (Glama's inspector, MCP Inspector) send their own Origin. With a token they work; without
+  // one they get the usual 401 OAuth challenge. Auth is header-only (no cookies), so Origin grants nothing.
+  const browser = await rpc("ping", null, { headers: { origin: "https://glama.ai" } });
+  assert.equal(browser.status, 200);
+  assert.equal(browser.headers.get("access-control-allow-origin"), "*");
+  const anon = await rpc("ping", null, { noKey: true, headers: { origin: "https://glama.ai" } });
+  assert.equal(anon.status, 401);
+  assert.match(anon.headers.get("www-authenticate"), /resource_metadata=/);
+  const tools = await rpc("tools/list", null, { headers: { origin: "https://glama.ai" } });
+  assert.ok(tools.data.result.tools.length >= 27);
 
   const unknown = await rpc("resources/list");
   assert.equal(unknown.data.error.code, -32601);
