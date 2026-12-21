@@ -244,6 +244,8 @@ h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing:
 .note { margin-top: 10px; }
 .cta { margin-top: 36px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; }
 .cta h2 { font-size: 16px; margin: 0 0 6px; }
+a.btn { display: inline-block; border: 0; font-weight: 600; }
+.cta + .cta { margin-top: 14px; }
 .copy { display: flex; justify-content: space-between; gap: 16px; width: 100%; margin: 12px 0 8px; padding: 12px 14px;
   background: var(--soft); border-radius: 8px; color: var(--text); text-align: left; }
 .copy code { overflow-wrap: anywhere; white-space: normal; }
@@ -258,10 +260,16 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <p class="lede" id="lede">${organizer}'s AI agent is finding a time that works for everyone.</p>
   <div id="plan"></div>
   <p id="notice"></p><p id="error"></p>
+  <div class="cta" id="host" hidden>
+    <h2>Planning something yourself?</h2>
+    <p class="muted small">Make a link like this for your own group chat in 30 seconds. Free, no app, and your friends don't
+      need an account either.</p>
+    <div class="row"><a class="btn primary" id="host-link" href="/try?ref=guest-host">Make my own group link</a></div>
+  </div>
   <div class="cta" id="cta" hidden>
     <h2>Let your AI agent answer next time</h2>
     <p class="muted small" id="cta-text"></p>
-    <div class="row"><button class="btn primary" id="connect">Connect my agent</button></div>
+    <div class="row"><button class="btn" id="connect">Connect my agent</button></div>
     <div id="connect-out" hidden>
       <p class="small note">Paste this to your AI agent (Claude, ChatGPT, Cursor or any agent that can make web requests):</p>
       <button class="copy" id="copy"><code id="prompt"></code><span class="muted small" id="hint">copy</span></button>
@@ -372,7 +380,10 @@ async function send(decline) {
   } catch (e) { fail(e); }
 }
 function showCta() {
-  if (!plan.me || plan.me.connected) return;
+  if (!plan.me) return;
+  // Guests become hosts: the next plan starts from someone who just answered one. No agent needed (/try ends in a group link).
+  $("host").hidden = false;
+  if (plan.me.connected) return;
   $("cta").hidden = false;
   $("cta-text").textContent = "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, " +
     "so next time your agent checks your calendar and answers for you. Free, and it takes a minute.";
@@ -639,6 +650,8 @@ $("start").onclick = async () => {
     try { localStorage.setItem("swish_key", key); } catch (e) {}
     $("error").textContent = "";
     signedIn(data.agent);
+    // Came from answering a friend's group link: they've seen how it works, so go straight to making their own.
+    if (ref === "guest-host") { $("s3").scrollIntoView({ block: "start" }); $("title").focus({ preventScroll: true }); }
   } catch (e) { fail(e); $("start").disabled = false; }
 };
 $("name").onkeydown = (e) => { if (e.key === "Enter") $("start").click(); };

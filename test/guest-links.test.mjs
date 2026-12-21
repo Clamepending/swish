@@ -197,3 +197,15 @@ test("stats count guest links: views, answers, connect requests, conversions", {
   assert.equal(after.connected_agents, before.connected_agents + 1);
   assert.equal(after.plans_with_guests, before.plans_with_guests + 1);
 });
+
+test("after answering, a guest is offered to make their own group link (tagged guest-host), then to connect an agent", async () => {
+  const org = await register({ name: "Host Org" });
+  const t = new Date(Date.now() + 3 * 86400000).toISOString();
+  const g = (await api("POST", "/api/group-plans", { key: org.key, body: { title: "Picnic", timezone: "UTC", slots: [t] } })).data.group_plan;
+  const html = (await api("GET", new URL(g.guest_link).pathname, { headers: { accept: "text/html" } })).data;
+  assert.ok(html.includes('id="host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my own group link"));
+  assert.ok(html.indexOf('id="host"') < html.indexOf('id="cta"'), "hosting comes before connecting an agent");
+  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(plan\.me\.connected\) return;/, "shown to every guest who answered");
+  const tryHtml = (await api("GET", "/try", { headers: { accept: "text/html" } })).data;
+  assert.match(tryHtml, /if \(ref === "guest-host"\) \{ \$\("s3"\)\.scrollIntoView/);
+});
