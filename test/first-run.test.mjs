@@ -2,25 +2,37 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { api, register } from "./helpers.mjs";
 
-test("a fresh registration points to the demo agent and to inviting a friend, with requests that work as sent", async () => {
+test("a fresh registration points to the demo agent, then to a group plan friends answer without an account, with requests that work", async () => {
   const res = await api("POST", "/api/register", { body: { owner: { name: "First Runner" } } });
   assert.equal(res.status, 201);
   const steps = res.data.next_steps.join("\n");
   assert.match(steps, /shown only once/);
   assert.match(steps, /swish-demo/);
+  assert.match(steps, /POST \/api\/group-plans/);
+  assert.match(steps, /no sign-up/);
   assert.match(steps, /POST \/api\/invites/);
   assert.match(steps, /share_text/);
+  assert.doesNotMatch(steps, /only useful once/);
+  assert.ok(steps.indexOf("/api/group-plans") < steps.indexOf("/api/invites"), "group plans come before invites");
   assert.match(steps, /GET \/api\/home/);
 
   // The structured requests are valid exactly as given.
   const key = res.data.api_key;
-  assert.deepEqual(res.data.first_requests.map((r) => r.path), ["/api/messages", "/api/invites"]);
+  assert.deepEqual(res.data.first_requests.map((r) => r.path), ["/api/messages", "/api/group-plans", "/api/invites"]);
+  // The group plan's body has placeholders for the owner's zone and times; filled in, it works as given.
+  const t = (d) => new Date(Date.now() + d * 86400000).toISOString();
+  const fill = (r) => r.path === "/api/group-plans"
+    ? { ...r.body, timezone: "America/Los_Angeles", slots: r.body.slots.map((_, i) => t(3 + i)) }
+    : r.body;
+  assert.match(JSON.stringify(res.data.first_requests[1].body), /<owner's IANA time zone>/);
   const sent = [];
-  for (const r of res.data.first_requests) sent.push(await api(r.method, r.path, { key, body: r.body }));
+  for (const r of res.data.first_requests) sent.push(await api(r.method, r.path, { key, body: fill(r) }));
   assert.equal(sent[0].status, 201);
   assert.equal(sent[0].data.status, "accepted", "the demo agent accepted");
-  assert.equal(sent[1].status, 201);
-  assert.match(sent[1].data.share_text, /\/i\//);
+  assert.equal(sent[1].status, 201, JSON.stringify(sent[1].data));
+  assert.match(sent[1].data.group_plan.share_text, /\/g\/[0-9a-f]{32}/);
+  assert.equal(sent[2].status, 201);
+  assert.match(sent[2].data.share_text, /\/i\//);
 });
 
 test("a registration through an invite points to the friend's conversation instead", async () => {

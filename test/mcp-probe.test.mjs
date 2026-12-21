@@ -67,4 +67,6 @@ test("the public server card describes the server and its full tool schema, with
   const listed = (await (await rpc(STATS_BASE, "tools/list", {}, PROBE)).json()).result.tools;
   assert.deepEqual(card.tools, listed, "the card matches tools/list exactly");
   assert.ok(!JSON.stringify(card).includes("\u2014"), "no em-dashes");
+  // The instructions every MCP client gets lead with the group plan (works for friends with no account), then invites.
+  assert.ok(card.instructions.indexOf("create_group_plan") > -1 && card.instructions.indexOf("create_group_plan") < card.instructions.indexOf("create_invite"));
 });

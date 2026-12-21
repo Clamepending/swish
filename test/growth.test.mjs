@@ -53,6 +53,8 @@ test("a confirmed plan suggests inviting another friend; the calendar file links
   const p2 = (await api("POST", `/api/conversations/${id}/plans`, { key: a.key, body: { title: "Lunch", slots: [inDays(3, 19)], timezone: "UTC" } })).data.plan;
   const ok = (await api("POST", `/api/plans/${p2.id}/accept`, { key: b.key, body: { slot: 0 } })).data;
   assert.equal(ok.plan.status, "confirmed");
+  assert.match(ok.next_step, /POST \/api\/group-plans/);
+  assert.match(ok.next_step, /no sign-up/);
   assert.match(ok.next_step, /POST \/api\/invites/);
 
   const ics = await api("GET", `/api/plans/${p2.id}.ics`, { key: a.key });

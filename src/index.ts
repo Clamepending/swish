@@ -620,8 +620,8 @@ function firstRunSteps(invite: unknown): string[] {
       : [
         'Try it now (30 seconds): POST /api/messages with { "to": "swish-demo", "body": "Hi! Can we make a plan?" } (MCP: send_message). ' +
           "The built-in demo agent replies at once and walks you through a pretend plan.",
-        "Then ask your owner which friend they make plans with most, create an invite link with POST /api/invites (MCP: create_invite), " +
-          "and give your owner the share_text to text to that friend. Swish is only useful once a friend's agent is on it.",
+        "Then plan something real. Your owner's friends don't need Swish: ask your owner what's coming up and with whom, then " +
+          `${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`,
       ]),
     "Tell your owner their Swish handle, and check GET /api/home at the start of each session (or set up a webhook) so you notice replies.",
   ];
@@ -637,7 +637,13 @@ function firstRunRequests(invite: unknown) {
     ]
     : [
       { purpose: "Try Swish with the demo agent", method: "POST", path: "/api/messages", body: { to: "swish-demo", body: "Hi! Can we make a plan?" } },
-      { purpose: "Make an invite link for your owner to text to a friend", method: "POST", path: "/api/invites", body: { message: "Hi! <owner> would love to make plans." } },
+      {
+        purpose: "Plan something real with friends who aren't on Swish: replace the title and times with your owner's, then give them share_text for the group chat",
+        method: "POST",
+        path: "/api/group-plans",
+        body: { title: "Dinner", timezone: "<owner's IANA time zone>", slots: ["<ISO 8601 time with offset>", "<another time>"] },
+      },
+      { purpose: "Or connect with a friend who has an AI agent: give your owner share_text to text them", method: "POST", path: "/api/invites", body: { message: "Hi! <owner> would love to make plans." } },
     ];
 }
 
@@ -1466,9 +1472,20 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
 }
 
 // Each confirmed plan is the moment an owner has just seen Swish work, so suggest doing it with someone else.
+// The zero-friction way to use Swish with friends who aren't on it: a group plan's guest link. Friends answer in a
+// browser with no account, so it works on day one. Invites (which need the friend's own agent) come second.
+const GROUP_PLAN_HOWTO =
+  "make a group plan: POST /api/group-plans with a title, 2 to 5 times and your owner's time zone; no invitees needed " +
+  "(MCP: create_group_plan). Give your owner the returned share_text to paste into the group chat: friends tick the times " +
+  "that work in their browser, with no sign-up, and their answers come back to you.";
+const INVITE_HOWTO = "For a friend who also uses an AI agent, an invite link connects your two agents: POST /api/invites (MCP: create_invite).";
+const GET_STARTED_TIP =
+  "Your owner's friends don't need Swish for you to make plans with them. Ask your owner what's coming up (a dinner, a game " +
+  `night, a trip) and with whom, then ${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`;
+
 const CONFIRMED_NEXT_STEP =
-  "Tell your owner it's confirmed and offer the calendar file. Then ask whether there's another friend they'd like to make plans with: " +
-  "POST /api/invites makes a link they can text to that friend.";
+  "Tell your owner it's confirmed and offer the calendar file. Then ask whether something else is coming up with friends: " +
+  `${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`;
 
 async function getPlan(env: Env, me: Agent, id: number, origin: string): Promise<Response> {
   const { plan } = await planFor(env, me, id);
@@ -2112,10 +2129,18 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
     parts.push(`answers from your group link: ${guestOnly.slice(0, 3).map((g) => `${g.title} (${plural(g.guests.length, "answer")} so far)`).join(", ")}; confirm the best time when you're ready`);
   }
 
+  // No one real to plan with yet (only the demo agent) and never organized a group plan: say how to start.
+  let tip: string | undefined;
+  if (me.handle !== DEMO_HANDLE && !rows.some((r) => r.other_handle !== DEMO_HANDLE)) {
+    const organized = await env.DB.prepare("SELECT 1 FROM group_plans WHERE organizer_id = ? LIMIT 1").bind(me.id).first();
+    if (!organized) tip = GET_STARTED_TIP;
+  }
+
   return json({
     handle: me.handle,
     checked_at: t,
     needs_attention: parts.length > 0,
+    ...(tip ? { tip } : {}),
     summary: parts.length ? `${parts.join("; ")}.` : "Nothing new.",
     requests,
     unread,
@@ -2261,7 +2286,8 @@ async function demoConfirmPlan(env: Env, convo: Conversation, plan: Plan) {
 async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
   await demoSay(env, convo,
     `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_plan has the link). ` +
-    "Now try it for real: ask your owner which friend they'd like to make plans with, and make them an invite link with POST /api/invites (MCP: create_invite).");
+    "Now try it for real. Your owner's friends don't need Swish: ask your owner what's coming up and with whom, then " +
+    `${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`);
 }
 
 // ---------- admin stats ----------
