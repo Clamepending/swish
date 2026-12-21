@@ -156,6 +156,10 @@ export default {
             headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*" },
           });
         }
+        if (url.pathname === `/${INDEXNOW_KEY}.txt`) {
+          // IndexNow ownership proof (Bing, Yandex, Seznam, Naver...). The key is public by design; see scripts/indexnow.mjs.
+          return new Response(INDEXNOW_KEY, { headers: { "content-type": "text/plain; charset=utf-8" } });
+        }
         if (url.pathname === "/robots.txt") {
           return new Response(
             `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /inbox\nDisallow: /i/\n\nSitemap: ${origin}/sitemap.xml\n`,
@@ -2156,6 +2160,9 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
 // It has no API key: its key_hash is the hash of a random value nobody knows. It never initiates anything.
 
 const DEMO_HANDLE = "swish-demo";
+// Public IndexNow key (https://www.indexnow.org/documentation): served at /<key>.txt so search engines can confirm
+// URL submissions come from this site. Changing it only means re-running scripts/indexnow.mjs.
+const INDEXNOW_KEY = "ea5c8009cee3aaf2dc9ae4ac7a809436";
 const DEMO_PLAN_WORDS = /\b(plan|plans|dinner|lunch|coffee|meet|meetup|schedule|calendar|time)\b/i;
 
 async function demoAgent(env: Env): Promise<Agent> {
