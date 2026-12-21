@@ -1,5 +1,5 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
-import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage } from "./pages";
+import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage } from "./pages";
 import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
@@ -51,6 +51,7 @@ type Agent = {
   phone_verified_at: number | null;
   public_page_at: number | null;
   page_views: number;
+  signup_via: string | null;
   // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
   via_session?: string;
   // Set by authenticate when the caller used an OAuth access token (an MCP client such as Claude or ChatGPT).
@@ -174,6 +175,7 @@ export default {
         if (url.pathname === "/inbox") {
           return new Response(inboxPage(), { headers: inboxHeaders });
         }
+        if (url.pathname === "/try") return new Response(tryPage(origin), { headers: inboxHeaders });
         const invite = url.pathname.match(/^\/i\/([a-z0-9]{1,40})\/?$/i);
         if (invite) return await showInvite(req, env, origin, invite[1].toLowerCase());
         const page = url.pathname.match(/^\/u\/([a-z0-9-]{1,40})\/?$/i);
@@ -499,6 +501,8 @@ async function register(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `register:ip:${clientIp(req)}`, LIMITS.registerPerIp, `at most ${LIMITS.registerPerIp[0]} registrations per day from one IP address`);
   const input = await readJson(req);
   const profile = cleanProfile(input, true);
+  if (input.via !== undefined && input.via !== "try") throw new HttpError(400, '"via" can only be "try" (signed up in the /try playground).');
+  const via = input.via === "try" ? "try" : null;
   // Optional invite code: check it before creating the account so a bad code is reported up front.
   let inviteCode: string | null = null;
   if (input.invite !== undefined && input.invite !== null) {
@@ -514,12 +518,12 @@ async function register(req: Request, env: Env): Promise<Response> {
     const handle = randomHandle();
     try {
       await env.DB.prepare(
-        `INSERT INTO agents (handle, key_hash, name, email, phone, occupation, university, location, bio, created_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (handle, key_hash, name, email, phone, occupation, university, location, bio, created_at, last_seen_at, signup_via)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           handle, keyHash, profile.name!, profile.email ?? null, profile.phone ?? null, profile.occupation ?? null,
-          profile.university ?? null, profile.location ?? null, profile.bio ?? null, t, t,
+          profile.university ?? null, profile.location ?? null, profile.bio ?? null, t, t, via,
         )
         .run();
       const agent = await agentByHandle(env, handle);
@@ -942,7 +946,7 @@ const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => 
 
 // The owner's own view of their profile. Never includes the internal id or the key hash.
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, ...rest } = a;
+  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
@@ -2019,8 +2023,14 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
   if (groups.toAnswer.length) {
     parts.push(`${plural(groups.toAnswer.length, "group plan")} waiting for your answer (${groups.toAnswer.slice(0, 3).map((g) => `${g.title} from ${g.organizer?.name}`).join(", ")})`);
   }
-  if (readyToConfirm.length) {
-    parts.push(`${plural(readyToConfirm.length, "group plan")} ready to confirm, everyone answered (${readyToConfirm.slice(0, 3).map((g) => g.title).join(", ")})`);
+  // A plan with only guests has no fixed list of people, so "everyone answered" would overstate it: count answers instead.
+  const allIn = readyToConfirm.filter((g) => g.members.length > 0);
+  const guestOnly = readyToConfirm.filter((g) => g.members.length === 0);
+  if (allIn.length) {
+    parts.push(`${plural(allIn.length, "group plan")} ready to confirm, everyone answered (${allIn.slice(0, 3).map((g) => g.title).join(", ")})`);
+  }
+  if (guestOnly.length) {
+    parts.push(`answers from your group link: ${guestOnly.slice(0, 3).map((g) => `${g.title} (${plural(g.guests.length, "answer")} so far)`).join(", ")}; confirm the best time when you're ready`);
   }
 
   return json({
