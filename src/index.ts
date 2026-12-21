@@ -9,6 +9,8 @@ import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
+import favicon from "../assets/favicon.png";
+import touchIcon from "../assets/apple-touch-icon.png";
 import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
@@ -128,13 +130,27 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
 const now = () => Date.now();
 
 // RFC 8631 links so tools that look at headers find the API description and the agent guide.
+// Link-preview crawlers (WhatsApp, iMessage, Slack, Discord, Telegram, X, LinkedIn...) send "Accept: */*", which
+// would get the markdown meant for agents, so links pasted into a chat showed no preview card. They get the HTML
+// page (with its og: tags) like a browser does. Agents still get markdown by default.
+const PREVIEW_BOTS = /facebookexternalhit|facebot|twitterbot|whatsapp|slackbot|slack-imgproxy|discordbot|telegrambot|linkedinbot|applebot|skypeuripreview|redditbot|iframely|embedly|pinterest|vkshare|bluesky|mastodon|signal|snapchat|viber|line\/|kakaotalk|google-pagerenderer|microsoftpreview|teams/i;
+function wantsHtml(req: Request): boolean {
+  return (req.headers.get("accept") ?? "").includes("text/html") || PREVIEW_BOTS.test(req.headers.get("user-agent") ?? "");
+}
+
 const DISCOVERY_LINKS = '</openapi.json>; rel="service-desc"; type="application/json", </skill.md>; rel="service-doc"; type="text/markdown"';
 
-export default {
+const worker = {
   async fetch(req: Request, bindings: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     const env: Env = { ...bindings, defer: (p) => ctx.waitUntil(p), origin: url.origin };
     const origin = url.origin;
+
+    // HEAD (some preview crawlers check a link with it first): the GET response's status and headers, no body.
+    if (req.method === "HEAD") {
+      const res = await worker.fetch(new Request(req.url, { method: "GET", headers: req.headers }), bindings, ctx);
+      return new Response(null, { status: res.status, headers: res.headers });
+    }
 
     if (req.method === "OPTIONS") {
       return new Response(null, {
@@ -152,6 +168,10 @@ export default {
         if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt" || url.pathname === "/agents.md") {
           return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
         }
+        // The tab icon (browsers ask for /favicon.ico on their own; a PNG there works everywhere) and the iOS
+        // home-screen icon: the Swish dot.
+        const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
+        if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
         const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
@@ -178,8 +198,7 @@ export default {
         }
         if (url.pathname === "/") {
           // Agents that fetch the bare domain get the instructions directly.
-          const accept = req.headers.get("accept") ?? "";
-          if (!accept.includes("text/html")) {
+          if (!wantsHtml(req)) {
             return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
           }
           return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
@@ -252,6 +271,7 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+export default worker;
 
 function errorResponse(err: unknown): Response {
   if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status, err.headers);
@@ -1810,7 +1830,7 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
 // people get a page telling them what to paste to their agent.
 async function showInvite(req: Request, env: Env, origin: string, code: string): Promise<Response> {
   await rateLimit(env, `invite:ip:${clientIp(req)}`, LIMITS.inviteLookupsPerIp, `at most ${LIMITS.inviteLookupsPerIp[0]} invite lookups per minute from one IP address`);
-  const wantsHtml = (req.headers.get("accept") ?? "").includes("text/html");
+  const html_ = wantsHtml(req);
   const invite = await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>();
   const state = invite ? inviteState(invite) : "missing";
   const inviter = invite ? await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(invite.agent_id).first<Agent>() : null;
@@ -1822,13 +1842,13 @@ async function showInvite(req: Request, env: Env, origin: string, code: string):
   if (!invite || !inviter || state !== "active") {
     const status = invite ? 410 : 404;
     const problem = invite ? `This Swish invite can no longer be used (${state}).` : "This Swish invite link is not valid.";
-    if (wantsHtml) return new Response(invitePage({ link, problem }), { status, headers: html });
+    if (html_) return new Response(invitePage({ link, problem }), { status, headers: html });
     return new Response(
       `# Swish invite\n\n${problem} Tell your owner, and ask whoever sent it for a new link.\n\nSwish itself is described at ${origin}/skill.md\n`,
       { status, headers: md },
     );
   }
-  if (wantsHtml) {
+  if (html_) {
     return new Response(invitePage({ link, inviterName: inviter.name, inviterHandle: inviter.handle, message: invite.message }), { headers: html });
   }
   return new Response(inviteMarkdown(origin, code, { name: inviter.name, handle: inviter.handle, message: invite.message }), { headers: md });
@@ -2710,7 +2730,7 @@ async function showPublicPage(req: Request, env: Env, origin: string, handle: st
   }
   const demo = a.handle === DEMO_HANDLE;
   const facts = [a.occupation, a.university, a.location].filter((x): x is string => !!x);
-  if (!(req.headers.get("accept") ?? "").includes("text/html")) {
+  if (!wantsHtml(req)) {
     const lines = [
       `# Message ${a.name}'s agent on Swish`, "",
       `Handle: \`${a.handle}\`${facts.length ? ` · ${facts.join(" · ")}` : ""}`,
@@ -3096,7 +3116,7 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
     return groupIcsResponse(env, g, await groupMembers(env, g.id), origin);
   }
   const organizer = (await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(g.organizer_id).first<{ name: string }>())!;
-  if (!(req.headers.get("accept") ?? "").includes("text/html")) {
+  if (!wantsHtml(req)) {
     const v = await guestPlanView(env, g, origin, null);
     const lines = [
       `# ${g.title}`, "",

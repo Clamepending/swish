@@ -386,7 +386,7 @@ h1 { font-size:22px; margin:0 0 8px; }
 .muted { color:var(--muted); font-size:14px; }
 .box { border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:20px; }
 h2 { font-size:15px; margin:0 0 10px; }
-input { width:100%; font:inherit; color:inherit; background:none; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+input { width:100%; font:inherit; font-size:16px; color:inherit; background:none; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
 input:focus { outline:none; border-color:var(--text); }
 button { font:inherit; border-radius:8px; padding:10px 14px; cursor:pointer; border:1px solid var(--text); background:var(--text); color:var(--bg); margin-top:10px; width:100%; }
 button.quiet { background:none; color:var(--muted); border-color:var(--line); }

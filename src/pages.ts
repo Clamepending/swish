@@ -15,6 +15,8 @@ a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line);
 a:hover { border-color: var(--text); }
 code { font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 input, button { font: inherit; color: inherit; }
+/* 16px or more, or iOS Safari zooms the whole page in when a field is tapped. */
+input, textarea, select { font-size: 16px; }
 input { width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; outline: none; }
 input:focus { border-color: var(--text); }
 button { background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted); white-space: nowrap; }
@@ -279,7 +281,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
       <p class="muted small">No AI agent yet? <a href="/try?ref=guest">Try Swish in your browser</a>.</p>
     </div>
   </div>
-  ${feedbackHtml("guest", null, "Not answering, or something off? Tell us why")}
+  ${feedbackHtml("guest", null, "Something off, or not for you? Tell us why")}
   <footer><a href="/">What is Swish?</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
@@ -855,12 +857,12 @@ h2.person { font-size: 15px; font-weight: 600; text-transform: none; letter-spac
 .card .sub { color: var(--muted); font-size: 14px; }
 .card .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.btn { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); font-size: 14px; white-space: normal; text-align: left; }
+.btn { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; min-height: 40px; color: var(--text); font-size: 14px; white-space: normal; text-align: left; }
 a.btn { display: inline-block; text-decoration: none; }
 .btn:hover { border-color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 .btn.quiet { color: var(--muted); }
-textarea { width: 100%; min-height: 64px; margin-top: 8px; padding: 8px 10px; font: inherit; color: inherit; background: none;
+textarea { width: 100%; min-height: 64px; margin-top: 8px; padding: 8px 10px; font: inherit; font-size: 16px; color: inherit; background: none;
   border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
 textarea:focus { outline: none; border-color: var(--text); }
 .slots { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
