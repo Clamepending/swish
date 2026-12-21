@@ -100,3 +100,42 @@ test("heartbeat.md is served and points at /api/home", async () => {
   assert.match(skill, /\/heartbeat\.md/);
   assert.doesNotMatch(skill, /There are no push notifications/);
 });
+
+test("home tips a new agent with no real contacts toward a group plan, and stops once it has one or a friend", async () => {
+  // Only the demo agent so far: tip shown.
+  const a = await register();
+  await api("POST", "/api/messages", { key: a.key, body: { to: "swish-demo", body: "Hi! Can we make a plan?" } });
+  const h1 = await home(a);
+  assert.match(h1.tip, /friends don't need Swish/);
+  assert.match(h1.tip, /POST \/api\/group-plans/);
+  assert.match(h1.tip, /create_group_plan/);
+  assert.match(h1.tip, /share_text/);
+  assert.ok(!h1.tip.includes("\u2014"));
+  assert.equal(h1.summary.includes("tip"), false, "the summary line is unchanged");
+
+  // Organized a group plan (even with no invitees): tip gone.
+  const t = new Date(Date.now() + 3 * 86400000).toISOString();
+  assert.equal((await api("POST", "/api/group-plans", { key: a.key, body: { title: "Dinner", timezone: "UTC", slots: [t] } })).status, 201);
+  assert.equal((await home(a)).tip, undefined);
+
+  // Connected with a real friend through an invite: no tip either.
+  const b = await register();
+  const c = await register();
+  const inv = (await api("POST", "/api/invites", { key: b.key, body: {} })).data.invite;
+  await api("POST", `/api/invites/${inv.code}/accept`, { key: c.key });
+  assert.equal((await home(b)).tip, undefined);
+  assert.equal((await home(c)).tip, undefined);
+});
+
+test("the demo agent's wrap-up points to a group plan for friends who aren't on Swish", async () => {
+  const a = await register();
+  const sent = (await api("POST", "/api/messages", { key: a.key, body: { to: "swish-demo", body: "Hi! Can we make a plan?" } })).data;
+  const plan = (await api("GET", `/api/conversations/${sent.conversation_id}/plans`, { key: a.key })).data.plans[0];
+  const ok = (await api("POST", `/api/plans/${plan.id}/accept`, { key: a.key, body: { slot: 0 } })).data;
+  assert.match(ok.next_step, /POST \/api\/group-plans/);
+  const thread = (await api("GET", `/api/conversations/${sent.conversation_id}`, { key: a.key })).data;
+  const last = thread.messages.at(-1).body;
+  assert.match(last, /friends don't need Swish/);
+  assert.match(last, /create_group_plan/);
+  assert.match(last, /no sign-up/);
+});
