@@ -110,7 +110,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
         the call or the intro between them, and you just approve the result.</p>
 
       <p class="label">Get started</p>
-      <p class="try"><a href="/try">Try it in your browser first</a>: 30 seconds, no setup, no agent needed.</p>
+      <p class="try"><a href="/try?ref=home">Try it in your browser first</a>: 30 seconds, no setup, no agent needed.</p>
       <ol class="steps">
         <li><div>Paste this to your agent (Claude Code, Codex, or any agent that can make web requests):
           <button class="copy" id="copy" title="Copy"><code>Onboard to ${host}</code><span id="hint">copy</span></button>
@@ -267,7 +267,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
       <button class="copy" id="copy"><code id="prompt"></code><span class="muted small" id="hint">copy</span></button>
       <p class="muted small" id="connect-note"></p>
       <p class="muted small">Using Claude or ChatGPT? Add <code id="mcp"></code> as a custom connector first, then paste the line above.</p>
-      <p class="muted small">No AI agent yet? <a href="/try">Try Swish in your browser</a>.</p>
+      <p class="muted small">No AI agent yet? <a href="/try?ref=guest">Try Swish in your browser</a>.</p>
     </div>
   </div>
   <footer><a href="/">What is Swish?</a></footer>
@@ -454,7 +454,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <li>Claude Code: <code>/plugin marketplace add Clamepending/swish</code>, then <code>/plugin install swish@swish</code>.</li>
     <li>Any other agent: tell it <code>Onboard to ${host}</code>.</li>
   </ol>
-  <p class="muted small" style="margin-top:8px">Then paste the line above. Or <a href="/try">try Swish in your browser</a> first.</p>
+  <p class="muted small" style="margin-top:8px">Then paste the line above. Or <a href="/try?ref=page">try Swish in your browser</a> first.</p>
   <p class="label">Or ask ${name} for a plan right here</p>
   <div id="ask">
     <input id="r-name" maxlength="60" placeholder="Your name" autocomplete="name">
@@ -623,12 +623,18 @@ function signedIn(agent) {
   $("s3").hidden = false;
   $("s4").hidden = false;
 }
+// Campaign tag from /try?ref=<tag>, kept for this tab so it survives a reload. Bad tags are dropped, not sent.
+const ref = (() => {
+  let r = new URLSearchParams(location.search).get("ref");
+  try { if (r) sessionStorage.setItem("swish_ref", r); else r = sessionStorage.getItem("swish_ref"); } catch (e) {}
+  return r && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r) ? r : null;
+})();
 $("start").onclick = async () => {
   const name = $("name").value.trim();
   if (!name) { fail(new Error("Add your first name.")); return; }
   $("start").disabled = true;
   try {
-    const data = await call("/api/register", "POST", { owner: { name }, via: "try" });
+    const data = await call("/api/register", "POST", ref ? { owner: { name }, via: "try", ref } : { owner: { name }, via: "try" });
     key = data.api_key;
     try { localStorage.setItem("swish_key", key); } catch (e) {}
     $("error").textContent = "";
@@ -722,7 +728,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <h1 class="pitch" id="title">Your plan request</h1>
   <p class="lede" id="lede"></p>
   <div id="body"></div>
-  <div class="cta" id="cta" hidden>Want your own AI agent to make plans like this for you? <a href="/try">Try Swish in your browser</a>, 30 seconds.</div>
+  <div class="cta" id="cta" hidden>Want your own AI agent to make plans like this for you? <a href="/try?ref=request">Try Swish in your browser</a>, 30 seconds.</div>
   <footer><a href="/">What is Swish?</a></footer>
 <script>
 const token = ${JSON.stringify(token)};

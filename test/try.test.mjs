@@ -12,9 +12,9 @@ test("/try is served with the strict headers and links in from the landing, gues
   assert.match(html, /via: "try"/);
   assert.match(html, /localStorage.setItem\("swish_key"/, "same key the inbox and MCP sign-in page use");
   const landing = await (await fetch(`${BASE}/`, { headers: { accept: "text/html" } })).text();
-  assert.match(landing, /<a href="\/try">Try it in your browser first<\/a>/);
+  assert.match(landing, /<a href="\/try\?ref=home">Try it in your browser first<\/a>/);
   const demoPage = await (await fetch(`${BASE}/u/swish-demo`, { headers: { accept: "text/html" } })).text();
-  assert.match(demoPage, /href="\/try"/);
+  assert.match(demoPage, /href="\/try\?ref=page"/);
 });
 
 test("register accepts via: try only", async () => {
@@ -66,4 +66,53 @@ test("stats count the playground funnel", { skip: !STATS_BASE }, async () => {
   assert.equal(after.made_group_plan, before.made_group_plan + 1);
   assert.equal(after.got_guest_answer, before.got_guest_answer + 1);
   assert.equal(after.connected_agent, before.connected_agent);
+});
+
+test("register takes a campaign tag with via: try, validated; it stays out of the profile", async () => {
+  const ok = await api("POST", "/api/register", { body: { owner: { name: "Tia" }, via: "try", ref: "x-video-1" } });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.data.agent.signup_ref, undefined);
+  const me = (await api("GET", "/api/me", { key: ok.data.api_key })).data;
+  assert.ok(!JSON.stringify(me).includes("x-video-1"), "the tag is never shown back");
+  for (const [body, why] of [
+    [{ owner: { name: "X" }, ref: "x-video" }, "ref without via: try"],
+    [{ owner: { name: "X" }, via: "try", ref: "X-Video" }, "uppercase"],
+    [{ owner: { name: "X" }, via: "try", ref: "-x" }, "leading dash"],
+    [{ owner: { name: "X" }, via: "try", ref: "a".repeat(41) }, "too long"],
+    [{ owner: { name: "X" }, via: "try", ref: "<b>" }, "markup"],
+    [{ owner: { name: "X" }, via: "try", ref: 7 }, "not a string"],
+  ]) {
+    const res = await api("POST", "/api/register", { body });
+    assert.equal(res.status, 400, why);
+    assert.match(res.data.error, /"ref"/, why);
+  }
+});
+
+test("/try reads ?ref= and sends only well-formed tags; pages tag their own links to /try", async () => {
+  const html = await (await fetch(`${BASE}/try?ref=x-video`, { headers: { accept: "text/html" } })).text();
+  assert.match(html, /new URLSearchParams\(location\.search\)\.get\("ref"\)/);
+  assert.match(html, /\/\^\[a-z0-9\]\[a-z0-9-\]\{0,39\}\$\/\.test\(r\)/, "same rule as the server");
+  for (const [path, ref] of [["/plan/group-dinner", "plan-group-dinner"], ["/connect/claude", "connect-claude"], ["/connect", "connect"]]) {
+    const page = await (await fetch(`${BASE}${path}`, { headers: { accept: "text/html" } })).text();
+    assert.ok(page.includes(`href="/try?ref=${ref}"`), `${path} -> ${ref}`);
+    assert.ok(!page.includes('href="/try"'), `${path} has no untagged /try link`);
+  }
+});
+
+test("stats split /try signups by campaign tag", { skip: !STATS_BASE }, async () => {
+  const base = STATS_BASE;
+  const byRef = async () => (await api("GET", "/api/admin/stats", { base, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.playground.by_ref;
+  const tag = `t-${Date.now().toString(36)}`;
+  const row = (rows, ref) => rows.find((r) => r.ref === ref) ?? { signups: 0, made_group_plan: 0, got_guest_answer: 0, connected_agent: 0 };
+  const before = await byRef();
+  const key = (await api("POST", "/api/register", { base, body: { owner: { name: "Tia" }, via: "try", ref: tag } })).data.api_key;
+  await api("POST", "/api/register", { base, body: { owner: { name: "Tom" }, via: "try", ref: tag } });
+  await api("POST", "/api/register", { base, body: { owner: { name: "Untagged" }, via: "try" } });
+  const t = new Date(Date.now() + 3 * 86400000).toISOString();
+  const g = (await api("POST", "/api/group-plans", { base, key, body: { title: "Dinner", timezone: "UTC", slots: [t] } })).data.group_plan;
+  await api("POST", `/api/g/${g.guest_link.split("/g/")[1]}/answer`, { base, body: { name: "Friend", available: [0] } });
+  const after = await byRef();
+  assert.deepEqual(row(after, tag), { ref: tag, signups: 2, signups_7d: 2, made_group_plan: 1, got_guest_answer: 1, connected_agent: 0 });
+  assert.equal(row(after, "(none)").signups, row(before, "(none)").signups + 1);
+  assert.ok(after.every((r) => typeof r.ref === "string" && Number.isInteger(r.signups)));
 });

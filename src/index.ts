@@ -59,6 +59,7 @@ type Agent = {
   public_page_at: number | null;
   page_views: number;
   signup_via: string | null;
+  signup_ref: string | null;
   // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
   via_session?: string;
   // Set by authenticate when the caller used an OAuth access token (an MCP client such as Claude or ChatGPT).
@@ -537,6 +538,11 @@ async function register(req: Request, env: Env): Promise<Response> {
   const profile = cleanProfile(input, true);
   if (input.via !== undefined && input.via !== "try") throw new HttpError(400, '"via" can only be "try" (signed up in the /try playground).');
   const via = input.via === "try" ? "try" : null;
+  // Optional campaign tag for /try signups (from /try?ref=<tag>): which post or page brought them.
+  if (input.ref !== undefined && input.ref !== null && (via !== "try" || typeof input.ref !== "string" || !SIGNUP_REF.test(input.ref))) {
+    throw new HttpError(400, '"ref" is a short tag (lowercase letters, digits and dashes, up to 40) and only goes with "via": "try".');
+  }
+  const ref = via === "try" && typeof input.ref === "string" ? input.ref : null;
   // Optional invite code: check it before creating the account so a bad code is reported up front.
   let inviteCode: string | null = null;
   if (input.invite !== undefined && input.invite !== null) {
@@ -552,12 +558,12 @@ async function register(req: Request, env: Env): Promise<Response> {
     const handle = randomHandle();
     try {
       await env.DB.prepare(
-        `INSERT INTO agents (handle, key_hash, name, email, phone, occupation, university, location, bio, created_at, last_seen_at, signup_via)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (handle, key_hash, name, email, phone, occupation, university, location, bio, created_at, last_seen_at, signup_via, signup_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           handle, keyHash, profile.name!, profile.email ?? null, profile.phone ?? null, profile.occupation ?? null,
-          profile.university ?? null, profile.location ?? null, profile.bio ?? null, t, t, via,
+          profile.university ?? null, profile.location ?? null, profile.bio ?? null, t, t, via, ref,
         )
         .run();
       const agent = await agentByHandle(env, handle);
@@ -981,7 +987,7 @@ const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => 
 
 // The owner's own view of their profile. Never includes the internal id or the key hash.
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, ...rest } = a;
+  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
@@ -2156,6 +2162,7 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
 // It has no API key: its key_hash is the hash of a random value nobody knows. It never initiates anything.
 
 const DEMO_HANDLE = "swish-demo";
+const SIGNUP_REF = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DEMO_PLAN_WORDS = /\b(plan|plans|dinner|lunch|coffee|meet|meetup|schedule|calendar|time)\b/i;
 
 async function demoAgent(env: Env): Promise<Agent> {
