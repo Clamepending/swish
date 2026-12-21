@@ -6,7 +6,8 @@
 //   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true (tests can complete email verification)
 //                        and DEV_ALLOW_HTTP_WEBHOOKS=true (webhooks may target a local http server)
 //   SWISH_TEST_URL_PROD  has no dev vars, i.e. behaves like production
-//   SWISH_TEST_URL_STATS has STATS_TOKEN, for stats tests (nothing else runs there)
+//   SWISH_TEST_URL_STATS has STATS_TOKEN, for stats tests (nothing else runs there), and MCP_PROBE_TOKEN
+//                        (registry health checks; it reads only, so it cannot move the counters)
 //   SWISH_TEST_URL_MAIL  has RESEND_API_KEY and sends email to a fake Resend server in this process,
 //                        whose received emails tests read at SWISH_TEST_RESEND_URL/_sent
 import { spawn, spawnSync } from "node:child_process";
@@ -55,6 +56,7 @@ async function start(port, vars = []) {
 // other test files delete accounts, which would lower the counters mid-test. Only that worker has a STATS_TOKEN;
 // the production-like one keeps the route off.
 const statsToken = `test-stats-${crypto.randomUUID()}`;
+const probeToken = `test-probe-${crypto.randomUUID()}`;
 
 // A fake Resend API: records what the worker sends, and rejects recipients containing "bounce" like Resend would.
 const resendKey = `test-resend-${crypto.randomUUID()}`;
@@ -80,7 +82,7 @@ const resendUrl = `http://127.0.0.1:${resend.address().port}`;
 const [dev, prod, stats, mail] = await Promise.all([
   start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true", "DEV_ALLOW_HTTP_CLIENT_METADATA:true"]),
   start(port + 1),
-  start(port + 2, [`STATS_TOKEN:${statsToken}`]),
+  start(port + 2, [`STATS_TOKEN:${statsToken}`, `MCP_PROBE_TOKEN:${probeToken}`]),
   start(port + 3, [`RESEND_API_KEY:${resendKey}`, `DEV_RESEND_API_BASE:${resendUrl}`]),
 ]);
 
@@ -88,7 +90,7 @@ const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f)
 // Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
 const run = await new Promise((resolve) => {
   const child = spawn("node", ["--test", ...process.argv.slice(2), ...files], {
-    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_URL_STATS: stats.base,
+    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base,
       SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl },
     stdio: "inherit",
   });

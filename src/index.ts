@@ -1,6 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
-import { handleMcp } from "./mcp";
+import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
@@ -23,6 +23,9 @@ export interface Env {
   DEV_ALLOW_HTTP_WEBHOOKS?: string;
   // Secret (`wrangler secret put STATS_TOKEN`, 32+ characters) that enables GET /api/admin/stats. Unset: route is 404.
   STATS_TOKEN?: string;
+  // Secret (`wrangler secret put MCP_PROBE_TOKEN`, 32+ characters) for registry health checks such as Glama's test
+  // profile: with it, /mcp answers initialize, ping and tools/list but refuses tools/call. Unset: no such token.
+  MCP_PROBE_TOKEN?: string;
   // Secret that enables outgoing email through Resend (verification codes). Unset: no email is sent.
   RESEND_API_KEY?: string;
   // Optional sender, default "Swish <noreply@swish.vibe-research.net>". The domain must be verified in Resend.
@@ -195,6 +198,9 @@ export default {
       if (req.method === "GET" && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp")) {
         return json(protectedResourceMetadata(origin));
       }
+      if (req.method === "GET" && url.pathname === "/.well-known/mcp/server-card.json") {
+        return json(serverCard(origin), 200, { "cache-control": "public, max-age=3600" });
+      }
       if (req.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") return json(authorizationServerMetadata(origin));
       if (url.pathname === "/oauth/register" && req.method === "POST") return await registerClient(req, oauthDeps(req, env, origin));
       if (url.pathname === "/oauth/authorize") return await authorize(req, oauthDeps(req, env, origin), url);
@@ -210,6 +216,9 @@ export default {
             { "www-authenticate": wwwAuthenticate(origin, error), "access-control-expose-headers": "www-authenticate" },
           );
           if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) return challenge();
+          if (await isProbeToken(req, env)) {
+            return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
+          }
           try {
             await authenticate(req, env);
           } catch (err) {
@@ -2227,6 +2236,14 @@ async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
 }
 
 // ---------- admin stats ----------
+
+// The registry health-check token (see Env.MCP_PROBE_TOKEN). Hashes are compared so timing reveals nothing.
+async function isProbeToken(req: Request, env: Env): Promise<boolean> {
+  const token = env.MCP_PROBE_TOKEN ?? "";
+  if (token.length < STATS_MIN_TOKEN_LENGTH) return false;
+  const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  return !!given && (await sha256(given)) === (await sha256(token));
+}
 
 // Growth numbers for the maintainers. Off (404, same as an unknown route) unless STATS_TOKEN is set.
 async function adminStats(req: Request, env: Env, method: string, path: string): Promise<Response> {
