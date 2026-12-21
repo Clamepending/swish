@@ -237,3 +237,38 @@ test("stats count OAuth apps and connected agents", async () => {
   assert.equal(typeof stats.oauth.clients, "number");
   assert.equal(typeof stats.oauth.connected_agents, "number");
 });
+
+test("stats show the sign-in funnel per client app: consent views, new and existing approvals, denials, connected", async () => {
+  const { STATS_BASE } = await import("./helpers.mjs");
+  const S = STATS_BASE;
+  const name = `Funnel App ${uniq()}`;
+  const h = (extra = {}) => ({ ...UA, "cf-connecting-ip": ip(), ...extra });
+  const reg = await (await fetch(S + "/oauth/register", { method: "POST", headers: h({ "content-type": "application/json" }), body: JSON.stringify({ client_name: name, redirect_uris: [REDIRECT] }) })).json();
+  const query = (challenge) => new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge,
+    code_challenge_method: "S256", state: "st-" + uniq(), resource: S + "/mcp", scope: "swish" });
+  const post = (q, fields) => fetch(S + "/oauth/authorize", { method: "POST", redirect: "manual", headers: h({ "content-type": "application/x-www-form-urlencoded" }), body: new URLSearchParams({ ...Object.fromEntries(q), ...fields }) });
+
+  // Two people open the consent page; one declines, one creates an account and finishes the token exchange.
+  for (let i = 0; i < 2; i++) assert.equal((await fetch(S + "/oauth/authorize?" + query(pkce().challenge), { headers: h() })).status, 200);
+  assert.equal((await post(query(pkce().challenge), { action: "deny" })).status, 303);
+  const { verifier, challenge } = pkce();
+  const ok = await post(query(challenge), { action: "create", name: "Funnel Person" });
+  assert.equal(ok.status, 303);
+  const code = new URL(ok.headers.get("location")).searchParams.get("code");
+  const tok = await fetch(S + "/oauth/token", { method: "POST", headers: h({ "content-type": "application/x-www-form-urlencoded" }),
+    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: REDIRECT, resource: S + "/mcp" }) });
+  assert.equal(tok.status, 200, await tok.clone().text());
+  // A broken request (unknown client) is not counted anywhere.
+  assert.equal((await fetch(S + "/oauth/authorize?" + new URLSearchParams({ ...Object.fromEntries(query("x")), client_id: "nope" }), { headers: h() })).status, 400);
+
+  const stats = await (await fetch(S + "/api/admin/stats", { headers: { ...UA, authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).json();
+  const row = stats.oauth.by_client.find((r) => r.client_name === name);
+  assert.ok(row, "the app is listed by name");
+  assert.deepEqual(
+    { consent_views: row.consent_views, approved_new: row.approved_new, approved_existing: row.approved_existing, denied: row.denied, connected_agents: row.connected_agents, source: row.source },
+    { consent_views: 2, approved_new: 1, approved_existing: 0, denied: 1, connected_agents: 1, source: "dcr" },
+  );
+  assert.match(row.registered_at, /^\d{4}-\d\d-\d\dT/);
+  assert.match(row.last_consent_view_at, /^\d{4}-\d\d-\d\dT/);
+  assert.ok(!JSON.stringify(stats.oauth.by_client).includes("Funnel Person"), "no person names, only app names");
+});

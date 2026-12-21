@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -148,6 +148,15 @@ export async function collectStats(db: D1Database, nowMs: number) {
        GROUP BY ref ORDER BY signups DESC, ref LIMIT 50`,
       demo, since(7),
     ),
+    // The sign-in funnel per MCP client app. client_name is the app's self-reported product name (e.g. "Claude"),
+    // not a person. connected_agents = agents holding a live refresh token from that app.
+    all(
+      `SELECT COALESCE(c.client_name, '(unnamed)') AS client_name, c.source, c.created_at, c.consent_views, c.approved_new,
+         c.approved_existing, c.denied, c.last_consent_view_at,
+         (SELECT COUNT(DISTINCT t.agent_id) FROM oauth_tokens t WHERE t.client_id = c.client_id AND t.kind = 'refresh' AND t.expires_at > ?1) AS connected_agents
+       FROM oauth_clients c ORDER BY c.consent_views DESC, c.created_at DESC LIMIT 50`,
+      nowMs,
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -172,7 +181,20 @@ export async function collectStats(db: D1Database, nowMs: number) {
     group_plans: num(groups),
     demo: num(demoStats),
     webhooks: num(webhooks),
-    oauth: num(oauth),
+    oauth: {
+      ...num(oauth),
+      by_client: oauthClients.map((r) => ({
+        client_name: String(r.client_name).slice(0, 80),
+        source: String(r.source),
+        registered_at: new Date(Number(r.created_at)).toISOString(),
+        consent_views: Number(r.consent_views ?? 0),
+        approved_new: Number(r.approved_new ?? 0),
+        approved_existing: Number(r.approved_existing ?? 0),
+        denied: Number(r.denied ?? 0),
+        last_consent_view_at: r.last_consent_view_at ? new Date(Number(r.last_consent_view_at)).toISOString() : null,
+        connected_agents: Number(r.connected_agents ?? 0),
+      })),
+    },
     guest_links: num(guests),
     public_pages: num(pages),
     playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },

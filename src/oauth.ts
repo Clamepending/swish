@@ -233,6 +233,15 @@ function redirectTo(uri: string, params: Record<string, string | null>, status =
   return new Response(null, { status, headers: { location: u.toString(), "cache-control": "no-store" } });
 }
 
+// Sign-in funnel counters per client app (migration 0016). Best effort: a failed count never blocks a sign-in.
+async function countConsent(deps: OAuthDeps, clientId: string, column: "consent_views" | "approved_new" | "approved_existing" | "denied") {
+  // D1 rejects values that the statement doesn't use, so bind exactly what each form needs.
+  const stmt = column === "consent_views"
+    ? deps.db.prepare("UPDATE oauth_clients SET consent_views = consent_views + 1, last_consent_view_at = ?2 WHERE client_id = ?1").bind(clientId, Date.now())
+    : deps.db.prepare(`UPDATE oauth_clients SET ${column} = ${column} + 1 WHERE client_id = ?1`).bind(clientId);
+  await stmt.run().catch(() => {});
+}
+
 export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promise<Response> {
   try {
     await deps.rateLimit(`oauth-authorize:ip:${deps.ip}`, OAUTH_LIMITS.authorizePerIp, "too many sign-in attempts");
@@ -242,6 +251,7 @@ export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promis
   if (req.method === "GET") {
     const ar = await validateAuthRequest(deps, (k) => url.searchParams.get(k));
     if (ar instanceof Response) return ar;
+    await countConsent(deps, ar.client.client_id, "consent_views");
     return consentPage(deps.origin, ar, url.searchParams);
   }
   if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "GET, POST" } });
@@ -257,7 +267,10 @@ export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promis
   const params = new URLSearchParams();
   for (const k of P) if (f(k) !== null) params.set(k, f(k)!);
 
-  if (f("action") === "deny") return redirectTo(ar.redirectUri, { error: "access_denied", error_description: "The owner declined.", state: ar.state, iss: deps.origin }, 303);
+  if (f("action") === "deny") {
+    await countConsent(deps, ar.client.client_id, "denied");
+    return redirectTo(ar.redirectUri, { error: "access_denied", error_description: "The owner declined.", state: ar.state, iss: deps.origin }, 303);
+  }
 
   let agent: OAuthAgent | null = null;
   try {
@@ -275,6 +288,7 @@ export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promis
     return consentPage(deps.origin, ar, params, { create: String((e as Error).message) });
   }
 
+  await countConsent(deps, ar.client.client_id, f("action") === "create" ? "approved_new" : "approved_existing");
   const code = deps.randomHex(32);
   const t = Date.now();
   await deps.db.prepare(
