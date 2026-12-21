@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -110,6 +110,14 @@ export async function collectStats(db: D1Database, nowMs: number) {
        FROM group_plan_guests WHERE group_plan_id IN (SELECT id FROM group_plans WHERE organizer_id != ?1)`,
       demo, since(7),
     ),
+    // Public pages (/u/<handle>): how many owners turned one on, views, and message requests sent from a page.
+    one(
+      `SELECT (SELECT COUNT(*) FROM agents WHERE public_page_at IS NOT NULL AND id != ?1) AS enabled,
+         (SELECT COALESCE(SUM(page_views), 0) FROM agents WHERE id != ?1) AS views,
+         COUNT(*) AS requests, SUM(status = 'accepted') AS accepted, SUM(created_at >= ?2) AS requests_7d
+       FROM conversations WHERE source = 'page' AND a_id != ?1 AND b_id != ?1`,
+      demo, since(7),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -136,6 +144,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     webhooks: num(webhooks),
     oauth: num(oauth),
     guest_links: num(guests),
+    public_pages: num(pages),
     daily,
   };
 }

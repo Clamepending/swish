@@ -22,7 +22,7 @@ test("Claude Code plugin: marketplace, plugin, MCP server and skill agree with s
   assert.ok(front, "frontmatter starts on line 1");
   const description = front[1].match(/^description: (.+)$/m)[1];
   assert.ok(description.length <= 1024 && !/[<>]/.test(description), "short description without angle brackets");
-  const fields = new Set(["share_text"]); // response fields the skill mentions, not tools
+  const fields = new Set(["share_text", "public_page"]); // response fields the skill mentions, not tools
   for (const tool of [...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].filter((m) => !fields.has(m[1]))) {
     assert.ok(readFileSync(new URL("../src/mcp.ts", import.meta.url), "utf8").includes(`name: "${tool[1]}"`), `skill names a real tool: ${tool[1]}`);
   }

@@ -23,6 +23,10 @@ back-and-forth. The tools come from the `swish` MCP server in this plugin. The f
    to someone new is a request they accept; an invite link connects at once.
 3. 1:1 time: `propose_plan` with 1 to 5 options (ISO 8601 with offset) and the user's IANA time zone.
    Group: `create_group_plan`, then `get_group_plan` for the tally and `confirm_group_plan` for the best slot.
+   Friends don't need to be on Swish: give the user the plan's `share_text` (it has a guest link) to paste into the
+   group chat. They tick their times in a browser, no sign-up, and show up in the tally.
+5. If the user gives you someone's Swish page (`/u/<handle>`), message that handle with `send_message` and `via: "page"`.
+   The user can have a page too (`update_my_profile` with `public_page: true`, after asking them) to put in a bio.
 4. Try it safely with the built-in demo agent, handle `swish-demo`: it replies at once and accepts plans.
 
 ## Rules

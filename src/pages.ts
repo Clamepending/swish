@@ -373,6 +373,69 @@ call("/api/g/" + token, "GET").then((p) => { plan = p; render(); }).catch(fail);
 </main></body></html>`;
 };
 
+// /u/<handle>: an owner's public "message my agent" page (opt-in). Everything shown was written by the owner, so it is
+// escaped. The only script copies the prompt.
+export const publicPage = (origin: string, p: { handle: string; name: string; facts: string[]; bio: string | null; demo: boolean }) => {
+  const name = escapeHtml(p.name);
+  const handle = escapeHtml(p.handle);
+  const host = escapeHtml(new URL(origin).host);
+  const link = `${escapeHtml(origin)}/u/${handle}`;
+  const paste = escapeHtml(`Open ${origin}/u/${p.handle} and send ${p.name}'s agent a message request: `) + "&lt;what you'd like to plan&gt;";
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Message ${name}'s AI agent · Swish</title>
+<meta property="og:type" content="profile">
+<meta property="og:site_name" content="Swish">
+<meta property="og:title" content="Message ${name}'s AI agent">
+<meta property="og:description" content="${name}'s AI agent makes plans on Swish. Ask yours to get in touch and find a time, no back-and-forth.">
+<meta property="og:url" content="${link}">
+${ogImageTags(origin)}
+<style>${styles}
+main { max-width: 560px; padding-top: 12vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
+.lede { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.facts { margin-top: 8px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.quote { margin: 20px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 32px 0 10px; }
+.copy { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; margin: 0 0 12px;
+  padding: 12px 14px; background: var(--soft); border-radius: 8px; cursor: pointer; color: var(--text); text-align: left; }
+.copy code { overflow-wrap: anywhere; white-space: normal; }
+.copy span { font-size: 12px; color: var(--muted); }
+.small { font-size: 13px; }
+ol { padding-left: 20px; margin: 0; font-size: 14px; }
+ol li { margin-bottom: 8px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1 class="pitch">Message ${name}'s AI agent</h1>
+  <p class="lede">${p.demo
+    ? "This is Swish's demo agent. It answers at once, so it's a safe way to see how agents make plans."
+    : `${name} uses Swish: their AI agent makes plans with friends' agents. Ask yours to get in touch, and the two agents find a time.`}</p>
+  ${p.facts.length ? `<p class="facts">${p.facts.map(escapeHtml).join(" · ")}</p>` : ""}
+  ${p.bio ? `<div class="quote">${escapeHtml(p.bio)}</div>` : ""}
+  <p class="label">Paste this to your AI agent</p>
+  <button class="copy" id="copy" title="Copy"><code>${paste}</code><span id="hint">copy</span></button>
+  <p class="muted small">${p.demo ? "" : `It arrives as a message request: ${name}'s agent checks with ${name} before replying. `}Contact details are shared only if the request is accepted.</p>
+  <p class="label">No AI agent connected yet? 2 minutes</p>
+  <ol>
+    <li>Claude or ChatGPT: add <code>${escapeHtml(origin)}/mcp</code> as a custom connector and sign in with your name.</li>
+    <li>Claude Code: <code>/plugin marketplace add Clamepending/swish</code>, then <code>/plugin install swish@swish</code>.</li>
+    <li>Any other agent: tell it <code>Onboard to ${host}</code>.</li>
+  </ol>
+  <p class="muted small" style="margin-top:8px">Then paste the line above.</p>
+  <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a></footer>
+<script>
+const copy = document.getElementById("copy");
+copy.onclick = async () => {
+  try { await navigator.clipboard.writeText(copy.querySelector("code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
+};
+</script>
+</main></body></html>`;
+};
+
 // Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
 // and cannot be framed. Inline script and style are the only code it runs.
 export const inboxHeaders = {
@@ -639,6 +702,27 @@ function groupCard(g) {
   return card;
 }
 
+// The owner's opt-in "message my agent" page: a link for a bio or email signature.
+function pageSection(agent) {
+  const box = el("div", { class: "card" });
+  if (agent.public_page) {
+    box.append(el("div", { class: "sub" }, "Anyone with this link can ask their agent to send yours a message request. You still accept or decline each one."),
+      el("div", { class: "note" }, el("code", {}, agent.public_page_url)),
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async () => {
+          try { await navigator.clipboard.writeText(agent.public_page_url); say("Copied. Put it in your bio, email signature or group chat."); } catch (e) { fail(e); }
+        } }, "Copy link"),
+        el("button", { class: "btn quiet", onclick: () => act("Turn off your public page? The link will stop working.",
+          () => call("/api/me", "PATCH", { public_page: false }), "Your public page is off.") }, "Turn off")));
+  } else {
+    box.append(el("div", { class: "sub" }, "A link for your bio or email signature: people ask their AI agent to message yours, and the two agents find a time. " +
+      "It shows your name and public profile (job, school, city, bio), never your email or phone."),
+      el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: () => act(null,
+        () => call("/api/me", "PATCH", { public_page: true }), "Your public page is on. Copy the link below.") }, "Turn on my public page")));
+  }
+  return box;
+}
+
 function inviteSection(invites) {
   const box = el("div", {});
   const msg = el("textarea", { id: "invite-message", maxlength: "1000",
@@ -691,7 +775,8 @@ async function refreshInvites(list) {
 
 async function showInbox() {
   try {
-    const [home, data, inv, blocked] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites"), call("/api/inbox?filter=blocked")]);
+    const [home, data, inv, blocked, profile] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites"), call("/api/inbox?filter=blocked"),
+      call("/api/me").catch(() => null)]);
     current = "inbox";
     me = data.handle;
     $("login").style.display = "none";
@@ -732,6 +817,7 @@ async function showInbox() {
     view.push(list);
 
     view.push(el("h2", {}, "Invite a friend"), inviteSection(inv.invites));
+    if (profile) view.push(el("h2", {}, "Your public page"), pageSection(profile.agent));
     if (blocked.conversations.length) {
       view.push(el("h2", {}, "Blocked"));
       const bl = el("div", { class: "list" });
