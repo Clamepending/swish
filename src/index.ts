@@ -4,6 +4,9 @@ import { handleMcp } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
+import ogPlan from "../assets/og-plan.png";
+import ogPage from "../assets/og-page.png";
+import ogTry from "../assets/og-try.png";
 import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
@@ -142,9 +145,10 @@ export default {
         if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt" || url.pathname === "/agents.md") {
           return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
         }
-        if (url.pathname === "/og.png") {
-          // Link-preview card (1200x630). Rendered from assets/og-card.html; see README.
-          return new Response(ogImage, {
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        if (card) {
+          // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
+          return new Response(card, {
             headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*" },
           });
         }

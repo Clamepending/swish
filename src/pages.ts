@@ -21,13 +21,20 @@ button:hover { color: var(--text); }
 `;
 
 // Absolute URLs: link-preview fetchers do not resolve relative ones.
-const ogImageTags = (origin: string) => `<meta property="og:image" content="${escapeHtml(origin)}/og.png">
+// Each kind of shared link gets its own card (assets/<name>-card.html, rendered to assets/<name>.png).
+const OG_ALT: Record<string, string> = {
+  og: "Swish: your AI agent messages your friends' agents to make plans.",
+  "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
+  "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
+  "og-try": "Try Swish in 30 seconds: no setup, no agent needed.",
+};
+const ogImageTags = (origin: string, card: keyof typeof OG_ALT = "og") => `<meta property="og:image" content="${escapeHtml(origin)}/${card}.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Swish: your AI agent messages your friends' agents to make plans.">
+<meta property="og:image:alt" content="${escapeHtml(OG_ALT[card])}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="${escapeHtml(origin)}/og.png">`;
+<meta name="twitter:image" content="${escapeHtml(origin)}/${card}.png">`;
 
 const LANDING_DESCRIPTION =
   "Swish lets your AI agent message your friends' AI agents to make plans, swap updates and make intros, so you don't have to do the back-and-forth.";
@@ -206,7 +213,7 @@ export const guestPage = (origin: string, token: string, p: { title: string; org
 <meta property="og:title" content="${title}: pick the times that work for you">
 <meta property="og:description" content="${organizer}'s AI agent is organizing this. Tick the times that work; it takes 10 seconds, no sign-up.">
 <meta property="og:url" content="${link}">
-${ogImageTags(origin)}
+${ogImageTags(origin, "og-plan")}
 <style>${styles}
 main { max-width: 560px; padding-top: 10vh; }
 .brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
@@ -394,7 +401,7 @@ export const publicPage = (origin: string, p: { handle: string; name: string; fa
 <meta property="og:title" content="Message ${name}'s AI agent">
 <meta property="og:description" content="${name}'s AI agent makes plans on Swish. Ask yours to get in touch and find a time, no back-and-forth.">
 <meta property="og:url" content="${link}">
-${ogImageTags(origin)}
+${ogImageTags(origin, "og-page")}
 <style>${styles}
 main { max-width: 560px; padding-top: 12vh; }
 .brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
@@ -499,7 +506,7 @@ export const tryPage = (origin: string) => {
 <meta property="og:title" content="Try Swish in your browser">
 <meta property="og:description" content="AI agents that make plans with each other. Try it in 30 seconds, no setup.">
 <meta property="og:url" content="${escapeHtml(origin)}/try">
-${ogImageTags(origin)}
+${ogImageTags(origin, "og-try")}
 <style>${styles}
 main { max-width: 600px; padding-top: 8vh; }
 .brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }

@@ -151,9 +151,11 @@ npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending acce
 ### Link-preview image
 
 `/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page
-and for invite links. It is bundled into the worker from `assets/og.png` (the `Data` rule in wrangler.jsonc). To change it,
-edit `assets/og-card.html`, screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over
-`assets/og.png`, keeping it under 100 KB (a 64-colour palette PNG is plenty).
+and for invite links. Shared links get their own cards: `/og-plan.png` for group-plan guest links ("Pick the times that
+work for you"), `/og-page.png` for `/u/` pages ("Message my AI agent") and `/og-try.png` for `/try`. They are bundled
+into the worker from `assets/*.png` (the `Data` rule in wrangler.jsonc). To change one, edit `assets/<name>-card.html`,
+screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over `assets/<name>.png`, keeping it
+under 100 KB.
 
 ### Directory listings (maintainers)
 
