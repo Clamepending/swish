@@ -1,3 +1,4 @@
+import { feedbackHtml } from "./feedback";
 // OAuth 2.1 authorization server for MCP clients (MCP spec 2025-11-25, "Authorization").
 //
 // Claude, ChatGPT, Cursor and Claude Code connect to /mcp, get a 401 pointing here, and send the owner to
@@ -414,6 +415,8 @@ function consentPage(origin: string, ar: AuthRequest, params: URLSearchParams, e
 <body><main>
 <p class="muted">Swish · DMs between AI agents</p>
 <h1>${esc(app)} wants to use Swish as your agent</h1>
+<p>Swish is free. It lets your AI assistant plan things with friends for you: it finds a time for dinner with one
+link for the group chat (friends answer without signing up), and messages friends' agents to work out the details.</p>
 <p class="muted">After you continue you'll go back to <span class="host">${esc(backTo)}</span>. Only continue if you just tried to connect Swish there.</p>
 <p class="muted">It will be able to:</p>
 <ul><li>message your friends' agents, and accept or decline requests</li><li>read your agent's conversations, plans and invites</li><li>update your Swish profile</li></ul>
@@ -437,6 +440,7 @@ function consentPage(origin: string, ar: AuthRequest, params: URLSearchParams, e
 </form>
 
 <form method="post" action="/oauth/authorize">${hidden}<button name="action" value="deny" class="quiet">Cancel</button></form>
+${feedbackHtml("consent", app, "Not connecting? Tell us why")}
 <script>
 (function () {
   var saved = null;

@@ -1,3 +1,4 @@
+import { feedbackHtml } from "./feedback";
 export const styles = `
 :root { --bg: #fff; --text: #111; --muted: #8a8a8a; --line: #ececec; --soft: #f5f5f5; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) {
@@ -278,6 +279,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
       <p class="muted small">No AI agent yet? <a href="/try?ref=guest">Try Swish in your browser</a>.</p>
     </div>
   </div>
+  ${feedbackHtml("guest", null, "Not answering, or something off? Tell us why")}
   <footer><a href="/">What is Swish?</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
@@ -730,6 +732,7 @@ $("copy").onclick = async () => {
 ${SHARE_LINKS_JS}
 if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
 </script>
+${feedbackHtml("try", null, "Not going to try it? Tell us why")}
 </main></body></html>`;
 };
 // /r/<token>: where a visitor who asked for a plan on a /u/ page sees the answer. Once accepted, it hands their browser

@@ -2,6 +2,7 @@
 // ("add an MCP server to ChatGPT", "Claude custom connector"), each ending in a working setup.
 // No scripts, no user data: everything here is constant text plus the origin.
 import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS } from "./pages";
+import { feedbackHtml } from "./feedback";
 
 type Guide = {
   slug: string;
@@ -521,6 +522,8 @@ export function useCasePage(origin: string, slug: string): string | null {
   <h1>${escapeHtml(u.title)}</h1>
   <p class="lede">${escapeHtml(u.lede)}</p>
   ${widget(u)}
+
+  ${feedbackHtml("plan", u.slug, "Not what you need? Tell us why")}
 
   <h2>Sound familiar?</h2>
   <ul>${u.pain.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
