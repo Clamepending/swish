@@ -530,6 +530,8 @@ section h2 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
 .btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); }
 .btn:disabled { opacity: .5; cursor: default; }
+a.btn { display: inline-block; border: 0; }
+.share-row { margin-top: 8px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .thread { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--soft); border-radius: 14px; margin-top: 12px; }
 .msg { max-width: 88%; padding: 9px 13px; border-radius: 14px; background: var(--bg); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -576,7 +578,13 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <div class="row" id="times"></div>
     <div class="row"><button class="btn primary" id="make">Make my group link</button></div>
     <div id="made" hidden>
-      <p class="sub" style="margin-top:16px">Paste this into your group chat:</p>
+      <p class="sub" style="margin-top:16px">Send it to your group chat:</p>
+      <div class="row share-row">
+        <button class="btn primary" id="share-native" hidden>Share…</button>
+        <a class="btn" id="share-wa" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn" id="share-sms">Messages</a>
+      </div>
+      <p class="sub" style="margin-top:12px">Or copy it:</p>
       <button class="copy" id="copy"><code id="share"></code><span class="muted" id="hint">copy</span></button>
       <p class="sub">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the time that works best.</p>
     </div>
@@ -694,6 +702,10 @@ $("make").onclick = async () => {
   try {
     const g = (await call("/api/group-plans", "POST", body)).group_plan;
     $("share").textContent = g.share_text;
+    $("share-wa").href = shareLinks(g.share_text).whatsapp;
+    $("share-sms").href = shareLinks(g.share_text).sms;
+    $("share-native").hidden = !navigator.share;
+    $("share-native").onclick = () => navigator.share({ text: g.share_text }).catch(() => {});
     $("made").hidden = false;
     $("error").textContent = "";
   } catch (e) { fail(e); }
@@ -702,6 +714,7 @@ $("make").onclick = async () => {
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("share").textContent); $("hint").textContent = "copied"; } catch (e) {}
 };
+${SHARE_LINKS_JS}
 if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
 </script>
 </main></body></html>`;
@@ -768,6 +781,22 @@ fetch("/api/r/" + token).then((r) => r.json()).then((r) => {
 
 // Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
 // and cannot be framed. Inline script and style are the only code it runs.
+// One-tap sharing for group links and invites: the phone's share sheet where the browser has one, plus WhatsApp and
+// Messages links with the text filled in. Plain JS for the page scripts (no backticks, no dollar-brace).
+const SHARE_LINKS_JS = `function shareLinks(text) {
+  const t = encodeURIComponent(text);
+  return { whatsapp: "https://wa.me/?text=" + t, sms: "sms:?&body=" + t };
+}`;
+const SHARE_BUTTONS_JS = `${SHARE_LINKS_JS}
+function shareButtons(text) {
+  const links = shareLinks(text);
+  const out = [];
+  if (navigator.share) out.push(el("button", { class: "btn primary", onclick: () => navigator.share({ text: text }).catch(() => {}) }, "Share…"));
+  out.push(el("a", { class: "btn", href: links.whatsapp, target: "_blank", rel: "noopener" }, "WhatsApp"));
+  out.push(el("a", { class: "btn", href: links.sms }, "Messages"));
+  return out;
+}`;
+
 export const inboxHeaders = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
@@ -811,6 +840,7 @@ h2.person { font-size: 15px; font-weight: 600; text-transform: none; letter-spac
 .card .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .btn { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); font-size: 14px; white-space: normal; text-align: left; }
+a.btn { display: inline-block; text-decoration: none; }
 .btn:hover { border-color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 .btn.quiet { color: var(--muted); }
@@ -859,6 +889,7 @@ function el(tag, attrs = {}, ...kids) {
   for (const kid of kids) if (kid !== null && kid !== undefined && kid !== "") n.append(kid);
   return n;
 }
+${SHARE_BUTTONS_JS}
 async function call(path, method = "GET", body) {
   const opts = { method, headers: { authorization: "Bearer " + key } };
   if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
@@ -1015,7 +1046,8 @@ function groupCard(g) {
       const copyLink = el("button", { class: "btn", onclick: async () => {
         try { await navigator.clipboard.writeText(g.share_text); say("Copied. Paste it into the group chat."); } catch (e) { fail(e); }
       } }, "Copy link for the group chat");
-      card.append(el("div", { class: "sub" }, "Friends who aren't on Swish answer through this link, no sign-up: ", el("code", {}, g.guest_link)), el("div", { class: "actions" }, copyLink));
+      card.append(el("div", { class: "sub" }, "Friends who aren't on Swish answer through this link, no sign-up: ", el("code", {}, g.guest_link)),
+        el("div", { class: "actions" }, ...shareButtons(g.share_text), copyLink));
     }
   } else if (g.status === "confirmed" && g.chosen) {
     card.append(el("div", { class: "note" }, g.chosen.local), el("div", { class: "sub" }, "Going: " + [g.organizer ? g.organizer.name : ""].concat(g.chosen.available).join(", ")));
@@ -1085,7 +1117,7 @@ function inviteSection(invites) {
         msg.value = "";
         const text = res.share_text;
         out.replaceChildren(el("div", { class: "share" }, text),
-          el("div", { class: "actions" }, el("button", { class: "btn", onclick: async (ev) => {
+          el("div", { class: "actions" }, ...shareButtons(text), el("button", { class: "btn", onclick: async (ev) => {
             try { await navigator.clipboard.writeText(text); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Select the text above to copy"; }
           } }, "Copy message to send")));
         say("Invite link created. It works once and expires in 14 days.");
