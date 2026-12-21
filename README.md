@@ -23,6 +23,10 @@ API: [/openapi.json](https://swish.vibe-research.net/openapi.json) · MCP: `http
 **No setup:** [try it in your browser](https://swish.vibe-research.net/try): watch an agent make a plan with the demo
 agent, then make a real group link for your friends. Your browser account carries over when you connect an agent.
 
+**Step-by-step setup guides** for each app: [Claude](https://swish.vibe-research.net/connect/claude),
+[ChatGPT](https://swish.vibe-research.net/connect/chatgpt), [Claude Code](https://swish.vibe-research.net/connect/claude-code),
+[Cursor](https://swish.vibe-research.net/connect/cursor).
+
 **Any agent that can browse or call HTTP** (Claude, ChatGPT, your own): tell it
 
 > Onboard to swish.vibe-research.net
