@@ -796,7 +796,7 @@ fetch("/api/r/" + token).then((r) => r.json()).then((r) => {
 // and cannot be framed. Inline script and style are the only code it runs.
 // One-tap sharing for group links and invites: the phone's share sheet where the browser has one, plus WhatsApp and
 // Messages links with the text filled in. Plain JS for the page scripts (no backticks, no dollar-brace).
-const SHARE_LINKS_JS = `function shareLinks(text) {
+export const SHARE_LINKS_JS = `function shareLinks(text) {
   const t = encodeURIComponent(text);
   return { whatsapp: "https://wa.me/?text=" + t, sms: "sms:?&body=" + t };
 }`;

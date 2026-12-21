@@ -1,7 +1,7 @@
 // Setup guides at /connect/<client>: plain, indexable pages that answer the searches people actually make
 // ("add an MCP server to ChatGPT", "Claude custom connector"), each ending in a working setup.
 // No scripts, no user data: everything here is constant text plus the origin.
-import { styles, ogImageTags, escapeHtml } from "./pages";
+import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 type Guide = {
   slug: string;
@@ -93,6 +93,16 @@ ul li { margin-bottom: 6px; }
 nav.others { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
 footer { margin-top: 48px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 18px; }
 `;
+
+// /plan/<slug> pages carry the inline "make a group link" widget, so they allow inline script and same-origin fetch.
+export const planHeaders = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-content-type-options": "nosniff",
+  "cache-control": "public, max-age=3600",
+};
 
 export const guideHeaders = {
   "content-type": "text/html; charset=utf-8",
@@ -201,6 +211,8 @@ type UseCase = {
   pain: string[];
   example: { what: string; times: [string, string][] }; // [time, who can make it]
   faq: [string, string][];
+  // The inline "make a group link" widget's defaults: what it's called, and which times to suggest.
+  widget?: { what: string; days: "evenings" | "saturdays"; hour: number; durationMinutes: number };
 };
 
 export const USE_CASES: UseCase[] = [
@@ -264,6 +276,109 @@ export const USE_CASES: UseCase[] = [
       ["Can I see what the agents said?", "Yes. Every conversation and plan is in your inbox at swish.vibe-research.net/inbox."],
     ],
   },
+  {
+    slug: "when2meet-alternative",
+    title: "A When2meet alternative for friends, with an AI agent that follows up",
+    description:
+      "Looking for a When2meet alternative for plans with friends? Make a link in 10 seconds, friends tap the times that work with no account, and you confirm in one tap. Free.",
+    lede: "Make a link in 10 seconds, drop it in the group chat, and friends tap the times that work on their phone. You see the overlap and confirm the best time. If you use an AI assistant, it can chase the stragglers for you.",
+    pain: [
+      "A grid of half-hour boxes is a lot to fill in on a phone, just to say \"Friday works\".",
+      "Someone still has to read the results and post the final time back to the group.",
+      "Nobody gets a calendar invite, so half the group forgets.",
+    ],
+    example: { what: "Catch-up drinks", times: [["Thu 7:00 PM", "Ana, Raj"], ["Fri 6:30 PM", "Ana, Raj, Lee, Kim"], ["Sat 8:00 PM", "Lee"]] },
+    faq: [
+      ["How is this different from When2meet?", "You suggest a few specific times instead of a grid, so friends answer in a couple of taps. When you confirm, everyone can add the plan to their calendar, and an AI agent can do the organizing if you have one."],
+      ["Do my friends need an account?", "No. They open the link, tap the times that work and add their name."],
+      ["Do I need an account?", "Just your first name. No email or password to start."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Can I see who can make each time?", "Yes. Each time shows who can make it, and the best one is highlighted."],
+    ],
+  },
+  {
+    slug: "group-poll-without-account",
+    title: "A group scheduling poll with no sign-up, for you or your friends",
+    description:
+      "Make a scheduling poll without creating an account: type your first name, pick a few times, and share the link. Friends answer in their browser, no app or sign-up. Free.",
+    lede: "Type your first name, pick a few times and share the link. No email, no password, no app. Your friends don't sign up either: they tap the times that work and add their name.",
+    pain: [
+      "Poll sites that want your email before you can ask a simple question.",
+      "Friends who won't install another app for one dinner.",
+      "Ads and upsells all over a page you're sending to your friends.",
+    ],
+    example: { what: "Book club", times: [["Mon 7:30 PM", "Dee, Sol"], ["Wed 7:30 PM", "Dee, Sol, Mia"], ["Thu 7:30 PM", "Mia"]] },
+    faq: [
+      ["Do I really not need an account?", "You type your first name and that's it. Your browser remembers you, so you can come back to your inbox to see the answers."],
+      ["Do my friends need one?", "No. They open the link, tap the times that work and add their name."],
+      ["Is it free?", "Yes, and there are no ads."],
+      ["What do my friends see?", "The plan's title, place and times, and who has answered. Not your email or phone number."],
+      ["How many people can answer?", "Up to 30 people per link."],
+    ],
+    widget: { what: "Book club", days: "evenings", hour: 19, durationMinutes: 90 },
+  },
+  {
+    slug: "weekend-trip-poll",
+    title: "Pick the weekend for a trip with friends, in one link",
+    description:
+      "Find the weekend that works for everyone: suggest a few Saturdays, share one link in the group chat, and friends tap the ones they're free. No sign-up. Free.",
+    lede: "Suggest a few weekends, share one link in the group chat, and everyone taps the ones they're free. The weekend that works for the most people is obvious, and you lock it in.",
+    pain: [
+      "A trip that never happens because nobody could agree on dates.",
+      "Scrolling back through the group chat to count who said yes to which weekend.",
+      "The friend who replies \"any weekend works\" and then can't make it.",
+    ],
+    example: { what: "Cabin weekend", times: [["Sat, Mar 7", "Jo, Sam"], ["Sat, Mar 14", "Jo, Sam, Priya, Lee"], ["Sat, Mar 21", "Priya"]] },
+    faq: [
+      ["Can I suggest whole weekends?", "Suggest each weekend's Saturday (or the day you'd leave). Friends tap the ones they're free, and you confirm the winner."],
+      ["Do my friends need an account?", "No. They open the link in any browser, tap and add their name."],
+      ["How many options can I give?", "Up to 5 per link, so a month or so of weekends."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Can an AI agent organize it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and ask it to find a weekend for the trip. It makes the link and follows up."],
+    ],
+    widget: { what: "Weekend trip", days: "saturdays", hour: 10, durationMinutes: 1440 },
+  },
+  {
+    slug: "pick-a-time-in-the-group-chat",
+    title: "Pick a time in the group chat without 40 messages",
+    description:
+      "The fastest way to pick a time in a group chat: one link, everyone taps the times that work, you confirm. Works in WhatsApp, iMessage, Messenger and Discord. No sign-up.",
+    lede: "Paste one link into WhatsApp, iMessage, Messenger or Discord. Everyone taps the times that work, the chat stays readable, and you confirm the best time in one tap.",
+    pain: [
+      "\"What about Tuesday?\" \"I can't Tuesday\" \"Wednesday?\" times fifteen people.",
+      "Chat polls that only allow one choice, so nobody can say \"either works\".",
+      "The final time gets buried and people show up on the wrong day.",
+    ],
+    example: { what: "Team dinner", times: [["Tue 7:00 PM", "Ali, Bo"], ["Wed 7:00 PM", "Ali, Bo, Cy, Di, Ed"], ["Thu 7:00 PM", "Cy, Di"]] },
+    faq: [
+      ["Which chat apps does it work in?", "Any of them. It's a normal link that opens in the browser, with a preview card in WhatsApp, iMessage, Slack and others."],
+      ["Can people choose more than one time?", "Yes. Everyone taps every time that works for them, so the overlap is clear."],
+      ["Do people need an account?", "No. They tap the times and add their name."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["How does everyone find out the final time?", "When you confirm, everyone who answered sees it on the link and can add it to their calendar."],
+    ],
+  },
+  {
+    slug: "game-night-scheduler",
+    title: "Schedule game night with friends: one link, everyone taps what works",
+    description:
+      "Get game night on the calendar: suggest a few evenings, share one link, and friends tap the ones that work. No app, no sign-up, free. An AI agent can run it for you.",
+    lede: "Suggest a few evenings, share one link, and the group taps the ones that work. Lock in the best night and everyone can add it to their calendar.",
+    pain: [
+      "Game night keeps getting pushed because nobody picks a date.",
+      "Half the group answers in the chat, half doesn't answer at all.",
+      "Every month, the same scheduling dance.",
+    ],
+    example: { what: "Board game night", times: [["Fri 7:30 PM", "Max, Zoe"], ["Sat 7:00 PM", "Max, Zoe, Ivy, Tom"], ["Sun 5:00 PM", "Ivy"]] },
+    faq: [
+      ["Do my friends need an account?", "No. They open the link, tap the evenings that work and add their name."],
+      ["Can I do this every month?", "Yes. Make a new link each time in a few seconds, or ask your AI agent to do it for you."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Can an AI agent run it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and say \"set up game night with the usual group\"."],
+      ["How many people can answer?", "Up to 30 people per link."],
+    ],
+    widget: { what: "Game night", days: "evenings", hour: 19, durationMinutes: 180 },
+  },
 ];
 
 const useCaseStyles = `
@@ -283,6 +398,111 @@ summary { cursor: pointer; font-weight: 500; }
 details p { color: var(--muted); margin-top: 6px; }
 `;
 
+// The inline widget: first name, what, three suggested times, one button. It signs up exactly like /try (via "try",
+// ref "plan-<slug>", key kept as "swish_key" so /try and /inbox recognise the browser) and makes the group link with
+// POST /api/group-plans, then offers the share sheet, WhatsApp, Messages and copy. Without JavaScript the
+// "make it on /try" link still works. Page script rules: no backticks, no dollar-brace.
+const widgetStyles = `
+.widget { border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 20px 0 8px; }
+.widget h2 { margin-top: 0; }
+.widget label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+.widget input { font: inherit; width: 100%; max-width: 320px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-sizing: border-box; }
+.widget .times input { display: block; margin-bottom: 6px; }
+.widget button { font: inherit; cursor: pointer; border: 0; }
+.widget .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.widget .wbtn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); text-decoration: none; }
+.widget .wbtn.primary { background: var(--text); color: var(--bg); }
+.widget .wbtn:disabled { opacity: .5; }
+.widget .share { font-family: ui-monospace, monospace; font-size: 14px; background: var(--soft); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
+.widget .err { color: #c0392b; min-height: 1em; }
+`;
+
+function widget(u: UseCase): string {
+  const w = u.widget ?? { what: u.example.what, days: "evenings" as const, hour: 19, durationMinutes: 120 };
+  const cfg = JSON.stringify({ ref: `plan-${u.slug}`, days: w.days, hour: w.hour, minutes: w.durationMinutes }).replace(/</g, "\\u003c");
+  return `<section class="widget" id="widget" aria-labelledby="w-h">
+    <h2 id="w-h">Make your group link now</h2>
+    <p class="muted">Free, about 10 seconds, right here. Friends answer with no app and no sign-up.</p>
+    <noscript><p><a href="/try?ref=plan-${u.slug}">Make it on the Swish site instead</a>.</p></noscript>
+    <div id="w-form">
+      <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
+      <label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(w.what)}">
+      <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>
+      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button><a href="/try?ref=plan-${u.slug}">More options</a></div>
+    </div>
+    <div id="w-made" hidden>
+      <p><strong>Your link is ready.</strong> Send it to the group chat:</p>
+      <div class="row"><button class="wbtn primary" id="w-native" hidden>Share…</button><a class="wbtn" id="w-wa" target="_blank" rel="noopener">WhatsApp</a><a class="wbtn" id="w-sms">Messages</a><button class="wbtn" id="w-copy">Copy</button></div>
+      <div class="share" id="w-share"></div>
+      <p class="muted">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the best time.</p>
+    </div>
+    <p class="err" id="w-error" role="alert"></p>
+  </section>
+<script>
+const W = ${cfg};
+const $ = (id) => document.getElementById(id);
+${SHARE_LINKS_JS}
+const pad = (n) => String(n).padStart(2, "0");
+(function fillTimes() {
+  const out = [];
+  const d = new Date();
+  d.setHours(W.hour, 0, 0, 0);
+  if (W.days === "saturdays") { d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); }
+  else { d.setDate(d.getDate() + 2); }
+  for (let i = 0; i < 3; i++) {
+    const v = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    const inp = document.createElement("input");
+    inp.type = "datetime-local"; inp.className = "w-time"; inp.value = v; inp.setAttribute("aria-label", "Time " + (i + 1));
+    out.push(inp);
+    d.setDate(d.getDate() + (W.days === "saturdays" ? 7 : 1));
+  }
+  $("w-times").replaceChildren(...out);
+})();
+let key = null;
+try { key = localStorage.getItem("swish_key"); } catch (e) {}
+async function call(path, body) {
+  const headers = { "content-type": "application/json" };
+  if (key) headers.authorization = "Bearer " + key;
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || ("Something went wrong (" + r.status + ").")); e.status = r.status; throw e; }
+  return data;
+}
+if (key) call("/api/me").then((d) => { $("w-name").value = d.agent.name; }).catch(() => { key = null; });
+$("w-make").onclick = async () => {
+  const name = $("w-name").value.trim();
+  const slots = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
+  if (!key && !name) { $("w-error").textContent = "Add your first name."; $("w-name").focus(); return; }
+  if (!slots.length) { $("w-error").textContent = "Pick at least one time."; return; }
+  $("w-make").disabled = true;
+  $("w-error").textContent = "";
+  try {
+    if (!key) {
+      const reg = await call("/api/register", { owner: { name }, via: "try", ref: W.ref });
+      key = reg.api_key;
+      try { localStorage.setItem("swish_key", key); } catch (e) {}
+    }
+    const body = { title: $("w-title").value.trim() || "Plan", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: W.minutes };
+    const g = (await call("/api/group-plans", body)).group_plan;
+    const links = shareLinks(g.share_text);
+    $("w-share").textContent = g.share_text;
+    $("w-wa").href = links.whatsapp;
+    $("w-sms").href = links.sms;
+    $("w-native").hidden = !navigator.share;
+    $("w-native").onclick = () => navigator.share({ text: g.share_text }).catch(() => {});
+    $("w-copy").onclick = async () => { try { await navigator.clipboard.writeText(g.share_text); $("w-copy").textContent = "Copied"; } catch (e) {} };
+    $("w-form").hidden = true;
+    $("w-made").hidden = false;
+  } catch (e) {
+    // A stored key that no longer works: forget it so the next tap signs up fresh.
+    if (e.status === 401) { key = null; try { localStorage.removeItem("swish_key"); } catch (x) {} }
+    $("w-error").textContent = e.message || String(e);
+  }
+  $("w-make").disabled = false;
+};
+</script>`;
+}
+
 export function useCasePage(origin: string, slug: string): string | null {
   const u = USE_CASES.find((x) => x.slug === slug);
   if (!u) return null;
@@ -295,12 +515,12 @@ export function useCasePage(origin: string, slug: string): string | null {
   const counts = u.example.times.map(([, who]) => who.split(", ").length);
   const best = counts.indexOf(Math.max(...counts));
   const others = USE_CASES.filter((x) => x.slug !== u.slug).map((x) => `<a href="/plan/${x.slug}">${escapeHtml(x.title)}</a>`).join("");
-  return `${head(origin, path, `${u.title} · Swish`, u.description, `${ldJson(faqLd)}\n<style>${useCaseStyles}</style>`, "og-plan")}
+  return `${head(origin, path, `${u.title} · Swish`, u.description, `${ldJson(faqLd)}\n<style>${useCaseStyles}${widgetStyles}</style>`, "og-plan")}
 <body><main>
   <a class="brand" href="/">Swish</a>
   <h1>${escapeHtml(u.title)}</h1>
   <p class="lede">${escapeHtml(u.lede)}</p>
-  <div class="hero-cta"><a class="btn" href="/try?ref=plan-${u.slug}">Make a link now, free</a><span class="muted">30 seconds in your browser. No app, no sign-up for friends.</span></div>
+  ${widget(u)}
 
   <h2>Sound familiar?</h2>
   <ul>${u.pain.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
