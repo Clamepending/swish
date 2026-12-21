@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, register } from "./helpers.mjs";
+import { BASE, api, register } from "./helpers.mjs";
 
 const CLIENTS = ["claude", "chatgpt", "claude-code", "cursor"];
 const html = { headers: { accept: "text/html" } };
@@ -66,7 +66,8 @@ test("the landing page links the guides and describes Swish for search engines",
   assert.equal(ld.offers.price, "0");
 });
 
-const USE_CASES = ["group-dinner", "find-a-time-with-friends", "ai-agent-scheduling-with-friends"];
+const USE_CASES = ["group-dinner", "find-a-time-with-friends", "ai-agent-scheduling-with-friends", "when2meet-alternative",
+  "group-poll-without-account", "weekend-trip-poll", "pick-a-time-in-the-group-chat", "game-night-scheduler"];
 
 test("use-case pages: indexable, FAQ data, and every path leads to /try", async () => {
   for (const slug of USE_CASES) {
@@ -86,7 +87,16 @@ test("use-case pages: indexable, FAQ data, and every path leads to /try", async 
     // The visible FAQ matches the structured data, as search engines require.
     for (const q of ld.mainEntity) assert.ok(page.includes(`<summary>${q.name.replace(/'/g, "&#39;")}</summary>`), q.name);
     assert.ok(!page.includes("\u2014"), `${slug}: no em-dashes`);
-    assert.ok(!/<script(?! type="application\/ld\+json")/.test(page), `${slug}: no executable scripts`);
+    // Exactly one executable script: the inline group-link widget, which follows the page script rules.
+    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    assert.equal(scripts.length, 1, `${slug}: one widget script`);
+    assert.ok(!scripts[0].includes("`"), `${slug}: no backticks in the widget script`);
+    assert.ok(scripts[0].includes(`"ref":"plan-${slug}"`), `${slug}: widget signups are tagged`);
+    for (const id of ["w-name", "w-title", "w-times", "w-make", "w-wa", "w-sms", "w-native", "w-copy"]) assert.ok(page.includes(`id="${id}"`), `${slug}: #${id}`);
+    const csp = res.headers.get("content-security-policy");
+    assert.match(csp, /script-src 'unsafe-inline'/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /form-action 'none'/);
   }
   assert.equal((await api("GET", "/plan/nope", html)).status, 404);
 });
@@ -103,4 +113,20 @@ test("the guest-link promise on the page matches the server: up to 30 answers", 
   assert.match(page, /up to 30 people/);
   const src = await (await import("node:fs/promises")).readFile(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.match(src, /const GROUP_MAX_GUESTS = 30;/);
+});
+
+test("the /plan widget's calls work as written: sign up tagged plan-<slug>, then a group link anyone can open", async () => {
+  // Exactly the two requests the widget sends.
+  const reg = await api("POST", "/api/register", { body: { owner: { name: "Widget User" }, via: "try", ref: "plan-weekend-trip-poll" } });
+  assert.equal(reg.status, 201, JSON.stringify(reg.data));
+  const sat = new Date(Date.now() + 7 * 86400000); sat.setUTCHours(17, 0, 0, 0);
+  const slots = [0, 7, 14].map((d) => new Date(sat.getTime() + d * 86400000).toISOString());
+  const g = await api("POST", "/api/group-plans", { key: reg.data.api_key, body: { title: "Weekend trip", timezone: "America/Los_Angeles", slots, duration_minutes: 1440 } });
+  assert.equal(g.status, 201, JSON.stringify(g.data));
+  assert.ok(g.data.group_plan.share_text.includes(g.data.group_plan.guest_link));
+  const guest = await fetch(BASE + new URL(g.data.group_plan.guest_link).pathname, html);
+  assert.equal(guest.status, 200);
+  // Every widget config is a duration the API accepts.
+  const src = await (await import("node:fs/promises")).readFile(new URL("../src/guides.ts", import.meta.url), "utf8");
+  for (const m of src.matchAll(/durationMinutes: (\d+)/g)) assert.ok(Number(m[1]) >= 5 && Number(m[1]) <= 1440, m[0]);
 });

@@ -1,5 +1,5 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
-import { GUIDES, guidePage, guidesIndexPage, guideHeaders, USE_CASES, useCasePage } from "./guides";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -193,7 +193,7 @@ export default {
         if (url.pathname === "/connect" || url.pathname === "/connect/") return new Response(guidesIndexPage(origin), { headers: guideHeaders });
         if (url.pathname.startsWith("/plan/")) {
           const page = useCasePage(origin, url.pathname.slice("/plan/".length).replace(/\/$/, ""));
-          if (page) return new Response(page, { headers: guideHeaders });
+          if (page) return new Response(page, { headers: planHeaders });
         }
         if (url.pathname.startsWith("/connect/")) {
           const page = guidePage(origin, url.pathname.slice("/connect/".length).replace(/\/$/, ""));
