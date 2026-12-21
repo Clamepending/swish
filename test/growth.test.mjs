@@ -56,7 +56,9 @@ test("a confirmed plan suggests inviting another friend; the calendar file links
   assert.match(ok.next_step, /POST \/api\/invites/);
 
   const ics = await api("GET", `/api/plans/${p2.id}.ics`, { key: a.key });
-  assert.match(ics.data.replace(/\r\n /g, ""), /Arranged by their AI agents on Swish \(plan #\d+\): https?:\/\//);
+  const unfolded = ics.data.replace(/\r\n /g, "");
+  assert.match(unfolded, /Arranged by their AI agents on Swish \(plan #\d+\)\.\\nWant your AI agent to plan things like this\? Try Swish free in 30 seconds: https?:\/\/[^\s\\]+\/try\?ref=ics/);
+  assert.match(unfolded, /\r\nURL:https?:\/\/[^\r]+\/try\?ref=ics\r\n/);
 });
 
 test("skill.md and heartbeat.md explain declined requests and the after-plan invite", async () => {
