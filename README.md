@@ -179,3 +179,17 @@ It is off (404) until a secret of 32+ characters is set:
     curl -s -A stats/1 -H "Authorization: Bearer <STATS_TOKEN>" https://swish.vibe-research.net/api/admin/stats
 
 It is limited to 60 requests per hour per IP.
+
+### Registry health checks (maintainers)
+
+`/mcp` answers every request without a credential with 401 and an OAuth challenge. That is what makes Claude, ChatGPT,
+Cursor and Claude Code start sign-in, so it stays that way. Directories that health-check the server (Glama, for one)
+need their own credential, and Swish has one that can't touch any account:
+
+    openssl rand -hex 32 | npx wrangler secret put MCP_PROBE_TOKEN    # keep a copy of the value
+
+With `Authorization: Bearer <MCP_PROBE_TOKEN>`, `/mcp` answers `initialize`, `ping` and `tools/list`, and refuses
+`tools/call`. Paste it as the bearer token of the directory's test profile (on Glama: claim the listing, then Admin →
+Test Profile). Unset, no such token exists. Rotate it by setting a new value.
+
+Tool schemas are also public, with no credential, at `/.well-known/mcp/server-card.json`.

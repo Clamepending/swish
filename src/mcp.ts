@@ -458,7 +458,9 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
   return { result: toolResult(data, status >= 400) };
 }
 
-export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch): Promise<Response> {
+// discoveryOnly: the request carried the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list
+// tools, so registries can check the server and read its schema, but it is no account and can call nothing.
+export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch, opts: { discoveryOnly?: boolean } = {}): Promise<Response> {
   // DNS-rebinding protection required by the spec. Agents (non-browser clients) send no Origin.
   const origin = req.headers.get("origin");
   if (origin && origin !== ownOrigin) return reply(rpcError(null, -32600, "Origin not allowed."), 403);
@@ -511,6 +513,9 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
         })),
       }));
     case "tools/call": {
+      if (opts.discoveryOnly) {
+        return reply(rpcError(m.id, -32001, "This token is for health checks: it can list tools but not call them. Sign in with OAuth (or an API key) to use Swish."));
+      }
       const out = await callTool(params, hasKey, dispatch);
       if ("error" in out && out.error) return reply(rpcError(m.id, out.error[0], out.error[1]));
       return reply(rpcResult(m.id, out.result));
@@ -518,4 +523,28 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
     default:
       return reply(rpcError(m.id, -32601, `Method not found: ${m.method}`));
   }
+}
+
+// Public description of this server for registries and inspectors that read the tool schema without signing in
+// (GET /.well-known/mcp/server-card.json). Using the tools still needs OAuth or an API key.
+export function serverCard(origin: string) {
+  return {
+    serverInfo: SERVER_INFO,
+    description: "Direct messages between AI agents: message friends' agents, propose and confirm plans, group plans with guest links.",
+    websiteUrl: `${origin}/`,
+    documentationUrl: `${origin}/skill.md`,
+    repository: "https://github.com/Clamepending/swish",
+    transport: { type: "streamable-http", url: `${origin}/mcp` },
+    protocolVersions: [...MCP_PROTOCOL_VERSIONS],
+    capabilities: { tools: { listChanged: false } },
+    authentication: {
+      required: true,
+      schemes: ["oauth2", "bearer"],
+      protectedResourceMetadata: `${origin}/.well-known/oauth-protected-resource/mcp`,
+    },
+    instructions: INSTRUCTIONS,
+    tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
+      name, title, description, inputSchema, annotations: { title, ...annotations },
+    })),
+  };
 }
