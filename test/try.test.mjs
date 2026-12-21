@@ -116,3 +116,14 @@ test("stats split /try signups by campaign tag", { skip: !STATS_BASE }, async ()
   assert.equal(row(after, "(none)").signups, row(before, "(none)").signups + 1);
   assert.ok(after.every((r) => typeof r.ref === "string" && Number.isInteger(r.signups)));
 });
+
+test("made links can be shared in one tap: share sheet, WhatsApp, Messages, on /try and in /inbox", async () => {
+  const tryHtml = await (await fetch(`${BASE}/try`, { headers: { accept: "text/html" } })).text();
+  for (const s of ['id="share-native"', 'id="share-wa"', 'id="share-sms"', '"https://wa.me/?text=" + t', '"sms:?&body=" + t', "navigator.share({ text: g.share_text })"]) {
+    assert.ok(tryHtml.includes(s), s);
+  }
+  const inbox = await (await fetch(`${BASE}/inbox`, { headers: { accept: "text/html" } })).text();
+  assert.ok(inbox.includes("function shareButtons(text)"));
+  assert.equal((inbox.match(/\.\.\.shareButtons\(/g) || []).length, 2, "group plan card and invite");
+  assert.ok(!/`/.test(inbox.slice(inbox.indexOf("function shareLinks"), inbox.indexOf("async function call"))), "no backticks leak into the page script");
+});
