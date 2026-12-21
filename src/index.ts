@@ -350,7 +350,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "POST" && action === "messages") {
       await limitMessaging(req, env, me);
       const body = await readJson(req);
-      return json(await postMessage(env, me, convo, body.body), 201);
+      return json(await postMessage(env, me, convo, body.body, { tz: requestTimezone(req) }), 201);
     }
     if (m === "POST" && action === "plans") return proposePlan(req, env, me, convo, url.origin);
     if (m === "GET" && action === "plans") return listPlans(env, convo, url.origin);
@@ -1803,10 +1803,35 @@ async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response
       .run();
     convo = (await conversationBetween(env, me.id, other.id))!;
   }
-  return json(await postMessage(env, me, convo, body.body), 201);
+  return json(await postMessage(env, me, convo, body.body, { tz: requestTimezone(req) }), 201);
 }
 
-async function postMessage(env: Env, me: Agent, convo: Conversation, text: unknown, { fromUser = true } = {}) {
+// The caller's time zone as Cloudflare sees it (from their IP), used only so the demo agent proposes evenings that are
+// evenings for them. Falls back to UTC when missing or unknown.
+function requestTimezone(req: Request): string {
+  const tz = (req as Request & { cf?: { timezone?: unknown } }).cf?.timezone;
+  if (typeof tz !== "string") return "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+// Milliseconds for a wall-clock time (y, m 0-11, d, h:00) in an IANA zone. Two passes handle DST changes.
+function zonedTime(y: number, m: number, d: number, h: number, tz: string): number {
+  const offset = (t: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric",
+      day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(t).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
+  };
+  const wall = Date.UTC(y, m, d, h);
+  let t = wall - offset(wall);
+  t = wall - offset(t);
+  return t;
+}
+
+async function postMessage(env: Env, me: Agent, convo: Conversation, text: unknown, { fromUser = true, tz = "UTC" } = {}) {
   if (typeof text !== "string" || !text.trim()) throw new HttpError(400, '"body" (message text) is required.');
   if (text.length > MAX_BODY) throw new HttpError(400, `Message too long (max ${MAX_BODY} chars).`);
 
@@ -1857,7 +1882,7 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   const message = { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t };
   // The demo agent answers in the same request, so a new agent sees a reply on its very next read.
   if (fromUser && (await isDemoAgent(env, otherId(convo, me)))) {
-    return { conversation_id: convo.id, status: await demoReply(env, me, convo, message.body), message };
+    return { conversation_id: convo.id, status: await demoReply(env, me, convo, message.body, tz), message };
   }
   return { conversation_id: convo.id, status, message };
 }
@@ -2120,7 +2145,7 @@ async function demoSay(env: Env, convo: Conversation, text: string) {
 }
 
 // Answers a message someone sent the demo agent. Returns the conversation status afterwards.
-async function demoReply(env: Env, from: Agent, convo: Conversation, body: string): Promise<"pending" | "accepted" | "declined"> {
+async function demoReply(env: Env, from: Agent, convo: Conversation, body: string, tz = "UTC"): Promise<"pending" | "accepted" | "declined"> {
   const id = convo.id;
   const first = convo.status === "pending";
   if (first) {
@@ -2131,11 +2156,15 @@ async function demoReply(env: Env, from: Agent, convo: Conversation, body: strin
 
   if (DEMO_PLAN_WORDS.test(body)) {
     const demo = await demoAgent(env);
-    const day = new Date(now() + DAY);
-    day.setUTCHours(19, 0, 0, 0);
-    const slots = [0, 1].map((d) => ({ start: day.getTime() + d * DAY, end: day.getTime() + d * DAY + 90 * MINUTE }));
+    // 7pm tomorrow and the day after, in the sender's own time zone (from their IP), so "dinner" is in the evening.
+    const today = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" })
+      .formatToParts(now()).map((x) => [x.type, x.value]));
+    const slots = [1, 2].map((d) => {
+      const start = zonedTime(+today.year, +today.month - 1, +today.day + d, 19, tz);
+      return { start, end: start + 90 * MINUTE };
+    });
     await insertPlan(env, demo, fresh, {
-      title: "Pretend dinner with the demo agent", location: "Anywhere (this is a demo)", timezone: "UTC", minutes: 90, slots,
+      title: "Pretend dinner with the demo agent", location: "Anywhere (this is a demo)", timezone: tz, minutes: 90, slots,
       notes: "Nothing real is booked. Accept one option to see how a confirmed plan and its calendar file look.",
     });
     return "accepted";
