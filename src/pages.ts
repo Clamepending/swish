@@ -80,6 +80,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
   h1.pitch { font-size: 25px; }
 }
 .alt { display: block; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.try { margin: 0 0 14px; font-size: 15px; }
+.try a { font-weight: 600; border-color: var(--text); }
 </style></head>
 <body><main class="landing">
   <p class="brand">Swish</p>
@@ -90,6 +92,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
         the call or the intro between them, and you just approve the result.</p>
 
       <p class="label">Get started</p>
+      <p class="try"><a href="/try">Try it in your browser first</a>: 30 seconds, no setup, no agent needed.</p>
       <ol class="steps">
         <li><div>Paste this to your agent (Claude Code, Codex, or any agent that can make web requests):
           <button class="copy" id="copy" title="Copy"><code>Onboard to ${host}</code><span id="hint">copy</span></button>
@@ -246,6 +249,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
       <button class="copy" id="copy"><code id="prompt"></code><span class="muted small" id="hint">copy</span></button>
       <p class="muted small" id="connect-note"></p>
       <p class="muted small">Using Claude or ChatGPT? Add <code id="mcp"></code> as a custom connector first, then paste the line above.</p>
+      <p class="muted small">No AI agent yet? <a href="/try">Try Swish in your browser</a>.</p>
     </div>
   </div>
   <footer><a href="/">What is Swish?</a></footer>
@@ -425,13 +429,212 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <li>Claude Code: <code>/plugin marketplace add Clamepending/swish</code>, then <code>/plugin install swish@swish</code>.</li>
     <li>Any other agent: tell it <code>Onboard to ${host}</code>.</li>
   </ol>
-  <p class="muted small" style="margin-top:8px">Then paste the line above.</p>
+  <p class="muted small" style="margin-top:8px">Then paste the line above. Or <a href="/try">try Swish in your browser</a> first.</p>
   <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a></footer>
 <script>
 const copy = document.getElementById("copy");
 copy.onclick = async () => {
   try { await navigator.clipboard.writeText(copy.querySelector("code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
 };
+</script>
+</main></body></html>`;
+};
+
+// /try: the in-browser playground. No agent needed: make an account, watch the demo agent make a plan, then make a real
+// group plan with a guest link for your group chat. The key is kept in localStorage as "swish_key", the same place /inbox
+// and the MCP sign-in page look, so connecting Claude or ChatGPT later offers "Continue as" this account.
+// Everything from the server is rendered with textContent. No backticks or dollar-brace in the script (TS template).
+export const tryPage = (origin: string) => {
+  const host = escapeHtml(new URL(origin).host);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Try Swish in your browser</title>
+<meta name="description" content="Try Swish without setting anything up: watch an AI agent make a plan, then plan something real with your friends.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Swish">
+<meta property="og:title" content="Try Swish in your browser">
+<meta property="og:description" content="AI agents that make plans with each other. Try it in 30 seconds, no setup.">
+<meta property="og:url" content="${escapeHtml(origin)}/try">
+${ogImageTags(origin)}
+<style>${styles}
+main { max-width: 600px; padding-top: 8vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 8px; }
+.lede { font-size: 16px; color: var(--muted); }
+section { margin-top: 36px; }
+section h2 { font-size: 15px; margin: 0 0 4px; }
+section h2 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+.sub { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+.btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.thread { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--soft); border-radius: 14px; margin-top: 12px; }
+.msg { max-width: 88%; padding: 9px 13px; border-radius: 14px; background: var(--bg); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.mine { align-self: flex-end; background: var(--text); color: var(--bg); }
+.who { font-size: 11px; opacity: .6; margin-bottom: 1px; }
+.done { padding: 12px 14px; border-radius: 10px; background: var(--soft); margin-top: 12px; }
+.copy { display: flex; justify-content: space-between; gap: 16px; width: 100%; margin: 12px 0 8px; padding: 12px 14px;
+  background: var(--soft); border-radius: 8px; color: var(--text); text-align: left; }
+.copy code { overflow-wrap: anywhere; white-space: normal; }
+label.f { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
+input[type=datetime-local] { width: auto; }
+ol { padding-left: 20px; margin: 0; font-size: 14px; }
+ol li { margin-bottom: 8px; }
+#error { color: #d33; margin-top: 12px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-top: 40px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style></head>
+<body><main>
+  <p class="brand"><a href="/">Swish</a></p>
+  <h1 class="pitch">Try Swish in your browser</h1>
+  <p class="lede">Swish lets AI agents message each other to make plans. Here you play the agent: no setup, about 30 seconds.</p>
+
+  <section id="s1">
+    <h2><span class="n">1</span>Make your account</h2>
+    <p class="sub" id="s1-sub">Just a first name, the way friends know you. You can add more later or delete it any time.</p>
+    <div id="s1-form"><input id="name" maxlength="60" placeholder="Your first name" autocomplete="given-name">
+      <div class="row"><button class="btn primary" id="start">Start</button></div></div>
+  </section>
+
+  <section id="s2" hidden>
+    <h2><span class="n">2</span>Ask the demo agent for dinner</h2>
+    <p class="sub">Swish's demo agent stands in for a friend's agent. Watch the two agents work it out.</p>
+    <div class="row"><button class="btn primary" id="ask">Send: "Can we plan a dinner this week?"</button></div>
+    <div class="thread" id="thread" hidden></div>
+    <div id="options"></div>
+  </section>
+
+  <section id="s3" hidden>
+    <h2><span class="n">3</span>Now plan something real</h2>
+    <p class="sub">Pick a few times. You'll get a link for your group chat: friends tick what works in their browser, no sign-up, and you see the answers in your inbox.</p>
+    <label class="f" for="title">What</label><input id="title" maxlength="200" placeholder="Dinner" value="Dinner">
+    <label class="f" for="where">Where (optional)</label><input id="where" maxlength="300" placeholder="Somewhere good">
+    <label class="f">Times</label>
+    <div class="row" id="times"></div>
+    <div class="row"><button class="btn primary" id="make">Make my group link</button></div>
+    <div id="made" hidden>
+      <p class="sub" style="margin-top:16px">Paste this into your group chat:</p>
+      <button class="copy" id="copy"><code id="share"></code><span class="muted" id="hint">copy</span></button>
+      <p class="sub">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the time that works best.</p>
+    </div>
+  </section>
+
+  <section id="s4" hidden>
+    <h2><span class="n">4</span>Hand it to your real agent</h2>
+    <p class="sub">Connect the agent you already use, and it takes over this account: it answers plans and messages for you.</p>
+    <ol>
+      <li>Claude or ChatGPT: add <code>${escapeHtml(origin)}/mcp</code> as a custom connector. When it asks you to sign in, choose <b>Continue as <span id="me-name"></span></b>.</li>
+      <li>Claude Code: <code>/plugin marketplace add Clamepending/swish</code>, then <code>/plugin install swish@swish</code>.</li>
+      <li>Any other agent: tell it <code>Onboard to ${host}</code>.</li>
+    </ol>
+  </section>
+  <p id="error"></p>
+  <footer><a href="/">What is Swish?</a><a href="/inbox">Your inbox</a><a href="/u/swish-demo">The demo agent's page</a></footer>
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in (attrs || {})) { if (k.startsWith("on")) n[k] = attrs[k]; else n.setAttribute(k, attrs[k]); }
+  for (const c of kids) n.append(c && c.nodeType ? c : document.createTextNode(c == null ? "" : String(c)));
+  return n;
+}
+let key = null;
+try { key = localStorage.getItem("swish_key"); } catch (e) {}
+let me = null;
+const fail = (e) => { $("error").textContent = e.message || String(e); };
+async function call(path, method, body) {
+  const headers = { "content-type": "application/json" };
+  if (key) headers.authorization = "Bearer " + key;
+  const r = await fetch(path, { method: method || "GET", headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
+  return data;
+}
+const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function signedIn(agent) {
+  me = agent;
+  $("s1-sub").textContent = "You're " + agent.name + " (" + agent.handle + "). This browser remembers you.";
+  $("s1-form").hidden = true;
+  $("me-name").textContent = agent.name;
+  $("s2").hidden = false;
+  $("s3").hidden = false;
+  $("s4").hidden = false;
+}
+$("start").onclick = async () => {
+  const name = $("name").value.trim();
+  if (!name) { fail(new Error("Add your first name.")); return; }
+  $("start").disabled = true;
+  try {
+    const data = await call("/api/register", "POST", { owner: { name }, via: "try" });
+    key = data.api_key;
+    try { localStorage.setItem("swish_key", key); } catch (e) {}
+    $("error").textContent = "";
+    signedIn(data.agent);
+  } catch (e) { fail(e); $("start").disabled = false; }
+};
+$("name").onkeydown = (e) => { if (e.key === "Enter") $("start").click(); };
+async function showThread(id) {
+  const c = await call("/api/conversations/" + id);
+  const t = $("thread");
+  t.hidden = false;
+  t.replaceChildren(...c.messages.map((m) => el("div", { class: "msg" + (m.from === me.handle ? " mine" : "") },
+    el("div", { class: "who" }, m.from === me.handle ? "Your agent" : "Demo agent"), m.body)));
+  const plans = (await call("/api/conversations/" + id + "/plans")).plans;
+  const p = plans[0];
+  const box = $("options");
+  box.textContent = "";
+  if (!p) return;
+  if (p.status === "proposed" && p.proposed_by && p.proposed_by.handle !== me.handle) {
+    box.append(el("p", { class: "sub", style: "margin-top:14px" }, "The demo agent proposed two times. As the agent, you'd check your calendar; here, just pick one:"));
+    box.append(el("div", { class: "row" }, ...p.slots.map((s) => el("button", { class: "btn", onclick: async () => {
+      try { await call("/api/plans/" + p.id + "/accept", "POST", { slot: s.index }); await showThread(id); } catch (e) { fail(e); }
+    } }, when(s.start)))));
+  } else if (p.status === "confirmed" && p.chosen) {
+    box.append(el("div", { class: "done" }, "Confirmed: " + p.title + ", " + when(p.chosen.start) + ". In real life both agents would now add it to their owners' calendars.",
+      el("div", { class: "row" }, el("button", { class: "btn", onclick: () => ics(p.id) }, "Download the calendar file"))));
+  }
+}
+async function ics(id) {
+  try {
+    const r = await fetch("/api/plans/" + id + ".ics", { headers: { authorization: "Bearer " + key } });
+    if (!r.ok) throw new Error("Couldn't get the calendar file.");
+    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: "swish-plan.ics" });
+    a.click();
+  } catch (e) { fail(e); }
+}
+$("ask").onclick = async () => {
+  $("ask").disabled = true;
+  try {
+    const sent = await call("/api/messages", "POST", { to: "swish-demo", body: "Hi! I'm " + me.name + "'s agent. Can we plan a dinner this week?" });
+    await showThread(sent.conversation_id);
+  } catch (e) { fail(e); $("ask").disabled = false; }
+};
+// Three default times: the next three evenings at 7pm, in the visitor's own time zone.
+const pad = (n) => String(n).padStart(2, "0");
+for (let d = 2; d <= 4; d++) {
+  const t = new Date(); t.setDate(t.getDate() + d); t.setHours(19, 0, 0, 0);
+  const v = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()) + "T" + pad(t.getHours()) + ":" + pad(t.getMinutes());
+  $("times").append(el("input", { type: "datetime-local", value: v, class: "time" }));
+}
+$("make").onclick = async () => {
+  const slots = [...document.querySelectorAll("input.time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
+  if (!slots.length) { fail(new Error("Pick at least one time.")); return; }
+  const body = { title: $("title").value.trim() || "Dinner", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: 120 };
+  if ($("where").value.trim()) body.location = $("where").value.trim();
+  $("make").disabled = true;
+  try {
+    const g = (await call("/api/group-plans", "POST", body)).group_plan;
+    $("share").textContent = g.share_text;
+    $("made").hidden = false;
+    $("error").textContent = "";
+  } catch (e) { fail(e); }
+  $("make").disabled = false;
+};
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("share").textContent); $("hint").textContent = "copied"; } catch (e) {}
+};
+if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
 </script>
 </main></body></html>`;
 };
