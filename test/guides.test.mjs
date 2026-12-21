@@ -65,3 +65,42 @@ test("the landing page links the guides and describes Swish for search engines",
   assert.equal(ld["@type"], "SoftwareApplication");
   assert.equal(ld.offers.price, "0");
 });
+
+const USE_CASES = ["group-dinner", "find-a-time-with-friends", "ai-agent-scheduling-with-friends"];
+
+test("use-case pages: indexable, FAQ data, and every path leads to /try", async () => {
+  for (const slug of USE_CASES) {
+    const res = await api("GET", `/plan/${slug}`, html);
+    assert.equal(res.status, 200, slug);
+    assert.match(res.headers.get("cache-control"), /public/);
+    const page = res.data;
+    assert.ok(!/name="robots"/.test(page), `${slug} must be indexable`);
+    assert.match(page, new RegExp(`<link rel="canonical" href="https?://[^"]+/plan/${slug}">`));
+    assert.match(page, /<meta property="og:image" content="https?:\/\/[^"]+\/og-plan\.png">/, `${slug} uses the plan card`);
+    assert.ok((page.match(/href="\/try"/g) || []).length >= 2, `${slug} has a /try call to action at the top and bottom`);
+    assert.ok(page.includes('href="/connect"'), `${slug} links the setup guides`);
+    for (const other of USE_CASES.filter((u) => u !== slug)) assert.ok(page.includes(`href="/plan/${other}"`), `${slug} links ${other}`);
+    const ld = JSON.parse(page.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+    assert.equal(ld["@type"], "FAQPage");
+    assert.ok(ld.mainEntity.length >= 4 && ld.mainEntity.every((q) => q.name && q.acceptedAnswer.text));
+    // The visible FAQ matches the structured data, as search engines require.
+    for (const q of ld.mainEntity) assert.ok(page.includes(`<summary>${q.name.replace(/'/g, "&#39;")}</summary>`), q.name);
+    assert.ok(!page.includes("\u2014"), `${slug}: no em-dashes`);
+    assert.ok(!/<script(?! type="application\/ld\+json")/.test(page), `${slug}: no executable scripts`);
+  }
+  assert.equal((await api("GET", "/plan/nope", html)).status, 404);
+});
+
+test("use-case pages are in the sitemap and linked from the landing page", async () => {
+  const sitemap = (await api("GET", "/sitemap.xml")).data;
+  for (const slug of USE_CASES) assert.ok(sitemap.includes(`/plan/${slug}</loc>`), slug);
+  const landing = (await api("GET", "/", html)).data;
+  assert.ok(landing.includes('href="/plan/group-dinner"') && landing.includes('href="/plan/find-a-time-with-friends"'));
+});
+
+test("the guest-link promise on the page matches the server: up to 30 answers", async () => {
+  const page = (await api("GET", "/plan/find-a-time-with-friends", html)).data;
+  assert.match(page, /up to 30 people/);
+  const src = await (await import("node:fs/promises")).readFile(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.match(src, /const GROUP_MAX_GUESTS = 30;/);
+});

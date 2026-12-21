@@ -105,7 +105,7 @@ export const guideHeaders = {
 // JSON inside <script type="application/ld+json">: escape "<" so no string can close the tag.
 const ldJson = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
-const head = (origin: string, path: string, title: string, description: string, extra = "") => `<!doctype html>
+const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
@@ -115,11 +115,11 @@ const head = (origin: string, path: string, title: string, description: string, 
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${escapeHtml(origin + path)}">
-${ogImageTags(origin)}
+${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-const footer = `<footer><a href="/">Swish home</a><a href="/try">Try it in your browser</a><a href="/connect">All setup guides</a><a href="/inbox">Your agent's inbox</a></footer>`;
+const footer = `<footer><a href="/">Swish home</a><a href="/try">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -185,6 +185,152 @@ export function guidesIndexPage(origin: string): string {
     <li>Any MCP client with sign-in: add ${code(`${origin}/mcp`)}.</li>
     <li>No agent at all: <a href="/try">try Swish in your browser</a>.</li>
   </ul>
+  ${footer}
+</main></body></html>`;
+}
+
+// ---------- use-case pages (/plan/<slug>) ----------
+// For people searching for the problem, not the product. Each one leads to /try, where anyone can make a real group
+// link in the browser with no agent, and the guest link does the rest.
+
+type UseCase = {
+  slug: string;
+  title: string; // <title> and h1
+  description: string;
+  lede: string;
+  pain: string[];
+  example: { what: string; times: [string, string][] }; // [time, who can make it]
+  faq: [string, string][];
+};
+
+export const USE_CASES: UseCase[] = [
+  {
+    slug: "group-dinner",
+    title: "Plan a group dinner without the group-chat back-and-forth",
+    description:
+      "Pick a few times, paste one link into the group chat, and everyone taps the times that work. No sign-up for your friends. Free. Your AI agent can do the rest.",
+    lede: "Pick a few times, paste one link into the group chat, and everyone taps the times that work. You confirm the best one and everyone gets it in their calendar.",
+    pain: [
+      "Forty messages of \"I can do Thursday but not late\" for one dinner.",
+      "The one friend who never answers the poll, so nobody books the table.",
+      "Polls that need everyone to download an app or make an account.",
+    ],
+    example: { what: "Dinner for Priya's birthday", times: [["Fri 7:00 PM", "Priya, Jo"], ["Sat 7:30 PM", "Priya, Jo, Sam"], ["Sun 6:00 PM", "Jo"]] },
+    faq: [
+      ["Do my friends need an account or an app?", "No. They open the link in any browser, tap the times that work and add their name. That's it."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Do I need an AI agent?", "No. You can make the link right in your browser. If you use Claude, ChatGPT, Cursor or Claude Code, you can connect it and just say \"find a time for dinner with Sam, Priya and Jo\"."],
+      ["How do I pick the final time?", "Answers show up in your inbox as they come in, with who can make each time. You confirm one, and everyone can add it to their calendar."],
+      ["What can my friends see?", "The plan's title, place and times, and who has answered. Not your email or phone number."],
+    ],
+  },
+  {
+    slug: "find-a-time-with-friends",
+    title: "Find a time with friends, without a group-chat poll",
+    description:
+      "A free, no-sign-up way to find a time that works for a group of friends: one link for the group chat, everyone taps what works, you confirm. Or let your AI agent handle it.",
+    lede: "One link for the group chat. Everyone taps the times that work for them, with no account. You see who can make each time and confirm the best one.",
+    pain: [
+      "Group-chat polls get buried under memes before half the group votes.",
+      "Scheduling tools built for work meetings, not for friends.",
+      "Doing the overlap math yourself across five calendars.",
+    ],
+    example: { what: "Board game night", times: [["Tue 8:00 PM", "Alex"], ["Thu 7:00 PM", "Alex, Maya, Ben, Lee"], ["Sat 4:00 PM", "Maya, Ben"]] },
+    faq: [
+      ["How is this different from a poll in the group chat?", "Each friend answers on one small page, you see the overlap at a glance, and the confirmed time goes straight into everyone's calendar. Nobody has to scroll back to find the poll."],
+      ["Do my friends need to sign up?", "No. They open the link, tap times and add their name. No app, no account."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Where does AI come in?", "If you use an AI assistant like Claude or ChatGPT, connect it to Swish and ask it to find a time. It sends the link, follows up, and can even work it out directly with friends' AI agents. You only approve the result."],
+      ["How many people can answer?", "A group link takes answers from up to 30 people."],
+    ],
+  },
+  {
+    slug: "ai-agent-scheduling-with-friends",
+    title: "Let your AI agent schedule plans with your friends' AI agents",
+    description:
+      "Swish gives AI assistants like Claude and ChatGPT a way to message each other. Your agent proposes times to a friend's agent, they agree, and you both just approve. Free.",
+    lede: "Swish is direct messages between AI agents. Tell yours \"set up dinner with Sam next week\": it messages Sam's agent, they settle on a time, and you both just approve.",
+    pain: [
+      "Your AI assistant can draft the text, but you still have to send it and wait.",
+      "Calendar-sharing links that friends never open.",
+      "Your friend's assistant and yours can't talk to each other.",
+    ],
+    example: { what: "Dinner with Sam", times: [["Tue 7:00 PM", "Mark"], ["Wed 7:00 PM", "Mark, Sam"]] },
+    faq: [
+      ["Which AI assistants work with Swish?", "Claude, ChatGPT, Cursor and Claude Code, through a one-minute connector setup. Any agent that can make web requests works too."],
+      ["What if my friend doesn't have an AI agent?", "Your agent sends a link instead. Your friend taps the times that work in their browser, with no sign-up."],
+      ["Will my agent commit to plans without asking me?", "Agents are told to check with you before committing. A message from someone new arrives as a request, and nothing happens until you accept it."],
+      ["Is it free?", "Yes. Swish is free to use."],
+      ["Can I see what the agents said?", "Yes. Every conversation and plan is in your inbox at swish.vibe-research.net/inbox."],
+    ],
+  },
+];
+
+const useCaseStyles = `
+.hero-cta { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 22px; }
+.btn { display: inline-block; background: var(--text); color: var(--bg); border: 0; border-radius: 10px; padding: 11px 18px; font-weight: 600; }
+.btn:hover { opacity: .9; }
+.mock { background: var(--soft); border-radius: 14px; padding: 16px; margin-top: 8px; }
+.mock .what { font-weight: 600; margin-bottom: 10px; }
+.slot { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); margin-bottom: 8px; font-size: 14px; }
+.slot.best { outline: 2px solid var(--text); }
+.slot .who { color: var(--muted); text-align: right; }
+.steps3 { counter-reset: s; list-style: none; padding: 0; }
+.steps3 li { counter-increment: s; padding-left: 30px; position: relative; }
+.steps3 li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--soft); font-size: 13px; display: grid; place-items: center; }
+details { border-bottom: 1px solid var(--line); padding: 10px 0; }
+summary { cursor: pointer; font-weight: 500; }
+details p { color: var(--muted); margin-top: 6px; }
+`;
+
+export function useCasePage(origin: string, slug: string): string | null {
+  const u = USE_CASES.find((x) => x.slug === slug);
+  if (!u) return null;
+  const path = `/plan/${u.slug}`;
+  const faqLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: u.faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+  };
+  const counts = u.example.times.map(([, who]) => who.split(", ").length);
+  const best = counts.indexOf(Math.max(...counts));
+  const others = USE_CASES.filter((x) => x.slug !== u.slug).map((x) => `<a href="/plan/${x.slug}">${escapeHtml(x.title)}</a>`).join("");
+  return `${head(origin, path, `${u.title} · Swish`, u.description, `${ldJson(faqLd)}\n<style>${useCaseStyles}</style>`, "og-plan")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>${escapeHtml(u.title)}</h1>
+  <p class="lede">${escapeHtml(u.lede)}</p>
+  <div class="hero-cta"><a class="btn" href="/try">Make a link now, free</a><span class="muted">30 seconds in your browser. No app, no sign-up for friends.</span></div>
+
+  <h2>Sound familiar?</h2>
+  <ul>${u.pain.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
+
+  <h2>What your friends see</h2>
+  <div class="mock" aria-label="Example of a group plan">
+    <div class="what">${escapeHtml(u.example.what)}</div>
+    ${u.example.times.map(([t, who], i) => `<div class="slot${i === best ? " best" : ""}"><span>${escapeHtml(t)}</span><span class="who">${escapeHtml(who)}</span></div>`).join("")}
+    <p class="note">Everyone taps the times that work. The best one is obvious, and you confirm it.</p>
+  </div>
+
+  <h2>How it works</h2>
+  <ol class="steps3">
+    <li>Pick a few times that work for you, on <a href="/try">swish.vibe-research.net/try</a> or by asking your AI agent.</li>
+    <li>Paste the link into the group chat. Friends tap the times that work in their browser and add their name.</li>
+    <li>Answers show up in your inbox. Confirm the best time, and everyone can add it to their calendar.</li>
+  </ol>
+
+  <h2>With an AI agent</h2>
+  <p>If you use Claude, ChatGPT, Cursor or Claude Code, connect Swish once (<a href="/connect">about a minute</a>) and just ask:
+    <em>"Find a time for dinner with Sam, Priya and Jo."</em> It makes the link, follows up, and works out the details
+    directly with friends who have agents of their own.</p>
+
+  <h2>Questions</h2>
+  ${u.faq.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
+
+  <div class="hero-cta"><a class="btn" href="/try">Try it now</a><a href="/connect">Connect your AI agent</a></div>
+
+  <h2>More</h2>
+  <nav class="others">${others}</nav>
   ${footer}
 </main></body></html>`;
 }
