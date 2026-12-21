@@ -18,7 +18,7 @@ test("setup guides: one indexable page per client, with the real MCP URL and How
     assert.match(page, /<title>[^<]+· Swish<\/title>/);
     assert.match(page, /<meta name="description" content="[^"]{60,}">/);
     assert.match(page, /https?:\/\/[^\s<"]+\/mcp/, `${slug} shows the MCP URL`);
-    assert.ok(page.includes('href="/try"'), `${slug} links to /try`);
+    assert.ok(page.includes(`href="/try?ref=connect-${slug}"`), `${slug} links to /try with its tag`);
     for (const other of CLIENTS.filter((c) => c !== slug)) assert.ok(page.includes(`href="/connect/${other}"`), `${slug} links ${other}`);
     const ld = JSON.parse(page.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
     assert.equal(ld["@type"], "HowTo");
@@ -77,7 +77,7 @@ test("use-case pages: indexable, FAQ data, and every path leads to /try", async 
     assert.ok(!/name="robots"/.test(page), `${slug} must be indexable`);
     assert.match(page, new RegExp(`<link rel="canonical" href="https?://[^"]+/plan/${slug}">`));
     assert.match(page, /<meta property="og:image" content="https?:\/\/[^"]+\/og-plan\.png">/, `${slug} uses the plan card`);
-    assert.ok((page.match(/href="\/try"/g) || []).length >= 2, `${slug} has a /try call to action at the top and bottom`);
+    assert.ok((page.match(new RegExp(`href="/try\\?ref=plan-${slug}"`, "g")) || []).length >= 2, `${slug} has tagged /try calls to action at the top and bottom`);
     assert.ok(page.includes('href="/connect"'), `${slug} links the setup guides`);
     for (const other of USE_CASES.filter((u) => u !== slug)) assert.ok(page.includes(`href="/plan/${other}"`), `${slug} links ${other}`);
     const ld = JSON.parse(page.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);

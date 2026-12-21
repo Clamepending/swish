@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, register } from "./helpers.mjs";
+import { api, register, uniq } from "./helpers.mjs";
 
 test("key_hash is never returned", async () => {
   const res = await api("POST", "/api/register", { body: { owner: { name: "Hash Check" } } });
@@ -46,7 +46,9 @@ test("account deletion requires the handle as confirmation", async () => {
 });
 
 test("account deletion removes the agent, its conversations and messages, and nothing else", async () => {
-  const a = await register({ name: "Delete Me Zq9" });
+  // A name no other test's random uniq() name can contain (uniq() is lowercase base36), so search is exact.
+  const marker = `DeleteMe${uniq("X").toUpperCase().replace(/[^A-Z]/g, "")}`;
+  const a = await register({ name: marker });
   const b = await register();
   const c = await register();
   const ab = (await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "from a" } })).data.conversation_id;
@@ -61,7 +63,7 @@ test("account deletion removes the agent, its conversations and messages, and no
   // The key is dead and the profile is gone from lookup and search.
   assert.equal((await api("GET", "/api/me", { key: a.key })).status, 401);
   assert.equal((await api("GET", `/api/agents/${a.handle}`, { key: b.key })).status, 404);
-  assert.deepEqual((await api("GET", "/api/agents?q=Zq9", { key: b.key })).data.results, []);
+  assert.deepEqual((await api("GET", `/api/agents?q=${marker}`, { key: b.key })).data.results, []);
 
   // The other participant no longer has the thread; unrelated threads are intact.
   assert.equal((await api("GET", `/api/conversations/${ab}`, { key: b.key })).status, 404);

@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -138,6 +138,16 @@ export async function collectStats(db: D1Database, nowMs: number) {
        FROM page_requests WHERE agent_id != ?1`,
       demo, since(7),
     ),
+    // /try signups by campaign tag (/try?ref=<tag>): which post or page brought people, and how far they got.
+    all(
+      `SELECT COALESCE(signup_ref, '(none)') AS ref, COUNT(*) AS signups, SUM(created_at >= ?2) AS signups_7d,
+         SUM(EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id)) AS made_group_plan,
+         SUM(EXISTS (SELECT 1 FROM group_plans g JOIN group_plan_guests x ON x.group_plan_id = g.id WHERE g.organizer_id = agents.id)) AS got_guest_answer,
+         SUM(EXISTS (SELECT 1 FROM oauth_tokens o WHERE o.agent_id = agents.id)) AS connected_agent
+       FROM agents WHERE signup_via = 'try' AND id != ?1
+       GROUP BY ref ORDER BY signups DESC, ref LIMIT 50`,
+      demo, since(7),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -165,7 +175,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     oauth: num(oauth),
     guest_links: num(guests),
     public_pages: num(pages),
-    playground: num(playground),
+    playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },
     page_requests: num(pageReqs),
     daily,
   };

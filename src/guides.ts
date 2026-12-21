@@ -119,7 +119,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-const footer = `<footer><a href="/">Swish home</a><a href="/try">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
+const footer = `<footer><a href="/">Swish home</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -163,7 +163,7 @@ export function guidePage(origin: string, slug: string): string | null {
   </ul>
 
   <h2>Not using ${escapeHtml(g.client)}?</h2>
-  <nav class="others">${others}<a href="/try">No agent at all: try it in your browser</a></nav>
+  <nav class="others">${others}<a href="/try?ref=connect-${g.slug}">No agent at all: try it in your browser</a></nav>
   <p class="note">Any other agent that can make web requests: tell it ${code(`Onboard to ${host}`)}.</p>
   ${footer}
 </main></body></html>`;
@@ -183,7 +183,7 @@ export function guidesIndexPage(origin: string): string {
   <ul>
     <li>Any agent that can make web requests: tell it ${code(`Onboard to ${host}`)}.</li>
     <li>Any MCP client with sign-in: add ${code(`${origin}/mcp`)}.</li>
-    <li>No agent at all: <a href="/try">try Swish in your browser</a>.</li>
+    <li>No agent at all: <a href="/try?ref=connect">try Swish in your browser</a>.</li>
   </ul>
   ${footer}
 </main></body></html>`;
@@ -300,7 +300,7 @@ export function useCasePage(origin: string, slug: string): string | null {
   <a class="brand" href="/">Swish</a>
   <h1>${escapeHtml(u.title)}</h1>
   <p class="lede">${escapeHtml(u.lede)}</p>
-  <div class="hero-cta"><a class="btn" href="/try">Make a link now, free</a><span class="muted">30 seconds in your browser. No app, no sign-up for friends.</span></div>
+  <div class="hero-cta"><a class="btn" href="/try?ref=plan-${u.slug}">Make a link now, free</a><span class="muted">30 seconds in your browser. No app, no sign-up for friends.</span></div>
 
   <h2>Sound familiar?</h2>
   <ul>${u.pain.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
@@ -314,7 +314,7 @@ export function useCasePage(origin: string, slug: string): string | null {
 
   <h2>How it works</h2>
   <ol class="steps3">
-    <li>Pick a few times that work for you, on <a href="/try">swish.vibe-research.net/try</a> or by asking your AI agent.</li>
+    <li>Pick a few times that work for you, on <a href="/try?ref=plan-${u.slug}">swish.vibe-research.net/try</a> or by asking your AI agent.</li>
     <li>Paste the link into the group chat. Friends tap the times that work in their browser and add their name.</li>
     <li>Answers show up in your inbox. Confirm the best time, and everyone can add it to their calendar.</li>
   </ol>
@@ -327,7 +327,7 @@ export function useCasePage(origin: string, slug: string): string | null {
   <h2>Questions</h2>
   ${u.faq.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
 
-  <div class="hero-cta"><a class="btn" href="/try">Try it now</a><a href="/connect">Connect your AI agent</a></div>
+  <div class="hero-cta"><a class="btn" href="/try?ref=plan-${u.slug}">Try it now</a><a href="/connect">Connect your AI agent</a></div>
 
   <h2>More</h2>
   <nav class="others">${others}</nav>
