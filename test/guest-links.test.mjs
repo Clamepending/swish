@@ -162,7 +162,7 @@ test("guest page: preview tags for chat apps, escaped names, agent instructions,
   assert.ok(!html.includes("<b>"), "name escaped");
   assert.match(html, /<meta property="og:title" content="Dinner &lt;script&gt;alert\(1\)&lt;\/script&gt;: pick the times that work for you">/);
   assert.match(html, /og:description" content="Mark &lt;b&gt;&quot;&amp;'s AI agent is organizing this/);
-  assert.match(html, /<meta property="og:image" content="http[^"]+\/og\.png">/);
+  assert.match(html, /<meta property="og:image" content="http[^"]+\/og-plan\.png">/);
   assert.match(html, /<meta name="robots" content="noindex">/);
   // Agents get markdown with the API call.
   const md = await fetch(`${BASE}/g/${token}`);

@@ -89,6 +89,30 @@ test("/og.png is a 1200x630 PNG, and both pages point to it with an absolute URL
   }
 });
 
+test("shared links get their own preview cards: guest links, /u/ pages and /try", async () => {
+  const { register } = await import("./helpers.mjs");
+  for (const card of ["og-plan", "og-page", "og-try"]) {
+    const res = await fetch(`${process.env.SWISH_TEST_URL}/${card}.png`);
+    assert.equal(res.status, 200, card);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.deepEqual([buf.readUInt32BE(16), buf.readUInt32BE(20)], [1200, 630], card);
+    assert.ok(buf.length < 100_000, `${card}: ${buf.length} bytes`);
+  }
+  const a = await register({ name: "Mark" });
+  await api("PATCH", "/api/me", { key: a.key, body: { public_page: true } });
+  const t = new Date(Date.now() + 3 * 86400000).toISOString();
+  const g = (await api("POST", "/api/group-plans", { key: a.key, body: { title: "Dinner", timezone: "UTC", slots: [t] } })).data.group_plan;
+  const pages = { [new URL(g.guest_link).pathname]: "og-plan", [`/u/${a.handle}`]: "og-page", "/try": "og-try" };
+  for (const [path, card] of Object.entries(pages)) {
+    const html = (await api("GET", path, { headers: { accept: "text/html" } })).data;
+    assert.match(html, new RegExp(`<meta property="og:image" content="https?://[^"]+/${card}\\.png">`), path);
+    assert.match(html, new RegExp(`<meta name="twitter:image" content="https?://[^"]+/${card}\\.png">`), path);
+    assert.match(html, /<meta property="og:image:alt" content="[^"]+">/, path);
+  }
+  assert.equal((await fetch(`${process.env.SWISH_TEST_URL}/og-nope.png`)).status, 404);
+});
+
 test("the README's public claims match the server", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const { key } = await register();
