@@ -1053,9 +1053,10 @@ function groupCard(g) {
       tally.append(el("div", { class: "row" + (best.has(s.index) ? " best" : "") },
         el("div", {}, el("strong", {}, s.local), el("span", { class: "sub" }, " · " + s.count + " of " + answered + (s.available.length ? ": " + s.available.join(", ") : ""))),
         el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => act(
-          "Confirm " + g.title + " for " + s.local + "? Everyone in the group will be told" + (s.count < answered ? ", including the " + (answered - s.count) + " who didn't pick this time." : "."),
+          "Confirm " + g.title + " for " + s.local + "?" + (s.count < answered ? " " + (answered - s.count) + " of the people who answered didn't pick this time." : "") +
+            (g.members.length ? " Friends' agents are told right away." : "") + (g.guest_link ? " Then send the group the final time (the message is ready for you)." : ""),
           () => call("/api/group-plans/" + g.id + "/confirm", "POST", { slot: s.index }),
-          "Confirmed " + g.title + ": " + s.local + ". Everyone has been told.") }, "Confirm this time")));
+          "Confirmed " + g.title + ": " + s.local + "." + (g.guest_link ? " Now tell the group: the message is ready below." : "")) }, "Confirm this time")));
     }
     card.append(tally);
     card.append(el("div", { class: "sub answers" }, g.members.map((m) =>
@@ -1069,6 +1070,15 @@ function groupCard(g) {
     }
   } else if (g.status === "confirmed" && g.chosen) {
     card.append(el("div", { class: "note" }, g.chosen.local), el("div", { class: "sub" }, "Going: " + [g.organizer ? g.organizer.name : ""].concat(g.chosen.available).join(", ")));
+    // Friends who answered by link aren't messaged by Swish: the organizer sends them the final time in one tap.
+    if (g.announce_text) {
+      const copyIt = el("button", { class: "btn", onclick: async (ev) => {
+        try { await navigator.clipboard.writeText(g.announce_text); ev.target.textContent = "Copied"; } catch (e) { fail(e); }
+      } }, "Copy message");
+      card.append(el("div", { class: "sub" }, "Tell the group. Friends who answered through the link only see the final time when they open it again:"),
+        el("div", { class: "share" }, g.announce_text),
+        el("div", { class: "actions" }, ...shareButtons(g.announce_text), copyIt));
+    }
     actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(g, "group") }, "Add to calendar (.ics)"));
   }
   if (organizer && (g.status === "open" || g.status === "confirmed")) {
