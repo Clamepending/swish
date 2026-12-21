@@ -87,11 +87,13 @@ test("use-case pages: indexable, FAQ data, and every path leads to /try", async 
     // The visible FAQ matches the structured data, as search engines require.
     for (const q of ld.mainEntity) assert.ok(page.includes(`<summary>${q.name.replace(/'/g, "&#39;")}</summary>`), q.name);
     assert.ok(!page.includes("\u2014"), `${slug}: no em-dashes`);
-    // Exactly one executable script: the inline group-link widget, which follows the page script rules.
+    // Two executable scripts: the inline group-link widget and the one-tap feedback prompt, both following the
+    // page script rules.
     const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-    assert.equal(scripts.length, 1, `${slug}: one widget script`);
-    assert.ok(!scripts[0].includes("`"), `${slug}: no backticks in the widget script`);
-    assert.ok(scripts[0].includes(`"ref":"plan-${slug}"`), `${slug}: widget signups are tagged`);
+    assert.equal(scripts.length, 2, `${slug}: widget and feedback scripts`);
+    assert.ok(scripts.every((s) => !s.includes("`")), `${slug}: no backticks in page scripts`);
+    assert.ok(scripts.some((s) => s.includes(`"ref":"plan-${slug}"`)), `${slug}: widget signups are tagged`);
+    assert.ok(scripts.some((s) => s.includes(`"page":"plan","context":"${slug}"`)), `${slug}: feedback is tagged with the page`);
     for (const id of ["w-name", "w-title", "w-times", "w-make", "w-wa", "w-sms", "w-native", "w-copy"]) assert.ok(page.includes(`id="${id}"`), `${slug}: #${id}`);
     const csp = res.headers.get("content-security-policy");
     assert.match(csp, /script-src 'unsafe-inline'/);

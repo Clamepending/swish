@@ -21,7 +21,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -157,6 +157,9 @@ export async function collectStats(db: D1Database, nowMs: number) {
        FROM oauth_clients c ORDER BY c.consent_views DESC, c.created_at DESC LIMIT 50`,
       nowMs,
     ),
+    // One-tap "why not?" feedback: counts by page and reason, and the latest 30 with any note or email left.
+    all("SELECT page, reason, COUNT(*) AS n, SUM(created_at > ?1) AS n_7d FROM feedback GROUP BY page, reason ORDER BY n DESC", nowMs - 7 * 86400000),
+    all("SELECT page, context, reason, note, email, created_at FROM feedback ORDER BY created_at DESC LIMIT 30"),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -181,6 +184,14 @@ export async function collectStats(db: D1Database, nowMs: number) {
     group_plans: num(groups),
     demo: num(demoStats),
     webhooks: num(webhooks),
+    feedback: {
+      by_page_reason: feedbackCounts.map((r) => ({ page: String(r.page), reason: String(r.reason), count: Number(r.n), last_7d: Number(r.n_7d ?? 0) })),
+      recent: feedbackRecent.map((r) => ({
+        page: String(r.page), context: r.context == null ? null : String(r.context), reason: String(r.reason),
+        note: r.note == null ? null : String(r.note), email: r.email == null ? null : String(r.email),
+        at: new Date(Number(r.created_at)).toISOString(),
+      })),
+    },
     oauth: {
       ...num(oauth),
       by_client: oauthClients.map((r) => ({
