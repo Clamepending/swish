@@ -461,9 +461,11 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
 // discoveryOnly: the request carried the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list
 // tools, so registries can check the server and read its schema, but it is no account and can call nothing.
 export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch, opts: { discoveryOnly?: boolean } = {}): Promise<Response> {
-  // DNS-rebinding protection required by the spec. Agents (non-browser clients) send no Origin.
-  const origin = req.headers.get("origin");
-  if (origin && origin !== ownOrigin) return reply(rpcError(null, -32600, "Origin not allowed."), 403);
+  // No Origin check. The spec's DNS-rebinding rule protects local servers that trust whoever can reach them. Here,
+  // every request has already presented a bearer token in the Authorization header (src/index.ts rejects anything
+  // else with 401 before this runs), and Swish has no cookies, so a page on another site can't act as anyone.
+  // Browser-based MCP clients and inspectors (Glama's "Try in Browser", MCP Inspector) send their own Origin and must work.
+  void ownOrigin;
 
   if (req.method !== "POST") {
     // No SSE stream and no sessions to delete.

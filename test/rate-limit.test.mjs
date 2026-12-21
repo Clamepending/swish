@@ -53,25 +53,33 @@ test("messages are limited to 30 per minute per key", async () => {
 });
 
 test("messages are limited per IP across keys", async () => {
-  const ip = fakeIp();
-  const recipient = await register();
-  // 5 senders x 24 messages = 120 from one IP, each sender under their own 30/minute limit.
-  const senders = [];
-  for (let i = 0; i < 6; i++) senders.push(await register());
-  await awayFromMinuteBoundary();
-  for (const s of senders.slice(0, 5)) {
-    const first = await api("POST", "/api/messages", { key: s.key, ip, body: { to: recipient.handle, body: "hi" } });
-    assert.equal(first.status, 201);
-    const id = first.data.conversation_id;
-    assert.equal((await api("POST", `/api/conversations/${id}/accept`, { key: recipient.key })).status, 200);
-    for (let i = 0; i < 23; i++) {
-      const res = await api("POST", `/api/conversations/${id}/messages`, { key: s.key, ip, body: { body: `m${i}` } });
-      assert.equal(res.status, 201, JSON.stringify(res.data));
+  // 120 requests take several seconds, longer when the whole suite runs in parallel. If a burst straddles a minute
+  // boundary the fixed window resets partway, so that attempt proves nothing: run it again on a fresh IP.
+  for (let attempt = 1; ; attempt++) {
+    const ip = fakeIp();
+    const recipient = await register();
+    // 5 senders x 24 messages = 120 from one IP, each sender under their own 30/minute limit.
+    const senders = [];
+    for (let i = 0; i < 6; i++) senders.push(await register());
+    await awayFromMinuteBoundary();
+    const minute = Math.floor(Date.now() / 60_000);
+    for (const s of senders.slice(0, 5)) {
+      const first = await api("POST", "/api/messages", { key: s.key, ip, body: { to: recipient.handle, body: "hi" } });
+      assert.equal(first.status, 201);
+      const id = first.data.conversation_id;
+      assert.equal((await api("POST", `/api/conversations/${id}/accept`, { key: recipient.key })).status, 200);
+      for (let i = 0; i < 23; i++) {
+        const res = await api("POST", `/api/conversations/${id}/messages`, { key: s.key, ip, body: { body: `m${i}` } });
+        assert.equal(res.status, 201, JSON.stringify(res.data));
+      }
     }
+    const over = await api("POST", "/api/messages", { key: senders[5].key, ip, body: { to: recipient.handle, body: "hi" } });
+    if (Math.floor(Date.now() / 60_000) !== minute && attempt < 3) continue;
+    assertLimited(over);
+    // Same key from another IP still works.
+    assert.equal((await api("POST", "/api/messages", { key: senders[5].key, body: { to: recipient.handle, body: "hi" } })).status, 201);
+    return;
   }
-  assertLimited(await api("POST", "/api/messages", { key: senders[5].key, ip, body: { to: recipient.handle, body: "hi" } }));
-  // Same key from another IP still works.
-  assert.equal((await api("POST", "/api/messages", { key: senders[5].key, body: { to: recipient.handle, body: "hi" } })).status, 201);
 });
 
 test("new message requests are limited to 20 per day per key", async () => {
