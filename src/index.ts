@@ -863,7 +863,8 @@ function oauthDeps(req: Request, env: Env, origin: string): OAuthDeps {
       return { id: agent.id, handle: agent.handle, name: agent.name };
     },
     agentForCredential: async (credential) => {
-      if (!credential) return null;
+      // An OAuth access token lives an hour; accepting it here would let anyone holding one mint a 90-day grant.
+      if (!credential || credential.startsWith(ACCESS_PREFIX)) return null;
       try {
         const a = await authenticate(new Request(origin, { headers: { authorization: `Bearer ${credential}` } }), env);
         return { id: a.id, handle: a.handle, name: a.name };
