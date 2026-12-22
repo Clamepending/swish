@@ -88,6 +88,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     one(
       `SELECT COUNT(*) AS total, SUM(status = 'open') AS open, SUM(status = 'confirmed') AS confirmed,
          SUM(status = 'cancelled') AS cancelled, SUM(created_at >= ?2) AS created_7d,
+         (SELECT COUNT(*) FROM (SELECT 1 FROM group_plans WHERE organizer_id != ?1 GROUP BY organizer_id HAVING COUNT(*) > 1)) AS repeat_organizers,
          (SELECT COUNT(*) FROM group_plan_members WHERE agent_id != ?1) AS invitations,
          (SELECT COUNT(*) FROM group_plan_members WHERE agent_id != ?1 AND response != 'pending') AS answered
        FROM group_plans WHERE organizer_id != ?1`,
