@@ -14,7 +14,7 @@ test("the friend-scheduling story works end to end, from two brand-new agents to
   assert.equal(r.sam.invite.status, "accepted");
   assert.equal(r.sam.invite.newly_connected, true);
   // Sam's agent was told about the proposal; Mark's agent sees the confirmed plan.
-  assert.match(r.samHome.summary, /1 plan waiting for your answer \(Dinner: Mark & Sam with Mark\)/);
+  assert.match(r.samHome.summary, /1 plan waiting for your answer \("Dinner: Mark & Sam" with "Mark"\)/);
   assert.equal(r.plan.status, "confirmed");
   assert.equal(r.plan.chosen.index, 1);
   assert.deepEqual(r.markHome.upcoming_plans.map((p) => p.id), [r.plan.id]);

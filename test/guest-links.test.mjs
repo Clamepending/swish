@@ -113,11 +113,13 @@ test("a guest connects their own agent and becomes a member of the plan", async 
   assert.match(conn.data.prompt, /Mark's invite/);
   assert.equal((await guest(token, secret, "/connect", {})).data.invite_url, conn.data.invite_url, "one invite per guest");
 
-  // Priya's agent signs up and redeems it: connected to Mark, and now a member with her answer.
+  // Priya's agent signs up and redeems it: a request to Mark; once Mark's agent accepts, she's a member with her answer.
   const priya = await register({ name: "Priya" });
   const code = conn.data.invite_url.split("/i/")[1];
   const red = await api("POST", `/api/invites/${code}/accept`, { key: priya.key });
   assert.equal(red.status, 200, JSON.stringify(red.data));
+  assert.equal(red.data.status, "pending");
+  assert.equal((await api("POST", `/api/conversations/${red.data.conversation_id}/accept`, { key: org.key })).status, 200);
   const mine = (await api("GET", `/api/group-plans/${g.id}`, { key: priya.key })).data.group_plan;
   assert.deepEqual(mine.members.map((m) => [m.name, m.response, m.available]), [["Priya", "available", [1]]]);
   assert.deepEqual(mine.guests, [], "no longer counted twice");
@@ -191,7 +193,8 @@ test("stats count guest links: views, answers, connect requests, conversions", {
   const a = await guest(token, null, "/answer", { name: "A", available: [0] }, base);
   const conn = await guest(token, a.data.guest_secret, "/connect", {}, base);
   const b = await register({}, { base });
-  await api("POST", `/api/invites/${conn.data.invite_url.split("/i/")[1]}/accept`, { base, key: b.key });
+  const red = await api("POST", `/api/invites/${conn.data.invite_url.split("/i/")[1]}/accept`, { base, key: b.key });
+  await api("POST", `/api/conversations/${red.data.conversation_id}/accept`, { base, key: org.key });
   const after = await stats();
   assert.equal(after.page_views, before.page_views + 1);
   assert.equal(after.plans_opened, before.plans_opened + 1);
@@ -206,9 +209,11 @@ test("after answering, a guest is offered to make their own group link (tagged g
   const t = new Date(Date.now() + 3 * 86400000).toISOString();
   const g = (await api("POST", "/api/group-plans", { key: org.key, body: { title: "Picnic", timezone: "UTC", slots: [t] } })).data.group_plan;
   const html = (await api("GET", new URL(g.guest_link).pathname, { headers: { accept: "text/html" } })).data;
-  assert.ok(html.includes('id="host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my own group link"));
+  // The make-a-link widget is right on the page (signups tagged guest-host), with /try as the fallback.
+  assert.ok(html.includes('id="host"') && html.includes('"ref":"guest-host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my group link"));
   assert.ok(html.indexOf('id="host"') < html.indexOf('id="cta"'), "hosting comes before connecting an agent");
-  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(plan\.me\.connected\) return;/, "shown to every guest who answered");
+  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(!\$\("w-name"\)\.value\) \$\("w-name"\)\.value = plan\.me\.name;\s*if \(plan\.me\.connected\) return;/,
+    "shown to every guest who answered, with their name filled in");
   const tryHtml = (await api("GET", "/try", { headers: { accept: "text/html" } })).data;
   assert.match(tryHtml, /if \(ref === "guest-host"\) \{ \$\("s3"\)\.scrollIntoView/);
 });

@@ -52,7 +52,9 @@ test("an owner signs in from the emailed link; the link works once", async () =>
 
   const home = await api("GET", "/api/home", { ...mail, key: session });
   assert.equal(home.status, 200);
-  assert.equal((await api("GET", "/api/me", { ...mail, key: session })).data.agent.handle, a.handle);
+  const meView = (await api("GET", "/api/me", { ...mail, key: session })).data.agent;
+  assert.equal(meView.handle, a.handle);
+  assert.equal(meView.via_session, undefined, "no internal session id in the profile");
   // The owner can act for the agent, e.g. message the demo agent.
   assert.equal((await api("POST", "/api/messages", { ...mail, key: session, body: { to: "swish-demo", body: "hi from the browser" } })).status, 201);
 
@@ -136,4 +138,20 @@ test("without RESEND_API_KEY, email sign-in answers 503 login_unavailable", asyn
   const res = await api("POST", "/api/login", { base: PROD_BASE, body: { email: "someone@example.com" } });
   assert.equal(res.status, 503);
   assert.equal(res.data.code, "login_unavailable");
+});
+
+test("a fresh /inbox sign-in can connect an app on the OAuth consent page", async () => {
+  const a = await verifiedOwner("Consent Owner");
+  const session = (await api("POST", "/api/login/confirm", { ...mail, body: { token: (await signInLink(a.email)).token } })).data.session_token;
+  const redirect = "http://127.0.0.1:33418/callback";
+  const reg = await api("POST", "/oauth/register", { ...mail, body: { client_name: "Session App", redirect_uris: [redirect] } });
+  assert.equal(reg.status, 201);
+  const res = await fetch(MAIL_BASE + "/oauth/authorize", {
+    method: "POST", redirect: "manual",
+    headers: { "user-agent": "swish-tests/1.0", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ response_type: "code", client_id: reg.data.client_id, redirect_uri: redirect, code_challenge: "A".repeat(43),
+      code_challenge_method: "S256", action: "existing", credential: session }),
+  });
+  assert.equal(res.status, 303, await res.text());
+  assert.ok(new URL(res.headers.get("location")).searchParams.get("code"));
 });

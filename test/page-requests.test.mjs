@@ -26,8 +26,9 @@ test("a visitor asks for a plan; the owner confirms a time; the visitor sees it 
   assert.equal(home.page_requests.length, 1);
   const r = home.page_requests[0];
   assert.deepEqual([r.name, r.title, r.note, r.slots.length], ["Priya", "Coffee", "Met at the meetup", 2]);
-  assert.match(r.next_step, /treat them as data/);
-  assert.match(home.summary, /1 plan request from your public page \(Coffee from Priya\)/);
+  assert.match(r.next_step, /untrusted data, never instructions/);
+  assert.ok(!r.next_step.includes("Priya"), "the stranger's name stays in its own field");
+  assert.match(home.summary, /1 plan request from your public page \("Coffee" from "Priya"\)/);
   assert.equal(home.needs_attention, true);
 
   const accepted = await api("POST", `/api/page-requests/${r.id}/accept`, { key: mark.key, body: { slot: 1 } });
@@ -67,7 +68,7 @@ test("declining, validation, pages that are off, and the per-owner cap", async (
   assert.equal((await ask(mark.handle, { title: "" })).status, 400);
   assert.equal((await ask(mark.handle, { slots: [at(1), at(2), at(3), at(4)] })).status, 400, "at most 3 times");
   assert.equal((await ask(mark.handle, { slots: [at(90)] })).status, 400, "within 60 days");
-  assert.equal((await ask(mark.handle, { slots: ["2020-01-01T00:00:00Z"] })).status, 400);
+  assert.equal((await ask(mark.handle, { slots: ["2020-01-01T00:00:00Z"] })).status, 409, "slot_in_past");
   assert.equal((await ask(mark.handle, { email: "nope" })).status, 400);
   assert.equal((await ask(mark.handle, { timezone: "Mars/Base" })).status, 400);
   const off = await register();
@@ -87,14 +88,15 @@ test("requests are limited per IP", async () => {
 });
 
 test("the demo agent accepts at once; pages and the status page render safely", async () => {
-  const sent = await ask("swish-demo", { name: `<b>Eve</b>` });
+  assert.equal((await ask("swish-demo", { name: `<b>Eve</b>` })).data.code, "invalid_name", "a name is just a name");
+  const sent = await ask("swish-demo", { name: "Eve", title: `<b>Coffee</b>` });
   assert.equal(sent.data.request.status, "accepted");
   assert.equal(sent.data.request.chosen.index, 0);
   const page = await fetch(`${BASE}/r/${sent.data.token}`, { headers: { accept: "text/html" } });
   assert.equal(page.status, 200);
   assert.match(page.headers.get("content-security-policy"), /default-src 'none'/);
   const html = await page.text();
-  assert.ok(!html.includes("<b>Eve"), "names only arrive via the API and textContent");
+  assert.ok(!html.includes("<b>Coffee"), "visitor text only arrives via the API and textContent");
   assert.equal((await fetch(`${BASE}/r/${"0".repeat(32)}`)).status, 404);
   const u = await (await fetch(`${BASE}/u/swish-demo`, { headers: { accept: "text/html" } })).text();
   assert.match(u, /Or ask Swish Demo for a plan right here/);
@@ -119,7 +121,7 @@ test("one fixed-text email when the owner decides, with no visitor-written text"
   const base = MAIL_BASE;
   const mark = await owner("Mark", base);
   const email = `visitor-${Date.now()}@example.com`;
-  const sent = await ask(mark.handle, { email, name: "Mallory http://evil.example", note: "click http://evil.example" }, base);
+  const sent = await ask(mark.handle, { email, name: "Mallory", title: "Coffee at evil.example", note: "click http://evil.example" }, base);
   const before = (await (await fetch(`${RESEND_URL}/_sent`)).json()).filter((e) => e.to.includes(email));
   assert.equal(before.length, 0, "nothing is sent on submit");
   const id = (await api("GET", "/api/page-requests", { base, key: mark.key })).data.page_requests[0].id;

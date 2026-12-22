@@ -35,11 +35,10 @@ export async function checkEndpoint(base, key = null) {
   };
 
   try {
-    // Without a credential: a 401 that points to the OAuth metadata, the way MCP clients discover sign-in.
-    const anon = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize",
-      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "endpoint-check", version: "1.0" } } }, null);
+    // Without a credential, a tool call gets a 401 that points to the OAuth metadata: how MCP clients start sign-in.
+    const anon = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_home", arguments: {} } }, null);
     const challenge = anon.wwwAuthenticate;
-    check(anon.status === 401 && /^Bearer /.test(challenge), "keyless MCP request gets 401 with a Bearer challenge", `status ${anon.status}`);
+    check(anon.status === 401 && /^Bearer /.test(challenge), "keyless tool call gets 401 with a Bearer challenge", `status ${anon.status}`);
     const prmUrl = challenge.match(/resource_metadata="([^"]+)"/)?.[1];
     check(prmUrl, "challenge names resource_metadata", challenge);
     // Fetch metadata from the base we were given (never follow a server-supplied host).

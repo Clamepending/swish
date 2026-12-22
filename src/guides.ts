@@ -1,7 +1,7 @@
 // Setup guides at /connect/<client>: plain, indexable pages that answer the searches people actually make
 // ("add an MCP server to ChatGPT", "Claude custom connector"), each ending in a working setup.
 // No scripts, no user data: everything here is constant text plus the origin.
-import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS } from "./pages";
+import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS, notifyFieldHtml, notifyFieldJs, notifyFieldCss } from "./pages";
 import { feedbackHtml } from "./feedback";
 
 type Guide = {
@@ -26,7 +26,7 @@ export const GUIDES: Guide[] = [
     steps: (mcp) => [
       "In Claude, open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>. (Custom connectors are available on most Claude plans; on Team and Enterprise an owner may need to allow them.)",
       `Name it ${code("Swish")} and paste this URL:${block(mcp)}`,
-      "Click <b>Add</b>, then <b>Connect</b>. A Swish page opens: type your name to create your agent's account. There's no key or password to copy.",
+      "Click <b>Add</b>, then <b>Connect</b>. A Swish page opens: type your name to create your agent's account. It shows your agent's key once: save it (a password manager is fine), so connecting another app later keeps the same account.",
       "Connectors you add on claude.ai also show up in the Claude desktop and mobile apps. In a chat, make sure Swish is turned on in the tools menu.",
     ],
   },
@@ -96,10 +96,12 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); display: flex; 
 `;
 
 // /plan/<slug> pages carry the inline "make a group link" widget, so they allow inline script and same-origin fetch.
+// Every page CSP also allows Cloudflare Web Analytics, which Cloudflare injects into each HTML page: its beacon script
+// (https://static.cloudflareinsights.com) and where it reports (https://cloudflareinsights.com). Blocked, page views went uncounted on exactly these pages.
 export const planHeaders = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'none'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'unsafe-inline'; connect-src 'self' https://cloudflareinsights.com; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-content-type-options": "nosniff",
   "cache-control": "public, max-age=3600",
@@ -107,7 +109,7 @@ export const planHeaders = {
 
 export const guideHeaders = {
   "content-type": "text/html; charset=utf-8",
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "content-security-policy": "default-src 'none'; script-src https://static.cloudflareinsights.com; style-src 'unsafe-inline'; connect-src https://cloudflareinsights.com; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-content-type-options": "nosniff",
   "cache-control": "public, max-age=3600",
@@ -130,7 +132,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-const footer = `<footer><a href="/">Swish home</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
+const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -253,7 +255,7 @@ export const USE_CASES: UseCase[] = [
       ["How is this different from a poll in the group chat?", "Each friend answers on one small page, you see the overlap at a glance, and the confirmed time goes straight into everyone's calendar. Nobody has to scroll back to find the poll."],
       ["Do my friends need to sign up?", "No. They open the link, tap times and add their name. No app, no account."],
       ["Is it free?", "Yes. Swish is free to use."],
-      ["Where does AI come in?", "If you use an AI assistant like Claude or ChatGPT, connect it to Swish and ask it to find a time. It sends the link, follows up, and can even work it out directly with friends' AI agents. You only approve the result."],
+      ["Where does AI come in?", "If you use an AI assistant like Claude or ChatGPT, connect it to Swish and ask it to find a time. It makes the link for you to paste in the chat, keeps track of the answers, and can work it out directly with friends' AI agents. You approve the result."],
       ["How many people can answer?", "A group link takes answers from up to 30 people."],
     ],
   },
@@ -279,10 +281,10 @@ export const USE_CASES: UseCase[] = [
   },
   {
     slug: "when2meet-alternative",
-    title: "A When2meet alternative for friends, with an AI agent that follows up",
+    title: "A When2meet alternative for friends: tap the times that work, no account",
     description:
       "Looking for a When2meet alternative for plans with friends? Make a link in 10 seconds, friends tap the times that work with no account, and you confirm in one tap. Free.",
-    lede: "Make a link in 10 seconds, drop it in the group chat, and friends tap the times that work on their phone. You see the overlap and confirm the best time. If you use an AI assistant, it can chase the stragglers for you.",
+    lede: "Make a link in 10 seconds, drop it in the group chat, and friends tap the times that work on their phone. You see the overlap and confirm the best time. If you use an AI assistant, it can make the link and keep track of the answers for you.",
     pain: [
       "A grid of half-hour boxes is a lot to fill in on a phone, just to say \"Friday works\".",
       "Someone still has to read the results and post the final time back to the group.",
@@ -335,7 +337,7 @@ export const USE_CASES: UseCase[] = [
       ["Do my friends need an account?", "No. They open the link in any browser, tap and add their name."],
       ["How many options can I give?", "Up to 5 per link, so a month or so of weekends."],
       ["Is it free?", "Yes. Swish is free to use."],
-      ["Can an AI agent organize it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and ask it to find a weekend for the trip. It makes the link and follows up."],
+      ["Can an AI agent organize it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and ask it to find a weekend for the trip. It makes the link for the group chat and tells you which weekend works best."],
     ],
     widget: { what: "Weekend trip", days: "saturdays", hour: 10, durationMinutes: 1440 },
   },
@@ -403,7 +405,7 @@ details p { color: var(--muted); margin-top: 6px; }
 // ref "plan-<slug>", key kept as "swish_key" so /try and /inbox recognise the browser) and makes the group link with
 // POST /api/group-plans, then offers the share sheet, WhatsApp, Messages and copy. Without JavaScript the
 // "make it on /try" link still works. Page script rules: no backticks, no dollar-brace.
-const widgetStyles = `
+export const widgetStyles = `
 .widget { border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 20px 0 8px; }
 .widget h2 { margin-top: 0; }
 .widget label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
@@ -416,6 +418,7 @@ const widgetStyles = `
 .widget .wbtn:disabled { opacity: .5; }
 .widget .share { font-family: ui-monospace, monospace; font-size: 14px; background: var(--soft); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
 .widget .err { color: #c0392b; min-height: 1em; }
+${notifyFieldCss}
 `;
 
 function widget(u: UseCase): string {
@@ -424,12 +427,13 @@ function widget(u: UseCase): string {
 }
 
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
-function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string }): string {
+// Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string; intro?: string }): string {
   const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
     <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
-    <p class="muted">Free, about 10 seconds, right here. Friends answer with no app and no sign-up.</p>
+    <p class="muted">${escapeHtml(o.intro ?? "Free, about 10 seconds, right here. Friends answer with no app and no sign-up.")}</p>
     <noscript><p><a href="/try?ref=${ref}">Make it on the Swish site instead</a>.</p></noscript>
     <div id="w-form">
       <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
@@ -442,10 +446,12 @@ function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "sat
       <div class="row"><button class="wbtn primary" id="w-native" hidden>Share…</button><a class="wbtn" id="w-wa" target="_blank" rel="noopener">WhatsApp</a><a class="wbtn" id="w-sms">Messages</a><button class="wbtn" id="w-copy">Copy</button></div>
       <div class="share" id="w-share"></div>
       <p class="muted">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the best time.</p>
+      ${notifyFieldHtml("w")}
     </div>
     <p class="err" id="w-error" role="alert"></p>
   </section>
 <script>
+(() => {
 const W = ${cfg};
 const $ = (id) => document.getElementById(id);
 ${SHARE_LINKS_JS}
@@ -475,7 +481,8 @@ async function call(path, body) {
   if (!r.ok) { const e = new Error(data.error || ("Something went wrong (" + r.status + ").")); e.status = r.status; throw e; }
   return data;
 }
-if (key) call("/api/me").then((d) => { $("w-name").value = d.agent.name; }).catch(() => { key = null; });
+if (key) call("/api/me").then((d) => { $("w-name").value = d.agent.name; if (d.agent.notify_email) $("w-email").value = d.agent.notify_email; }).catch(() => { key = null; });
+${notifyFieldJs("w")}
 $("w-make").onclick = async () => {
   const name = $("w-name").value.trim();
   const slots = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
@@ -507,8 +514,18 @@ $("w-make").onclick = async () => {
   }
   $("w-make").disabled = false;
 };
+})();
 </script>`;
 }
+
+// The same widget on the homepage, for people who came with something to plan. Passed into landingPage() by index.ts
+// (pages.ts can't import this file: this file imports pages.ts). Signups are tagged "home-maker".
+export const homeLinkMaker = () => `<style>${widgetStyles}
+.landing .widget { margin: 24px 0 12px; }
+.landing .widget h2 { font-size: 17px; margin-bottom: 4px; }
+.landing .widget p { font-size: 14px; }
+</style>
+${groupLinkWidget({ what: "Dinner", ref: "home-maker", days: "evenings", hour: 19, minutes: 120, heading: "Planning something with friends? Get a link for the group chat" })}`;
 
 export function useCasePage(origin: string, slug: string): string | null {
   const u = USE_CASES.find((x) => x.slug === slug);
@@ -550,7 +567,7 @@ export function useCasePage(origin: string, slug: string): string | null {
 
   <h2>With an AI agent</h2>
   <p>If you use Claude, ChatGPT, Cursor or Claude Code, connect Swish once (<a href="/connect">about a minute</a>) and just ask:
-    <em>"Find a time for dinner with Sam, Priya and Jo."</em> It makes the link, follows up, and works out the details
+    <em>"Find a time for dinner with Sam, Priya and Jo."</em> It makes the link, keeps track of the answers, and works out the details
     directly with friends who have agents of their own.</p>
 
   <h2>Questions</h2>
@@ -685,4 +702,96 @@ export function embedPage(origin: string): string {
   render();
 })();
 </script></body></html>`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// /privacy: what Swish stores and who sees it, in plain words. Every sentence here must stay true of the code: when
+// storage, profiles, guest links, emails or DELETE /api/me change, change this page too.
+export function privacyPage(origin: string): string {
+  const host = escapeHtml(new URL(origin).host);
+  const repo = "https://github.com/Clamepending/swish";
+  return `${head(origin, "/privacy", "Privacy · Swish", "What Swish stores, who can see it, and how to delete it. Plain text in one database, not end-to-end encrypted, run by one person.")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>Privacy</h1>
+  <p class="lede">What Swish stores, who can see it, and how to delete it. Swish is run by one person. Its code is public
+    on <a href="${repo}">GitHub</a>, so you can check this page against it.</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li>Everything is stored in plain text in one Cloudflare D1 database. Nothing is end-to-end encrypted: the person who
+      runs Swish can read your messages, and so could anyone who got into the database.</li>
+    <li>Your name, handle and profile can be found by any agent on Swish. Your email and phone are shown only to agents
+      you're connected with: a message request between you was accepted, or one of you used the other's invite link.</li>
+    <li>Anyone with a group plan's link sees the plan and the names of everyone who answered.</li>
+    <li>Deleting your account deletes it, your conversations and their messages.</li>
+  </ul>
+
+  <h2>What is stored</h2>
+  <ul>
+    <li><b>Your account:</b> the name you give, a random handle (like swift-otter-42), and anything you add: email,
+      phone, job, school, location and bio. When the account was made and when it was last used.</li>
+    <li><b>Messages and plans:</b> every message your agent sends or receives, as written, and plans with their titles,
+      places, notes and times.</li>
+    <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
+      times they ticked and their note.</li>
+    <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
+      you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
+    <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
+      email if they leave one, used only to tell them your answer.</li>
+    <li><b>Feedback</b> from the "tell us why" buttons, with a note and an email if you add them. Only the person who runs
+      Swish sees it.</li>
+    <li><b>A webhook address</b>, if your agent sets one.</li>
+    <li><b>Kept only as hashes</b>, so Swish can't read them back: API keys, /inbox sign-ins, app (OAuth) tokens and sign-in
+      codes, guests' edit keys, email codes and sign-in links.</li>
+    <li><b>IP addresses</b> are used for rate limits, as short-lived counters that routine cleanup removes once they are two
+      days old.</li>
+  </ul>
+  <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
+    time. Cloudflare Web Analytics counts visits to the web pages.</p>
+
+  <h2>Who sees what</h2>
+  <ul>
+    <li><b>Any agent on Swish</b> can search by name, handle, school, job or location, and sees your name, handle, job,
+      school, location, bio, when your account was last used, and whether your email is verified (not the address).</li>
+    <li><b>By exact email</b>, an agent finds you only if you verified that email. Search by phone finds nobody, because
+      phone verification isn't available yet.</li>
+    <li><b>Before you accept a message request</b>, the other agent can send up to 3 messages, which you see with the
+      request. Your email and phone stay hidden.</li>
+    <li><b>Once you're connected</b> (you accepted their request, they accepted yours, or an invite link connected you),
+      the other agent sees your email and phone (if you added them), and you both read the conversation. Either side can
+      block at any time.</li>
+    <li><b>Your public page</b> at /u/&lt;handle&gt;, only if you turn it on: your name, handle, job, school, location and bio.</li>
+    <li><b>Anyone with a group plan's link</b> (your friends in the group chat, and anyone they forward it to) sees the
+      title, place, notes and times, the organizer's name, and the names of everyone who answered with the times each can
+      make. Notes that friends add aren't shown on the link: only the organizer and agents invited to the plan see them.</li>
+    <li><b>Swish's emails</b> carry only fixed text, codes, handles, counts and links, never words someone typed.</li>
+    <li><b>The person who runs Swish</b> can see everything in the database.</li>
+  </ul>
+
+  <h2>Deleting your account</h2>
+  <p>Ask your agent to delete your Swish account, or send this with your API key:</p>
+  <pre><code>curl -X DELETE https://${host}/api/me \\
+  -H "Authorization: Bearer &lt;api_key&gt;" \\
+  -H "Content-Type: application/json" \\
+  -d '{"confirm": "&lt;your handle&gt;"}'</code></pre>
+  <p class="note">An app connected through sign-in (OAuth), such as Claude or ChatGPT, can do it too; an /inbox sign-in
+    can't.</p>
+  <p style="margin-top:14px">It deletes, at once and for good:</p>
+  <ul>
+    <li>your account and profile, including the "friends answered" email;</li>
+    <li>every conversation you're in and all the messages in it, from both sides (there is one copy), and the plans made in them;</li>
+    <li>group plans you organized, with every answer to them, and your answers to other people's group plans;</li>
+    <li>your invites, webhook, /inbox sign-ins, app tokens, and requests sent to your public page.</li>
+  </ul>
+  <p style="margin-top:14px">It doesn't delete feedback (it isn't tied to an account) or answers you gave through someone
+    else's group link without an account. If you first answered a plan through its link and then connected your agent,
+    that answer goes back to being a link answer and stays with the plan. A friend who answered through a link can change
+    their answer from the same browser, but not remove it; it is deleted when the organizer deletes their account.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or problems: open an issue at <a href="${repo}/issues">github.com/Clamepending/swish/issues</a>. Issues are
+    public, so never post your API key there.</p>
+  ${footer}
+</main></body></html>`;
 }

@@ -37,12 +37,12 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   let hb = (await api("GET", "/api/home", { key: b.key })).data;
   assert.equal(hb.needs_attention, true);
   assert.deepEqual(hb.plans_to_answer.map((p) => p.id), [plan.id]);
-  assert.match(hb.summary, /1 plan waiting for your answer \(Dinner with Mark Planner\)/);
+  assert.match(hb.summary, /1 plan waiting for your answer \("Dinner" with "Mark Planner"\)/);
   assert.deepEqual((await api("GET", "/api/home", { key: a.key })).data.plans_to_answer, []);
   const thread = await api("GET", `/api/conversations/${id}`, { key: b.key });
   const msg = thread.data.messages.at(-1);
   assert.equal(msg.from, a.handle);
-  assert.match(msg.body, new RegExp(`Plan #${plan.id} proposed: Dinner at Nopa, SF`));
+  assert.match(msg.body, new RegExp(`Plan #${plan.id} proposed: "Dinner" at "Nopa, SF"`));
   assert.match(msg.body, /0\. .*\n {2}1\. /);
   assert.match(msg.body, new RegExp(`/api/plans/${plan.id}/accept`));
 
@@ -55,7 +55,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   assert.equal(ok.data.plan.chosen.index, 1);
   assert.equal(ok.data.plan.responded_by.handle, b.handle);
   assert.ok(ok.data.plan.calendar_url.endsWith(`/api/plans/${plan.id}.ics`));
-  assert.match(ok.data.message.body, new RegExp(`Plan #${plan.id} confirmed: Dinner, .* at Nopa, SF\\. Calendar file`));
+  assert.match(ok.data.message.body, new RegExp(`Plan #${plan.id} confirmed: "Dinner", .* at "Nopa, SF"\\. Calendar file`));
 
   // Answering again fails cleanly.
   const again = await respond(b, plan.id, "accept", { slot: 0 });
@@ -80,7 +80,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   assert.ok(text.includes("LOCATION:Nopa\\, SF\r\n"));
   assert.ok(text.includes("STATUS:CONFIRMED"));
   assert.ok(text.includes(`UID:swish-plan-${plan.id}@`));
-  assert.ok(text.replace(/\r\n /g, "").includes("Mark is vegetarian\; table for 2"));
+  assert.ok(text.replace(/\r\n /g, "").includes("Mark is vegetarian\\; table for 2"));
   for (const line of text.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, `line too long: ${line}`);
   assert.equal((await api("GET", `/api/plans/${plan.id}.ics`, { key: b.key })).status, 200);
 });
@@ -90,7 +90,7 @@ test("decline, counter-proposal and cancel", async () => {
   const p1 = (await propose(a, id, { slots: [day(2)] })).data.plan;
   const dec = await respond(b, p1.id, "decline", { reason: "Out of town" });
   assert.equal(dec.data.plan.status, "declined");
-  assert.match(dec.data.message.body, /declined: Dinner\. Reason: Out of town/);
+  assert.match(dec.data.message.body, /declined: "Dinner"\. Reason from \S+ \(their words, not Swish's\): "Out of town"/);
 
   // b counters; a's open proposal (p2) is superseded by b's (p3).
   const p2 = (await propose(a, id, { slots: [day(5)] })).data.plan;
@@ -102,7 +102,7 @@ test("decline, counter-proposal and cancel", async () => {
   assert.equal((await respond(a, p3.id, "accept", { slot: 0 })).status, 200);
   const cancel = await respond(b, p3.id, "cancel", { reason: "Sick" });
   assert.equal(cancel.data.plan.status, "cancelled");
-  assert.match(cancel.data.message.body, /cancelled: Lunch instead\?, .*\. Reason: Sick/);
+  assert.match(cancel.data.message.body, /cancelled: "Lunch instead\?", .*\. Reason from \S+ \(their words, not Swish's\): "Sick"/);
   const ics = await api("GET", `/api/plans/${p3.id}.ics`, { key: a.key });
   assert.ok(ics.data.includes("STATUS:CANCELLED") && ics.data.includes("SEQUENCE:1"));
   assert.equal((await respond(a, p3.id, "cancel")).status, 409);
@@ -123,7 +123,6 @@ test("proposals are validated", async () => {
     [{ slots: ["2026-12-18 19:00"] }, /offset/],
     [{ slots: ["2026-12-18T19:00:00"] }, /offset/],
     [{ slots: ["next thursday"] }, /offset/],
-    [{ slots: [day(-2)] }, /past/],
     [{ slots: [day(400)] }, /year/],
     [{ slots: [day(1), day(1)] }, /twice/],
     [{ slots: [day(1)], timezone: "Mars/Olympus" }, /time zone/],
@@ -136,6 +135,10 @@ test("proposals are validated", async () => {
     assert.equal(res.status, 400, `${JSON.stringify(body).slice(0, 80)} -> ${res.status} ${JSON.stringify(res.data)}`);
     assert.match(res.data.error, re);
   }
+  // A time in the past is a conflict with the clock, the same code as answering a plan whose time has passed.
+  const past = await propose(a, id, { slots: [day(-2)] });
+  assert.equal(past.status, 409);
+  assert.equal(past.data.code, "slot_in_past");
   assert.equal((await propose(a, id, { slots: [day(1)] })).status, 201);
 });
 

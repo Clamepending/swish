@@ -28,7 +28,7 @@ test("an incoming request shows the sender's public profile and messages, but no
 
   const h = await home(me);
   assert.equal(h.needs_attention, true);
-  assert.equal(h.summary, "1 new message request (from Sam Sender).");
+  assert.equal(h.summary, '1 new message request (from "Sam Sender").');
   assert.equal(h.requests.length, 1);
   const r = h.requests[0];
   assert.equal(r.from.handle, sender.handle);
@@ -59,7 +59,7 @@ test("unread messages are listed, home does not mark them read, reading the thre
 
   for (let i = 0; i < 2; i++) {
     const h = await home(b);
-    assert.equal(h.summary, "2 unread messages from Alex Home.");
+    assert.equal(h.summary, '2 unread messages from "Alex Home".');
     assert.deepEqual(h.unread.map((u) => [u.conversation_id, u.unread, u.last_message.body]), [[id, 2, "Or Friday."]]);
     assert.deepEqual(h.requests, []);
   }
@@ -85,7 +85,7 @@ test("requests and unread messages combine in the summary; blocked and declined 
   await api("POST", `/api/conversations/${pid}/block`, { key: me.key });
 
   const h = await home(me);
-  assert.equal(h.summary, "1 new message request (from Stranger S); 1 unread message from Friend F.");
+  assert.equal(h.summary, '1 new message request (from "Stranger S"); 1 unread message from "Friend F".');
   assert.deepEqual(h.requests.map((r) => r.from.name), ["Stranger S"]);
   assert.deepEqual(h.unread.map((u) => u.with.name), ["Friend F"]);
 });

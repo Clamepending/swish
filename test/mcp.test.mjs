@@ -88,7 +88,7 @@ test("tools/list describes every tool with a schema and hints", async () => {
   const tools = res.data.result.tools;
   assert.deepEqual(tools.map((t) => t.name).sort(), [...[
     "accept_invite", "block_conversation", "cancel_group_plan", "confirm_group_plan", "create_group_plan", "create_invite",
-    "get_agent", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
+    "get_agent", "get_calendar_file", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
     "list_invites", "list_plans", "propose_plan", "read_conversation", "respond_to_group_plan", "respond_to_page_request",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
     "confirm_email", "verify_email",
@@ -146,7 +146,7 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   const browser = await rpc("ping", null, { headers: { origin: "https://glama.ai" } });
   assert.equal(browser.status, 200);
   assert.equal(browser.headers.get("access-control-allow-origin"), "*");
-  const anon = await rpc("ping", null, { noKey: true, headers: { origin: "https://glama.ai" } });
+  const anon = await rpc("tools/call", { name: "get_home", arguments: {} }, { noKey: true, headers: { origin: "https://glama.ai" } });
   assert.equal(anon.status, 401);
   assert.match(anon.headers.get("www-authenticate"), /resource_metadata=/);
   const tools = await rpc("tools/list", null, { headers: { origin: "https://glama.ai" } });
@@ -159,9 +159,9 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   assert.equal(badTool.data.error.code, -32602);
 });
 
-test("without a credential, /mcp answers 401 pointing to OAuth; API keys still work", async () => {
-  for (const method of ["initialize", "tools/list", "ping"]) {
-    const res = await rpc(method, method === "initialize" ? { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } : undefined, { noKey: true });
+test("without a credential, using /mcp answers 401 pointing to OAuth; API keys still work", async () => {
+  for (const method of ["tools/call", "server/discover", "anything/else"]) {
+    const res = await rpc(method, method === "tools/call" ? { name: "get_home", arguments: {} } : undefined, { noKey: true });
     assert.equal(res.status, 401, method);
     assert.match(res.headers.get("www-authenticate"), /^Bearer resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp", scope="swish"$/);
     assert.match(res.headers.get("access-control-expose-headers"), /www-authenticate/);
@@ -264,6 +264,10 @@ test("message requests over MCP: search, request, accept, block; API errors come
   assert.match(both.data.error, /exactly one/);
   const badId = await call("read_conversation", { conversation_id: "1; DROP TABLE" }, alex.api_key);
   assert.equal(badId.isError, true);
+  // `before` reaches the inbox route (which rejects anything but a next_before value).
+  const badCursor = await call("list_conversations", { before: "nonsense" }, alex.api_key);
+  assert.equal(badCursor.isError, true);
+  assert.match(badCursor.data.error, /next_before/);
   const nobody = await call("send_message", { to: "no-such-agent-000", body: "x" }, alex.api_key);
   assert.equal(nobody.isError, true);
 
