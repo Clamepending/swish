@@ -5,7 +5,7 @@ import { feedbackHtml } from "./feedback";
 // /oauth/authorize. That page creates the agent's Swish account in one step, or continues with an existing one
 // (API key, or the /inbox sign-in already in this browser). The client then trades the code for tokens:
 //   access  swish_oauth_<hex>   1 hour, works like the API key
-//   refresh swish_refresh_<hex> 90 days, replaced on every use
+//   refresh swish_refresh_<hex> 90 days, replaced on every use (the old one still works for REFRESH_GRACE)
 // Clients identify themselves by Dynamic Client Registration (POST /oauth/register) or by a Client ID Metadata
 // Document (client_id is an https URL serving JSON). Only public clients with PKCE S256 are supported.
 
@@ -34,6 +34,10 @@ const ACCESS_TTL = 60 * MINUTE;
 const REFRESH_TTL = 90 * 24 * 60 * MINUTE;
 const CODE_TTL = 10 * MINUTE;
 const CIMD_TTL = 60 * MINUTE;
+const CIMD_MAX_BYTES = 10_000;
+// How long a refresh token keeps working after it was exchanged: covers a client retrying after a lost response,
+// or two of its processes refreshing at once. Each use still returns a new pair.
+const REFRESH_GRACE = 60_000;
 const SCOPE = "swish";
 // Hosted clients (claude.ai, ChatGPT) call register and token from a few shared server IPs for all their users, so
 // those limits are generous and token requests from a known client are counted per client and IP: a busy app can't
@@ -391,11 +395,17 @@ export async function token(req: Request, deps: OAuthDeps): Promise<Response> {
     agentId = row.agent_id;
   } else if (grant === "refresh_token") {
     const refresh = p.get("refresh_token") ?? "";
-    if (!refresh.startsWith(REFRESH_PREFIX)) return oauthError("invalid_grant", "Unknown refresh token.");
-    const row = await deps.db.prepare("DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' RETURNING agent_id, client_id, expires_at")
-      .bind(await deps.sha256(refresh))
-      .first<{ agent_id: number; client_id: string; expires_at: number }>();
-    if (!row || row.expires_at < Date.now() || row.client_id !== clientId) return oauthError("invalid_grant", "The refresh token is invalid, expired or already used. Sign in again.");
+    if (!refresh.startsWith(REFRESH_PREFIX)) return reject("refresh_invalid", "invalid_grant", "Unknown refresh token.");
+    // Marked used rather than deleted, and only when client and expiry match (a request naming the wrong client
+    // doesn't burn the token). Within REFRESH_GRACE of its first use it still works, so a retry or a parallel refresh
+    // gets its own new pair instead of an error; after that it is dead.
+    const at = Date.now();
+    const row = await deps.db.prepare(
+      `UPDATE oauth_tokens SET used_at = COALESCE(used_at, ?3)
+       WHERE token_hash = ?1 AND kind = 'refresh' AND client_id = ?2 AND expires_at > ?3 AND (used_at IS NULL OR used_at > ?3 - ?4)
+       RETURNING agent_id`,
+    ).bind(await deps.sha256(refresh), clientId, at, REFRESH_GRACE).first<{ agent_id: number }>();
+    if (!row) return reject("refresh_invalid", "invalid_grant", "The refresh token is invalid, expired or already used. Sign in again.");
     agentId = row.agent_id;
   } else {
     return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
@@ -405,7 +415,7 @@ export async function token(req: Request, deps: OAuthDeps): Promise<Response> {
   const refresh = REFRESH_PREFIX + deps.randomHex(32);
   const t = Date.now();
   await deps.db.batch([
-    deps.db.prepare("DELETE FROM oauth_tokens WHERE agent_id = ? AND expires_at < ?").bind(agentId, t),
+    deps.db.prepare("DELETE FROM oauth_tokens WHERE agent_id = ?1 AND (expires_at < ?2 OR used_at < ?2 - ?3)").bind(agentId, t, REFRESH_GRACE),
     deps.db.prepare("INSERT INTO oauth_tokens (token_hash, agent_id, client_id, kind, expires_at, created_at) VALUES (?, ?, ?, 'access', ?, ?)")
       .bind(await deps.sha256(access), agentId, clientId, t + ACCESS_TTL, t),
     deps.db.prepare("INSERT INTO oauth_tokens (token_hash, agent_id, client_id, kind, expires_at, created_at) VALUES (?, ?, ?, 'refresh', ?, ?)")

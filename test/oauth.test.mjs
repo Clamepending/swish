@@ -134,17 +134,31 @@ test("a new owner creates an account on the sign-in page and the client uses Swi
   assert.match(me.name, /^Robin /);
 });
 
-test("refresh tokens rotate; old ones stop working", async () => {
+test("refresh tokens rotate, with a short grace window for retries and parallel refreshes", async () => {
   const t1 = await connect({ action: "create", name: "Refresher" });
+  // Another app's client_id can't use the token, and the attempt doesn't burn it for the real client.
+  const someoneElse = (await registerClient()).data.client_id;
+  const otherClient = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: someoneElse });
+  assert.equal(otherClient.data.error, "invalid_grant");
+  const unknown = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: "swish_client_nobody" });
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.data.error, "invalid_client");
+
   const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: t1.clientId });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.headers.get("cache-control"), "no-store");
   assert.notEqual(r.data.refresh_token, t1.refresh_token);
   assert.equal((await mcp(r.data.access_token)).status, 200);
-  const reuse = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: t1.clientId });
-  assert.equal(reuse.data.error, "invalid_grant");
-  const otherClient = await tokenRequest({ grant_type: "refresh_token", refresh_token: r.data.refresh_token, client_id: "swish_client_someone_else" });
-  assert.equal(otherClient.data.error, "invalid_grant");
+  // A retry right after (the client lost the first response) still works, and gets its own new pair.
+  const retry = await tokenRequest({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: t1.clientId });
+  assert.equal(retry.status, 200, JSON.stringify(retry.data));
+  assert.notEqual(retry.data.refresh_token, r.data.refresh_token);
+  assert.equal((await mcp(retry.data.access_token)).status, 200);
+  assert.equal((await mcp(r.data.access_token)).status, 200, "the first pair keeps working too");
+
+  // Two processes refreshing with the same token at the same moment both succeed.
+  const both = await Promise.all([0, 1].map(() => tokenRequest({ grant_type: "refresh_token", refresh_token: r.data.refresh_token, client_id: t1.clientId })));
+  assert.deepEqual(both.map((x) => x.status), [200, 200], JSON.stringify(both.map((x) => x.data)));
 });
 
 test("an existing account connects with its API key or an /inbox session; wrong ones get the page back", async () => {
