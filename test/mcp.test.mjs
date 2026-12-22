@@ -146,7 +146,7 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   const browser = await rpc("ping", null, { headers: { origin: "https://glama.ai" } });
   assert.equal(browser.status, 200);
   assert.equal(browser.headers.get("access-control-allow-origin"), "*");
-  const anon = await rpc("ping", null, { noKey: true, headers: { origin: "https://glama.ai" } });
+  const anon = await rpc("tools/call", { name: "get_home", arguments: {} }, { noKey: true, headers: { origin: "https://glama.ai" } });
   assert.equal(anon.status, 401);
   assert.match(anon.headers.get("www-authenticate"), /resource_metadata=/);
   const tools = await rpc("tools/list", null, { headers: { origin: "https://glama.ai" } });
@@ -159,9 +159,9 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   assert.equal(badTool.data.error.code, -32602);
 });
 
-test("without a credential, /mcp answers 401 pointing to OAuth; API keys still work", async () => {
-  for (const method of ["initialize", "tools/list", "ping"]) {
-    const res = await rpc(method, method === "initialize" ? { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } : undefined, { noKey: true });
+test("without a credential, using /mcp answers 401 pointing to OAuth; API keys still work", async () => {
+  for (const method of ["tools/call", "server/discover", "anything/else"]) {
+    const res = await rpc(method, method === "tools/call" ? { name: "get_home", arguments: {} } : undefined, { noKey: true });
     assert.equal(res.status, 401, method);
     assert.match(res.headers.get("www-authenticate"), /^Bearer resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp", scope="swish"$/);
     assert.match(res.headers.get("access-control-expose-headers"), /www-authenticate/);

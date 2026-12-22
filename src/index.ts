@@ -3,7 +3,7 @@ import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
-import { handleMcp, serverCard } from "./mcp";
+import { handleMcp, serverCard, PUBLIC_MCP_METHODS } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import ogImage from "../assets/og.png";
@@ -262,15 +262,20 @@ const worker = {
       if (url.pathname === "/oauth/token" && req.method === "POST") return await oauthToken(req, oauthDeps(req, env, origin));
 
       if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
-        // Every MCP request needs a credential: an OAuth access token, an API key, or an /inbox session.
-        // Without one (or with a bad one), a 401 points the client at the OAuth metadata so it can sign in.
+        // Using Swish needs a credential: an OAuth access token, an API key, or an /inbox session. Without one (or with
+        // a bad one), a 401 points the client at the OAuth metadata so it can sign in. Only reading the public tool
+        // list is open (PUBLIC_MCP_METHODS), so directories can check that the server is up.
         if (req.method === "POST") {
           const challenge = (error?: string) => json(
             { error: error ? "The access token is invalid or expired. Sign in again." : "Sign in to use Swish: connect with OAuth, or send `Authorization: Bearer <api_key>`.", code: error ?? "unauthorized" },
             401,
             { "www-authenticate": wwwAuthenticate(origin, error), "access-control-expose-headers": "www-authenticate" },
           );
-          if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) return challenge();
+          if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) {
+            const msg = (await req.clone().json().catch(() => null)) as { method?: unknown } | null;
+            if (typeof msg?.method !== "string" || !PUBLIC_MCP_METHODS.has(msg.method)) return challenge();
+            return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
+          }
           if (await isProbeToken(req, env)) {
             return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
           }

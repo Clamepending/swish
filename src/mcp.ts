@@ -460,7 +460,19 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
   return { result: toolResult(data, status >= 400) };
 }
 
-// discoveryOnly: the request carried the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list
+// The tool list is readable before sign-in, so each tool says that calling it needs OAuth (the shape ChatGPT reads).
+const SECURITY_SCHEMES = [{ type: "oauth2", scopes: ["swish"] }];
+const SIGN_IN_REQUIRED = { securitySchemes: SECURITY_SCHEMES, _meta: { securitySchemes: SECURITY_SCHEMES } };
+
+// What /mcp answers without a credential: the handshake and the tool list, which are public anyway (/skill.md, the
+// server card), plus the list methods a checker may try (we have no prompts or resources; it gets "not found").
+// Everything else gets the 401 that starts sign-in: tools/call, and server/discover, which newer clients send first.
+// Claude Code decides from that first answer whether to say "Needs authentication", so opening it would hide sign-in.
+export const PUBLIC_MCP_METHODS: ReadonlySet<string> = new Set([
+  "initialize", "notifications/initialized", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
+]);
+
+// discoveryOnly: no credential, or the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list
 // tools, so registries can check the server and read its schema, but it is no account and can call nothing.
 export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch, opts: { discoveryOnly?: boolean } = {}): Promise<Response> {
   // No Origin check. The spec's DNS-rebinding rule protects local servers that trust whoever can reach them. Here,
@@ -513,7 +525,7 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
     case "tools/list":
       return reply(rpcResult(m.id, {
         tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
-          name, title, description, inputSchema, annotations: { title, ...annotations },
+          name, title, description, inputSchema, annotations: { title, ...annotations }, ...SIGN_IN_REQUIRED,
         })),
       }));
     case "tools/call": {
@@ -548,7 +560,7 @@ export function serverCard(origin: string) {
     },
     instructions: INSTRUCTIONS,
     tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
-      name, title, description, inputSchema, annotations: { title, ...annotations },
+      name, title, description, inputSchema, annotations: { title, ...annotations }, ...SIGN_IN_REQUIRED,
     })),
   };
 }
