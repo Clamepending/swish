@@ -13,6 +13,9 @@ let ipN = 0;
 const ip = () => `10.99.${Math.floor(Math.random() * 250)}.${(++ipN % 250) + 1}`;
 const UA = { "user-agent": "swish-oauth-tests/1.0" };
 const REDIRECT = "http://127.0.0.1:33418/callback";
+// The resource indicator a client sends: this server's /mcp as its metadata names it. The local workers run with the
+// production hostname as their origin, which differs from BASE.
+const RESOURCE = (await (await fetch(BASE + "/.well-known/oauth-protected-resource", { headers: UA })).json()).resource;
 
 async function mcp(token, method = "ping", params) {
   const res = await fetch(BASE + "/mcp", {
@@ -31,7 +34,7 @@ async function registerClient(body = { client_name: "Test Client", redirect_uris
 function authorizeQuery(clientId, challenge, extra = {}) {
   return new URLSearchParams({
     response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256",
-    state: "st-" + uniq(), resource: BASE + "/mcp", scope: "swish", ...extra,
+    state: "st-" + uniq(), resource: RESOURCE, scope: "swish", ...extra,
   });
 }
 
@@ -58,7 +61,7 @@ async function connect(fields, { clientId } = {}) {
   const back = new URL(res.headers.get("location"));
   assert.equal(back.origin + back.pathname, REDIRECT);
   assert.equal(back.searchParams.get("state"), q.get("state"));
-  const tok = await tokenRequest({ grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: BASE + "/mcp" });
+  const tok = await tokenRequest({ grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: RESOURCE });
   assert.equal(tok.status, 200, JSON.stringify(tok.data));
   return { ...tok.data, clientId };
 }
@@ -180,7 +183,7 @@ test("OAuth tokens: full use, may delete the account, but can't rotate the key o
   assert.equal((await mcp(b.access_token)).status, 401);
 });
 
-test("authorize refuses bad requests: unknown client and unregistered redirect show a page; PKCE and resource errors redirect", async () => {
+test("authorize refuses bad requests: unknown client, unregistered redirect, PKCE and resource errors all show a page", async () => {
   const unknown = await getAuthorize(authorizeQuery("swish_client_nope", pkce().challenge));
   assert.equal(unknown.status, 400);
   assert.equal(unknown.headers.get("location"), null);
@@ -190,12 +193,13 @@ test("authorize refuses bad requests: unknown client and unregistered redirect s
   assert.equal(evil.status, 400);
   assert.equal(evil.headers.get("location"), null, "never redirects to an unregistered address");
 
-  const noPkce = await getAuthorize(authorizeQuery(clientId, "", { code_challenge_method: "plain" }));
-  assert.equal(noPkce.status, 302);
-  assert.equal(new URL(noPkce.headers.get("location")).searchParams.get("error"), "invalid_request");
-
-  const otherResource = await getAuthorize(authorizeQuery(clientId, pkce().challenge, { resource: "https://other.example/api" }));
-  assert.equal(new URL(otherResource.headers.get("location")).searchParams.get("error"), "invalid_target");
+  // A malformed request gets a page, not a redirect: registration is open, so a redirect before the consent page
+  // would let anyone bounce people from this domain to their own address.
+  for (const extra of [{ code_challenge_method: "plain" }, { response_type: "token" }, { resource: "https://other.example/api" }, { resource: "https://other.example/mcp" }, { resource: RESOURCE + "?x=1" }]) {
+    const r = await getAuthorize(authorizeQuery(clientId, pkce().challenge, extra));
+    assert.equal(r.status, 400, JSON.stringify(extra));
+    assert.equal(r.headers.get("location"), null, JSON.stringify(extra));
+  }
 
   const deny = await postAuthorize(authorizeQuery(clientId, pkce().challenge), { action: "deny" });
   assert.equal(new URL(deny.headers.get("location")).searchParams.get("error"), "access_denied");
@@ -251,7 +255,7 @@ test("stats show the sign-in funnel per client app: consent views, new and exist
   const h = (extra = {}) => ({ ...UA, "cf-connecting-ip": ip(), ...extra });
   const reg = await (await fetch(S + "/oauth/register", { method: "POST", headers: h({ "content-type": "application/json" }), body: JSON.stringify({ client_name: name, redirect_uris: [REDIRECT] }) })).json();
   const query = (challenge) => new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge,
-    code_challenge_method: "S256", state: "st-" + uniq(), resource: S + "/mcp", scope: "swish" });
+    code_challenge_method: "S256", state: "st-" + uniq(), resource: RESOURCE, scope: "swish" });
   const post = (q, fields) => fetch(S + "/oauth/authorize", { method: "POST", redirect: "manual", headers: h({ "content-type": "application/x-www-form-urlencoded" }), body: new URLSearchParams({ ...Object.fromEntries(q), ...fields }) });
 
   // Two people open the consent page; one declines, one creates an account and finishes the token exchange.
@@ -262,7 +266,7 @@ test("stats show the sign-in funnel per client app: consent views, new and exist
   assert.equal(ok.status, 303);
   const code = new URL(ok.headers.get("location")).searchParams.get("code");
   const tok = await fetch(S + "/oauth/token", { method: "POST", headers: h({ "content-type": "application/x-www-form-urlencoded" }),
-    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: REDIRECT, resource: S + "/mcp" }) });
+    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: REDIRECT, resource: RESOURCE }) });
   assert.equal(tok.status, 200, await tok.clone().text());
   // A broken request (unknown client) is not counted anywhere.
   assert.equal((await fetch(S + "/oauth/authorize?" + new URLSearchParams({ ...Object.fromEntries(query("x")), client_id: "nope" }), { headers: h() })).status, 400);
@@ -323,4 +327,44 @@ test("browser-based MCP clients may send every header the spec asks for (CORS pr
     const allowed = res.headers.get("access-control-allow-headers").split(/,\s*/);
     for (const h of ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name", "mcp-session-id", "last-event-id"]) assert.ok(allowed.includes(h), `${path}: ${h}`);
   }
+});
+
+test("client registration refuses schemes that aren't an app's own return address", async () => {
+  for (const uri of ["mailto:a@b.example", "tel:+15550100", "sms:+15550100", "chrome://settings", "intent://x#Intent;end", "data:text/html,hi", "vbscript:x", "file:///etc/passwd", "view-source:https://x.example/"]) {
+    const r = await registerClient({ redirect_uris: [uri] });
+    assert.equal(r.status, 400, uri);
+    assert.equal(r.data.error, "invalid_redirect_uri", uri);
+  }
+  assert.equal((await registerClient({ redirect_uris: ["com.example.app:/oauth2redirect"] })).status, 201, "RFC 8252 private-use scheme");
+});
+
+test("token requests must name this server's /mcp as the resource", async () => {
+  const clientId = (await registerClient()).data.client_id;
+  for (const resource of ["https://other.example/mcp", RESOURCE + "?x=1", RESOURCE.replace(/^https?:/, (s) => (s === "https:" ? "http:" : "https:")), BASE + "/mcp"]) {
+    const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: "swish_refresh_x", client_id: clientId, resource });
+    assert.equal(r.data.error, "invalid_target", resource);
+  }
+});
+
+test("token limits are per app and IP, so one busy app can't lock out the rest; registration allows a busy app", async () => {
+  const sameIp = ip();
+  const post = (path, body, type) => fetch(BASE + path, { method: "POST", headers: { ...UA, "cf-connecting-ip": sameIp, "content-type": type }, body });
+  // 30 registrations from one hosted client's IP all go through (the old limit was 20 an hour).
+  let clientId;
+  for (let i = 0; i < 30; i++) {
+    const r = await post("/oauth/register", JSON.stringify({ client_name: "Busy Host", redirect_uris: [REDIRECT] }), "application/json");
+    assert.equal(r.status, 201, `registration ${i + 1}`);
+    clientId ??= (await r.json()).client_id;
+  }
+  // 130 token requests from that IP for a known app are not rate limited (the old per-IP limit was 120)...
+  const bad = new URLSearchParams({ grant_type: "refresh_token", refresh_token: "swish_refresh_nope", client_id: clientId });
+  for (let i = 0; i < 130; i++) assert.equal((await post("/oauth/token", bad, "application/x-www-form-urlencoded")).status, 400, `token ${i + 1}`);
+  // ...while unknown client_ids from one IP still are.
+  const unknown = new URLSearchParams({ grant_type: "refresh_token", refresh_token: "swish_refresh_nope", client_id: "swish_client_unknown" });
+  const otherIp = ip();
+  let last;
+  for (let i = 0; i < 121; i++) {
+    last = await fetch(BASE + "/oauth/token", { method: "POST", headers: { ...UA, "cf-connecting-ip": otherIp, "content-type": "application/x-www-form-urlencoded" }, body: unknown });
+  }
+  assert.equal(last.status, 429);
 });

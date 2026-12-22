@@ -44,7 +44,7 @@ test("the prompt is on /try, guest links, /plan pages and the MCP consent page, 
   const appName = `Evil</script><b>App ${uniq()}`;
   const client = await post("/oauth/register", { client_name: appName, redirect_uris: ["http://127.0.0.1:33418/callback"] });
   const q = new URLSearchParams({ response_type: "code", client_id: client.data.client_id, redirect_uri: "http://127.0.0.1:33418/callback",
-    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", resource: BASE + "/mcp", scope: "swish" });
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", scope: "swish" });
   const consent = await (await fetch(BASE + "/oauth/authorize?" + q, { headers: { "cf-connecting-ip": ip() } })).text();
   assert.ok(consent.includes('"page":"consent"'));
   assert.ok(!consent.includes("Evil</script><b>"), "the app name can't break out of the page");
