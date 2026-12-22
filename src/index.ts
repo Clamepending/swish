@@ -1,6 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
-import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, homeLinkMaker } from "./guides";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -11,6 +11,7 @@ import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
+import { homeLinkMaker } from "./guides";
 import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
