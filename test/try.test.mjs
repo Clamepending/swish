@@ -124,6 +124,6 @@ test("made links can be shared in one tap: share sheet, WhatsApp, Messages, on /
   }
   const inbox = await (await fetch(`${BASE}/inbox`, { headers: { accept: "text/html" } })).text();
   assert.ok(inbox.includes("function shareButtons(text)"));
-  assert.equal((inbox.match(/\.\.\.shareButtons\(/g) || []).length, 2, "group plan card and invite");
+  assert.equal((inbox.match(/\.\.\.shareButtons\(/g) || []).length, 3, "open group plan, confirmed plan's announcement, and invite");
   assert.ok(!/`/.test(inbox.slice(inbox.indexOf("function shareLinks"), inbox.indexOf("async function call"))), "no backticks leak into the page script");
 });

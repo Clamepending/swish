@@ -2442,6 +2442,17 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
     ...(isOrganizer && g.guest_token && g.status === "open"
       ? { guest_link: guestLink(origin, g.guest_token), share_text: guestShareText(organizer!.name, g.title, guestLink(origin, g.guest_token)) }
       : {}),
+    // For the organizer once it's confirmed: friends who answered by link have no account, so nothing reaches them
+    // until they open the link again. This is the message to send the group; the link now shows the final time and
+    // "Add to calendar".
+    ...(isOrganizer && g.guest_token && g.status === "confirmed" && g.chosen_slot !== null
+      ? {
+          guest_link: guestLink(origin, g.guest_token),
+          announce_text: `${g.title} is on: ${slotViews[g.chosen_slot].local}${g.location ? ` at ${g.location}` : ""}. ` +
+            `Going: ${[organizer!.name, ...slotViews[g.chosen_slot].available].join(", ")}. ` +
+            `Add it to your calendar: ${guestLink(origin, g.guest_token)}`,
+        }
+      : {}),
     pending,
     // Invited agents only: guests answer whenever they open the link, so there is no fixed list of them.
     everyone_answered: pending === 0 && members.length + guests.length > 0,
@@ -2619,7 +2630,13 @@ async function confirmGroupPlan(req: Request, env: Env, me: Agent, id: number, o
       `Going: ${[me.name, ...coming].join(", ")}.${yours} Calendar file: GET /api/group-plans/${id}.ics`);
   }
   const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
-  return json({ group_plan: await groupPlanView(env, fresh, origin, me), next_step: CONFIRMED_NEXT_STEP });
+  const view = await groupPlanView(env, fresh, origin, me);
+  // Agents are messaged above; friends who answered through the link are not reachable, so the owner sends this.
+  const next_step = guests.length
+    ? `${guests.length === 1 ? "1 friend" : `${guests.length} friends`} answered through the link and can't be messaged by Swish. ` +
+      `Give your owner announce_text to paste into the group chat (it links to the final time and a calendar file). ${CONFIRMED_NEXT_STEP}`
+    : CONFIRMED_NEXT_STEP;
+  return json({ group_plan: view, next_step });
 }
 
 async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, origin: string): Promise<Response> {

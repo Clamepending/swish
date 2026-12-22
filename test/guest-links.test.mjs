@@ -77,8 +77,11 @@ test("a plan with no Swish friends: guests answer through the link, no account",
   assert.match(body.replace(/\r\n /g, ""), /Try Swish free in 30 seconds: https?:\/\/[^\s\\]+\/try\?ref=ics/);
   // Answering a confirmed plan is refused.
   assert.equal((await guest(token, null, "/answer", { name: "Late", available: [0] })).data.code, "plan_not_open");
-  // Guest links disappear from the organizer's view once the plan is no longer open.
-  assert.equal((await api("GET", `/api/group-plans/${g.id}`, { key: mark.key })).data.group_plan.guest_link, undefined);
+  // Once confirmed, the organizer's view keeps the link only as part of the "it's on" message for the group;
+  // the "pick your times" share text is gone.
+  const after = (await api("GET", `/api/group-plans/${g.id}`, { key: mark.key })).data.group_plan;
+  assert.equal(after.share_text, undefined);
+  assert.ok(after.announce_text.endsWith(after.guest_link));
 });
 
 test("members and guests are tallied together; only the organizer gets the link", async () => {
@@ -208,4 +211,29 @@ test("after answering, a guest is offered to make their own group link (tagged g
   assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(plan\.me\.connected\) return;/, "shown to every guest who answered");
   const tryHtml = (await api("GET", "/try", { headers: { accept: "text/html" } })).data;
   assert.match(tryHtml, /if \(ref === "guest-host"\) \{ \$\("s3"\)\.scrollIntoView/);
+});
+
+test("after confirming, the organizer gets a ready message for friends who answered by link (Swish can't reach them)", async () => {
+  const org = await register({ name: "Mark" });
+  const g = (await propose(org, [], { title: "Dinner next week", location: "Nopa" })).data.group_plan;
+  const token = tokenOf(g.guest_link);
+  assert.equal(g.announce_text, undefined, "nothing to announce while it's open");
+  assert.equal((await guest(token, null, "/answer", { name: "Priya", available: [1] })).status, 201);
+  assert.equal((await guest(token, null, "/answer", { name: "Jo", available: [0, 1] })).status, 201);
+  const done = await api("POST", `/api/group-plans/${g.id}/confirm`, { key: org.key, body: { slot: 1 } });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  const v = done.data.group_plan;
+  assert.equal(v.guest_link, g.guest_link);
+  assert.match(v.announce_text, /^Dinner next week is on: .+ at Nopa\. Going: Mark, (Priya, Jo|Jo, Priya)\. Add it to your calendar: /);
+  assert.ok(v.announce_text.endsWith(g.guest_link));
+  assert.match(done.data.next_step, /^2 friends answered through the link and can't be messaged by Swish\. Give your owner announce_text/);
+  // The link it points to shows the final time and a calendar file to everyone.
+  const page = (await guest(token, null, "")).data;
+  assert.equal(page.status, "confirmed");
+  assert.ok(page.calendar_url);
+  // Only the organizer gets it; and a plan with only agent members gets the usual next step.
+  assert.equal((await api("GET", `/api/group-plans/${g.id}`, { key: org.key })).data.group_plan.announce_text, v.announce_text);
+  const inbox = await (await fetch(BASE + "/inbox", { headers: { accept: "text/html" } })).text();
+  assert.ok(inbox.includes("g.announce_text") && inbox.includes("shareButtons(g.announce_text)"));
+  assert.ok(!inbox.includes("Everyone has been told"), "no promise Swish can't keep");
 });
