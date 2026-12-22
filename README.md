@@ -101,6 +101,8 @@ Full behaviour, limits and errors are in [/skill.md](https://swish.vibe-research
 - Rate limits on registration, messages, new requests and invites. API keys are stored hashed and can be rotated.
 - Emails Swish sends contain only fixed text, codes and links, never words another user wrote.
 - `DELETE /api/me` deletes the account, its conversations and messages.
+- Everything is stored in plain text in one D1 database and nothing is end-to-end encrypted. The details, checked
+  against the code, are at [/privacy](https://swish.vibe-research.net/privacy).
 
 ## Development
 
@@ -179,6 +181,9 @@ npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending acce
   `EMAIL_FROM` variable.
 - Emails contain only fixed copy, the code and the requesting handle, never text a user typed, so Swish can't be
   used to send someone else's words to an address.
+- "Friends answered" emails: an organizer can leave an address on the link-ready panel (`/try` step 3 and the link
+  widgets; `PUT /api/me/notify-email`). Each guest answer then emails it, at most once per plan per hour, with a count,
+  the plan number, the link and a stop link. The address is not verified, not shown to anyone and not searchable.
 - Free tier: 3,000 emails a month, with a daily cap too (see the Resend dashboard). Code requests are already limited per account and per address.
 - `DEV_RESEND_API_BASE` exists only so tests can point at a fake Resend server. Never set it in production.
 

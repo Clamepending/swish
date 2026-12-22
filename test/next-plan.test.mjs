@@ -13,7 +13,8 @@ test("a confirmed plan offers 'Plan the next one' to guests and the organizer; t
   const g = (await plan(org)).data.group_plan;
   const guest = (await api("GET", `/g/${tokenOf(g)}`, html)).data;
   // Only once it's confirmed, and before the "did you answer" check, so late friends see it too.
-  assert.match(guest, /if \(plan\.status === "confirmed"\) \{[\s\S]*?"Plan the next one"[\s\S]*?"\/try\?ref=next-guest&next=" \+ token;[\s\S]*?\}\s*if \(!plan\.me\) return;/);
+  assert.match(guest, /id="again" hidden>[\s\S]*?href="\/try\?ref=next-guest&amp;next=[0-9a-f]{32}">Plan the next one</);
+  assert.match(guest, /\$\("again"\)\.hidden = plan\.status !== "confirmed";\s*if \(!plan\.me\) return;/);
   const inbox = (await api("GET", "/inbox", html)).data;
   assert.ok(inbox.includes('"/try?ref=next-host&next=" + g.id'));
   assert.ok(inbox.includes('"Past plans"'), "still offered after the plan has happened");

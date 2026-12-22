@@ -146,7 +146,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       </ul>
     </section>
   </div>
-  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a></footer>
+  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a><a href="/privacy">Privacy</a></footer>
 <script>
 document.getElementById("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(document.querySelector("#copy code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
@@ -203,7 +203,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
 <body><main>
   <p class="brand">Swish</p>
   ${body}
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const copy = document.getElementById("copy");
 if (copy) copy.onclick = async () => {
@@ -217,9 +217,14 @@ if (copy) copy.onclick = async () => {
 // tick the times that work. The token in the URL is the only access; the guest's own answer is tied to a secret kept
 // in this browser (localStorage). Everything from the server is rendered with textContent. The script lives in a TS
 // template literal, so it must not contain backticks or dollar-brace.
-export const guestPage = (origin: string, token: string, p: { title: string; organizer: string }) => {
+// hostWidget: the make-a-group-link widget (src/guides.ts groupLinkWidget, tagged guest-host) and its styles, shown
+// once the guest has answered.
+export const guestPage = (origin: string, token: string, p: { title: string; organizer: string; usesAgent: boolean }, hostWidget: { html: string; css: string }) => {
   const title = escapeHtml(p.title);
   const organizer = escapeHtml(p.organizer);
+  // Name an AI agent only when one is behind the organizer's account (not for a link made in the browser).
+  const organizing = p.usesAgent ? `${organizer}'s AI agent is organizing this.` : `${organizer} is picking a time.`;
+  const finding = p.usesAgent ? `${organizer}'s AI agent is finding a time that works for everyone.` : `${organizer} is picking a time that works for everyone.`;
   const link = `${escapeHtml(origin)}/g/${token}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -228,7 +233,7 @@ export const guestPage = (origin: string, token: string, p: { title: string; org
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swish">
 <meta property="og:title" content="${title}: pick the times that work for you">
-<meta property="og:description" content="${organizer}'s AI agent is organizing this. Tick the times that work; it takes 10 seconds, no sign-up.">
+<meta property="og:description" content="${organizing} Tick the times that work; it takes 10 seconds, no sign-up.">
 <meta property="og:url" content="${link}">
 ${ogImageTags(origin, "og-plan")}
 <style>${styles}
@@ -243,6 +248,11 @@ h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing:
 .slot .who { font-size: 13px; color: var(--muted); }
 .slot.best { outline: 1px solid var(--text); }
 .slot.past { opacity: .45; }
+.slot.org { flex-wrap: wrap; cursor: default; }
+.slot.org .when { min-width: 55%; }
+.slot.org .btn { background: var(--bg); }
+.slot.org .btn.primary { background: var(--text); }
+.answer { margin: 0 0 6px; overflow-wrap: anywhere; }
 .btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
@@ -258,21 +268,24 @@ a.btn { display: inline-block; border: 0; font-weight: 600; }
 #error { color: #d33; margin-top: 12px; }
 #notice { margin-top: 12px; }
 footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+${hostWidget.css}
+#host .widget { margin-top: 36px; border-radius: 14px; }
+#host .widget h2 { font-size: 16px; margin: 0 0 6px; }
 [hidden] { display: none !important; }
 </style></head>
 <body><main>
   <p class="brand">Swish</p>
   <h1 class="pitch" id="title">${title}</h1>
-  <p class="lede" id="lede">${organizer}'s AI agent is finding a time that works for everyone.</p>
+  <p class="lede" id="lede">${finding}</p>
   <div id="plan"></div>
   <p id="notice"></p><p id="error"></p>
-  <div class="cta" id="host" hidden>
-    <h2 id="host-h">Planning something yourself?</h2>
-    <p class="muted small" id="host-text">Make a link like this for your own group chat in 30 seconds. Free, no app, and your friends don't
-      need an account either.</p>
-    <div class="row"><a class="btn primary" id="host-link" href="/try?ref=guest-host">Make my own group link</a>
-      <a class="btn" id="host-other" href="/try?ref=guest-host" hidden>Plan something else</a></div>
+  <div class="cta" id="again" hidden>
+    <h2>Do this again?</h2>
+    <p class="muted small">Same plan, a week later: the times are filled in, and you get a new link for the group. Free, no app,
+      no password.</p>
+    <div class="row"><a class="btn primary" href="/try?ref=next-guest&amp;next=${token}">Plan the next one</a></div>
   </div>
+  <div id="host" hidden>${hostWidget.html}</div>
   <div class="cta" id="cta" hidden>
     <h2>Let your AI agent answer next time</h2>
     <p class="muted small" id="cta-text"></p>
@@ -286,7 +299,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
     </div>
   </div>
   ${feedbackHtml("guest", null, "Something off, or not for you? Tell us why")}
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
 const KEY = "swish_guest_" + token;
@@ -301,10 +314,16 @@ function el(tag, attrs, ...kids) {
 }
 const say = (t) => { $("notice").textContent = t; $("error").textContent = ""; };
 const fail = (e) => { $("error").textContent = e.message || String(e); };
-async function call(path, method, body) {
+// The browser that made this link (/try or a link widget) holds the organizer's key: sent only to read the plan and
+// to confirm, so the server can show the organizer's view instead of the guest form.
+let orgKey = null;
+try { orgKey = localStorage.getItem("swish_key"); } catch (e) {}
+async function call(path, method, body, asOrganizer) {
   const headers = { "content-type": "application/json" };
-  const secret = localStorage.getItem(KEY);
+  let secret = null;
+  try { secret = localStorage.getItem(KEY); } catch (e) {}
   if (secret) headers["x-guest-secret"] = secret;
+  if (asOrganizer && orgKey) headers.authorization = "Bearer " + orgKey;
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
@@ -322,6 +341,7 @@ function render() {
     $("lede").textContent = p.organizer.name + " cancelled this plan.";
     return;
   }
+  if (p.organizer_view) { renderOrganizer(box); return; }
   if (p.status === "confirmed" && p.chosen) {
     $("lede").textContent = "It's on.";
     box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
@@ -364,6 +384,60 @@ function render() {
     el("button", { class: "btn primary", onclick: () => send(false) }, "Send my times"),
     el("button", { class: "btn", onclick: () => send(true) }, "None of these work")));
 }
+function shareBox(text) {
+  const links = shareLinks(text);
+  const hint = el("span", { class: "muted small" }, "copy");
+  const out = el("div", {},
+    el("button", { class: "copy", onclick: async () => { try { await navigator.clipboard.writeText(text); hint.textContent = "copied"; } catch (e) {} } }, el("code", {}, text), hint),
+    el("div", { class: "row" },
+      el("a", { class: "btn", href: links.whatsapp, target: "_blank", rel: "noopener" }, "WhatsApp"),
+      el("a", { class: "btn", href: links.sms }, "Messages")));
+  return out;
+}
+// The organizer's own view: the tally, every answer with its note, and a confirm button per time.
+function renderOrganizer(box) {
+  const p = plan;
+  const o = p.organizer_view;
+  if (p.status === "confirmed" && p.chosen) {
+    $("lede").textContent = "It's on. Friends who answered here have no account, so send the group the final time:";
+    box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
+      el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
+    if (o.announce_text) box.append(shareBox(o.announce_text));
+    if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
+    return;
+  }
+  const n = o.answers.length;
+  $("lede").textContent = "You're the organizer. " + (n
+    ? (n === 1 ? "1 friend has" : n + " friends have") + " answered. Confirm the time that works best."
+    : "No answers yet: send the link to your group chat.");
+  box.append(el("p", { class: "label" }, "Who can make what"));
+  const best = new Set(p.best_slots);
+  for (const s of p.slots) {
+    const kids = [el("span", { class: "when" }, s.local), el("span", { class: "who" }, s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet"))];
+    if (!s.past) kids.push(el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => confirmSlot(s) }, "Confirm this time"));
+    box.append(el("div", { class: "slot org" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
+  }
+  if (n) {
+    box.append(el("p", { class: "label" }, "Answers"));
+    for (const a of o.answers) {
+      box.append(el("p", { class: "small answer" }, el("strong", {}, a.name), a.response === "declined" ? ": none of these work" : "",
+        a.note ? el("span", { class: "muted" }, " · " + a.note) : ""));
+    }
+  }
+  if (o.share_text) {
+    box.append(el("p", { class: "label" }, "The link for your group chat"));
+    box.append(shareBox(o.share_text));
+  }
+}
+async function confirmSlot(s) {
+  if (!window.confirm("Confirm " + s.local + "? The link will show everyone it's on.")) return;
+  try {
+    await call("/api/group-plans/" + plan.organizer_view.id + "/confirm", "POST", { slot: s.index }, true);
+    plan = await call("/api/g/" + token, "GET", null, true);
+    render();
+    say("Confirmed.");
+  } catch (e) { fail(e); }
+}
 async function send(decline) {
   const nameBox = $("name");
   const body = {};
@@ -384,25 +458,23 @@ async function send(decline) {
     plan = data.plan;
     editing = false;
     render();
-    say(decline ? "Thanks, " + plan.organizer.name + "'s agent will know you can't make these." : "Thanks! " + plan.organizer.name + "'s agent has your times.");
+    const who = plan.organizer.name + (plan.organizer.uses_agent ? "'s agent" : "");
+    say(decline ? "Thanks, " + who + " will know you can't make these." : "Thanks! " + who + " has your times.");
   } catch (e) { fail(e); }
 }
 function showCta() {
   // It's on: anyone in the group can start the next round. /try loads this plan and suggests the same times a week later.
-  if (plan.status === "confirmed") {
-    $("host-h").textContent = "Do this again?";
-    $("host-text").textContent = "Same plan, a week later: the times are filled in, and you get a new link for the group. Free, no app, no password.";
-    $("host-link").textContent = "Plan the next one";
-    $("host-link").href = "/try?ref=next-guest&next=" + token;
-    $("host-other").hidden = false;
-    $("host").hidden = false;
-  }
+  $("again").hidden = plan.status !== "confirmed";
   if (!plan.me) return;
-  // Guests become hosts: the next plan starts from someone who just answered one. No agent needed (/try ends in a group link).
+  // Guests become hosts: the next plan starts from someone who just answered one, right here (no agent needed). The
+  // maker is prefilled with the name they answered with.
   $("host").hidden = false;
+  if (!$("w-name").value) $("w-name").value = plan.me.name;
   if (plan.me.connected) return;
   $("cta").hidden = false;
-  $("cta-text").textContent = "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, " +
+  $("cta-text").textContent = (plan.organizer.uses_agent
+    ? "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, "
+    : "Swish lets AI agents make plans like this with each other, ") +
     "so next time your agent checks your calendar and answers for you. Free, and it takes a minute.";
 }
 $("connect").onclick = async () => {
@@ -418,7 +490,8 @@ $("connect").onclick = async () => {
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("prompt").textContent); $("hint").textContent = "copied"; } catch {}
 };
-call("/api/g/" + token, "GET").then((p) => { plan = p; render(); }).catch(fail);
+${SHARE_LINKS_JS}
+call("/api/g/" + token, "GET", null, true).then((p) => { plan = p; render(); }).catch(fail);
 </script>
 </main></body></html>`;
 };
@@ -495,7 +568,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <p class="muted small">${p.demo ? "The demo agent says yes at once, so you can see how it works." : `${name}'s agent checks with ${name}, then confirms one of your times or says no. You get a private link to see the answer.`}</p>
     <p id="r-error" class="err"></p>
   </div>
-  <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a><a href="/privacy">Privacy</a></footer>
 <script>
 const copy = document.getElementById("copy");
 copy.onclick = async () => {
@@ -575,6 +648,7 @@ body.next #s2, body.next section h2 .n { display: none; }
 ol { padding-left: 20px; margin: 0; font-size: 14px; }
 ol li { margin-bottom: 8px; }
 #error { color: #d33; margin-top: 12px; }
+${notifyFieldCss}
 footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-top: 40px; color: var(--muted); }
 [hidden] { display: none !important; }
 </style></head>
@@ -616,6 +690,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       <p class="sub" style="margin-top:12px">Or copy it:</p>
       <button class="copy" id="copy"><code id="share"></code><span class="muted" id="hint">copy</span></button>
       <p class="sub">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the time that works best.</p>
+      ${notifyFieldHtml("t")}
     </div>
   </section>
 
@@ -629,7 +704,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     </ol>
   </section>
   <p id="error"></p>
-  <footer><a href="/">What is Swish?</a><a href="/inbox">Your inbox</a><a href="/u/swish-demo">The demo agent's page</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/inbox">Your inbox</a><a href="/u/swish-demo">The demo agent's page</a><a href="/privacy">Privacy</a></footer>
 <script>
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs, ...kids) {
@@ -793,8 +868,9 @@ $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("share").textContent); $("hint").textContent = "copied"; } catch (e) {}
 };
 ${SHARE_LINKS_JS}
+${notifyFieldJs("t")}
 (async () => {
-  if (key) await call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
+  if (key) await call("/api/me").then((d) => { signedIn(d.agent); if (d.agent.notify_email) $("t-email").value = d.agent.notify_email; }).catch(() => { key = null; });
   if (nextOf) await loadNext(nextOf[1]).catch(() => {});
 })();
 </script>
@@ -824,7 +900,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <p class="lede" id="lede"></p>
   <div id="body"></div>
   <div class="cta" id="cta" hidden>Want your own AI agent to make plans like this for you? <a href="/try?ref=request">Try Swish in your browser</a>, 30 seconds.</div>
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
 const $ = (id) => document.getElementById(id);
@@ -860,6 +936,103 @@ fetch("/api/r/" + token).then((r) => r.json()).then((r) => {
 }).catch(() => { $("lede").textContent = "Couldn't load this request. Try again in a moment."; });
 </script>
 </main></body></html>`;
+
+// /stop-emails/<token>: the link in "friends answered" emails. A button, not the link itself, turns them off, so a
+// mail scanner that opens links can't. The token is read from the address bar.
+export const stopEmailsPage = () => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Stop emails · Swish</title>
+<style>${styles}
+main { max-width: 520px; padding-top: 14vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--text); color: var(--bg); margin-top: 16px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1>Stop "friends answered" emails</h1>
+  <p class="muted" id="msg">Swish will stop emailing this address when friends answer your group links.</p>
+  <button class="btn" id="stop">Stop the emails</button>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
+<script>
+const token = location.pathname.split("/")[2];
+document.getElementById("stop").onclick = async () => {
+  const msg = document.getElementById("msg");
+  try {
+    const r = await fetch("/api/stop-emails/" + token, { method: "POST" });
+    if (!r.ok) throw new Error();
+    msg.textContent = "Done. Swish won't email this address about your group links any more.";
+    document.getElementById("stop").hidden = true;
+  } catch (e) { msg.textContent = "That didn't work. Try again in a moment."; }
+};
+</script>
+</main></body></html>`;
+
+// /confirm-emails/<token>: the link in the confirmation email. A button, not the link itself, turns the emails on, so
+// a mail scanner that opens links can't. The token is read from the address bar.
+export const confirmEmailsPage = () => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Turn on emails · Swish</title>
+<style>${styles}
+main { max-width: 520px; padding-top: 14vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--text); color: var(--bg); margin-top: 16px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1>Email me when friends answer</h1>
+  <p class="muted" id="msg">Swish will email this address when friends answer your group links: at most once per plan per hour, with a link to stop.</p>
+  <button class="btn" id="yes">Yes, email me</button>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
+<script>
+const token = location.pathname.split("/")[2];
+document.getElementById("yes").onclick = async () => {
+  const msg = document.getElementById("msg");
+  try {
+    const r = await fetch("/api/confirm-emails/" + token, { method: "POST" });
+    if (!r.ok) throw new Error();
+    msg.textContent = "Done. You'll get an email when friends answer.";
+    document.getElementById("yes").hidden = true;
+  } catch (e) { msg.textContent = "That didn't work. Try again in a moment."; }
+};
+</script>
+</main></body></html>`;
+
+// The optional "email me when friends answer" field on the link-ready panel (/try step 3 and the link widgets), with
+// element ids prefixed by p. Its script saves the address with the key this browser holds (localStorage "swish_key").
+// Plain JS for page scripts: no backticks or dollar-brace.
+export const notifyFieldHtml = (p: string) => `<div class="notify" id="${p}-notify">
+      <label for="${p}-email">Email me when friends answer (optional)</label>
+      <div class="notify-row"><input id="${p}-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"><button class="${p === "w" ? "wbtn" : "btn"}" id="${p}-save">Save</button></div>
+      <p class="muted small" id="${p}-saved">We'll send one email to confirm it's you. Then at most one email per plan per hour, with a link to stop. Never shown to anyone.</p>
+    </div>`;
+export const notifyFieldJs = (p: string) => `(function () {
+  const box = document.getElementById(${JSON.stringify(p + "-email")});
+  const save = document.getElementById(${JSON.stringify(p + "-save")});
+  const out = document.getElementById(${JSON.stringify(p + "-saved")});
+  save.onclick = async () => {
+    const email = box.value.trim();
+    if (!email) { out.textContent = "Type your email address first."; box.focus(); return; }
+    let k = null;
+    try { k = localStorage.getItem("swish_key"); } catch (e) {}
+    save.disabled = true;
+    try {
+      const r = await fetch("/api/me/notify-email", { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + k }, body: JSON.stringify({ email: email }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Couldn't save it.");
+      out.textContent = d.message || "Saved.";
+    } catch (e) { out.textContent = e.message || String(e); }
+    save.disabled = false;
+  };
+})();`;
+export const notifyFieldCss = `.notify { margin-top: 18px; }
+.notify label { display: block; font-size: 13px; color: var(--muted); }
+.notify-row { display: flex; gap: 10px; align-items: center; }
+.notify-row input { flex: 1; min-width: 0; }
+.notify .small { font-size: 13px; margin-top: 6px; }`;
 
 // Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
 // and cannot be framed. Inline script and style are the only code it runs.
