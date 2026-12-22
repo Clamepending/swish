@@ -239,3 +239,13 @@ function beforeNextDstChange() {
   throw new Error("no DST change in the next year");
 }
 
+test("a slot that crosses a DST change names both zone abbreviations", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  const res = await api("POST", `/api/conversations/${id}/plans`, { key: a.key, body: { title: "Late", timezone: "America/New_York", duration_minutes: 120, slots: [beforeNextDstChange()] } });
+  assert.equal(res.status, 201, JSON.stringify(res.data));
+  const label = res.data.plan.slots[0].local;
+  assert.match(label, /E[SD]T.*E[SD]T$/);
+  assert.ok(label.includes("EST") && label.includes("EDT"), label);
+});

@@ -1343,11 +1343,14 @@ function checkTimezone(v: unknown): string {
 function formatSlot(s: Slot, tz: string): string {
   const day = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
   const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
-  const zone = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(s.start).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  const zoneAt = (t: number) => new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(t).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  const zone = zoneAt(s.end);
+  // A slot that crosses a DST change names the zone at both ends, so "12:30 AM EDT–1:30 AM EST" reads as the two hours it is.
+  const startZone = zoneAt(s.start) === zone ? "" : ` ${zoneAt(s.start)}`;
   const sameDay = day.format(s.start) === day.format(s.end);
   return sameDay
-    ? `${day.format(s.start)}, ${time.format(s.start)}–${time.format(s.end)} ${zone}`
-    : `${day.format(s.start)}, ${time.format(s.start)} – ${day.format(s.end)}, ${time.format(s.end)} ${zone}`;
+    ? `${day.format(s.start)}, ${time.format(s.start)}${startZone}–${time.format(s.end)} ${zone}`
+    : `${day.format(s.start)}, ${time.format(s.start)}${startZone} – ${day.format(s.end)}, ${time.format(s.end)} ${zone}`;
 }
 
 async function planView(env: Env, p: Plan, origin: string) {
