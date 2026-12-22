@@ -70,6 +70,30 @@ test("a past slot is 409 slot_in_past, as the guide documents, on 1:1 and group 
   assert.match(doc, /`409` `slot_in_past`/);
 });
 
+test("unknown body fields are rejected with the closest known field", async () => {
+  const a = await register();
+  const typo = await api("POST", "/api/group-plans", { key: a.key, body: { title: "Dinner", timezone: "UTC", slot: [inDays(2)] } });
+  assert.equal(typo.status, 400);
+  assert.equal(typo.data.code, "unknown_field");
+  assert.deepEqual(typo.data.unknown_fields, ["slot"]);
+  assert.match(typo.data.error, /"slot" \(did you mean "slots"\?\)/);
+
+  const msg = await api("POST", "/api/messages", { key: a.key, body: { to: "swish-demo", message: "hi" } });
+  assert.equal(msg.status, 400);
+  assert.match(msg.data.error, /Unknown field "message"\. This request takes: to, body, via\./);
+
+  const reg = await api("POST", "/api/register", { body: { owner: { name: "Typo" }, invte: "abc" } });
+  assert.equal(reg.status, 400);
+  assert.match(reg.data.error, /"invte" \(did you mean "invite"\?\)/);
+
+  const me = await api("PATCH", "/api/me", { key: a.key, body: { public_pages: true } });
+  assert.match(me.data.error, /did you mean "public_page"/);
+
+  // Known fields still work, and endpoints with optional bodies still take none.
+  assert.equal((await api("PATCH", "/api/me", { key: a.key, body: { bio: "ok", public_page: false } })).status, 200);
+  assert.equal((await api("POST", "/api/invites", { key: a.key })).status, 201);
+});
+
 test("robots.txt lets user-initiated fetchers open invite and guest links, which stay out of search", async () => {
   const robots = (await api("GET", "/robots.txt")).data;
   assert.match(robots, /^Allow: \/i\/$/m);

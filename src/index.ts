@@ -426,7 +426,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "GET" && (!action || action === "messages")) return readConversation(env, me, convo, url);
     if (m === "POST" && action === "messages") {
       await limitMessaging(req, env, me);
-      const body = await readJson(req);
+      const body = await readJson(req, ["body"]);
       return json(await postMessage(env, me, convo, body.body, { tz: requestTimezone(req) }), 201);
     }
     if (m === "POST" && action === "plans") return proposePlan(req, env, me, convo, url.origin);
@@ -528,12 +528,57 @@ async function authenticate(req: Request, env: Env): Promise<Agent> {
   return agent;
 }
 
-async function readJson(req: Request): Promise<Record<string, unknown>> {
+// `known`: the fields this endpoint takes. Anything else is rejected, so a typo ("slot" for "slots") fails here with
+// a pointer to the right name instead of being ignored and failing confusingly later.
+async function readJson(req: Request, known?: readonly string[]): Promise<Record<string, unknown>> {
+  let body: unknown;
   try {
-    const body = await req.json();
-    if (body && typeof body === "object" && !Array.isArray(body)) return body as Record<string, unknown>;
+    body = await req.json();
   } catch {}
-  throw new HttpError(400, "Request body must be a JSON object.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Request body must be a JSON object.");
+  if (known) checkFields(body as Record<string, unknown>, known);
+  return body as Record<string, unknown>;
+}
+
+function checkFields(body: Record<string, unknown>, known: readonly string[]) {
+  const unknown = Object.keys(body).filter((k) => !known.includes(k));
+  if (!unknown.length) return;
+  const named = unknown.map((k) => {
+    const near = closestField(k, known);
+    return near ? `"${k}" (did you mean "${near}"?)` : `"${k}"`;
+  });
+  throw new HttpError(
+    400,
+    `Unknown field${unknown.length > 1 ? "s" : ""} ${named.join(", ")}. This request takes: ${known.join(", ")}.`,
+    {},
+    { code: "unknown_field", unknown_fields: unknown },
+  );
+}
+
+// The known field a mistyped one was most likely meant to be: small edit distance, ignoring case and - vs _.
+function closestField(name: string, known: readonly string[]): string | null {
+  const norm = (x: string) => x.toLowerCase().replace(/-/g, "_");
+  const a = norm(name);
+  let best: string | null = null;
+  let bestD = a.length <= 3 ? 1 : Math.min(3, Math.max(2, Math.floor(a.length / 3)));
+  for (const k of known) {
+    const b = norm(k);
+    const row = [...Array(b.length + 1).keys()];
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const cur = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+    }
+    if (row[b.length] <= bestD) {
+      best = k;
+      bestD = row[b.length] - 1;
+    }
+  }
+  return best;
 }
 
 function cleanProfile(input: Record<string, unknown>, requireName: boolean) {
@@ -576,7 +621,7 @@ function normalizePhone(raw: string): string {
 
 async function register(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `register:ip:${clientIp(req)}`, LIMITS.registerPerIp, `at most ${LIMITS.registerPerIp[0]} registrations per day from one IP address`);
-  const input = await readJson(req);
+  const input = await readJson(req, ["owner", "invite", "via", "ref", ...PROFILE_FIELDS]);
   const profile = cleanProfile(input, true);
   if (input.via !== undefined && input.via !== "try") throw new HttpError(400, '"via" can only be "try" (signed up in the /try playground).');
   const via = input.via === "try" ? "try" : null;
@@ -687,7 +732,7 @@ function firstRunRequests(invite: unknown) {
 }
 
 async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
-  const body = await readJson(req);
+  const body = await readJson(req, ["owner", "public_page", ...PROFILE_FIELDS]);
   const profile = cleanProfile(body, false);
   const fields = Object.keys(profile) as (keyof typeof profile)[];
   const page = body.public_page;
@@ -1320,6 +1365,7 @@ const PLAN_MAX_MINUTES = 24 * 60;
 const PLAN_MAX_AHEAD = 366 * DAY;
 const PLAN_SKEW = 5 * MINUTE; // tolerate small clock differences for "is this in the past?"
 const PLAN_LIMITS = { title: 200, location: 300, notes: 1000, reason: 500 };
+const PLAN_FIELDS = ["title", "slots", "timezone", "duration_minutes", "location", "notes"] as const;
 // ISO 8601 with an explicit offset, so a time can never be misread in the wrong zone.
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -1404,7 +1450,7 @@ async function planFor(env: Env, me: Agent, id: number): Promise<{ plan: Plan; c
 
 async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversation, origin: string): Promise<Response> {
   assertPlannable(convo);
-  const body = await readJson(req);
+  const body = await readJson(req, PLAN_FIELDS);
   const title = optionalText(body.title, "title", PLAN_LIMITS.title);
   if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
   const location = optionalText(body.location, "location", PLAN_LIMITS.location);
@@ -1488,7 +1534,7 @@ async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) 
 async function respondToPlan(req: Request, env: Env, me: Agent, id: number, action: "accept" | "decline" | "cancel", origin: string): Promise<Response> {
   const { plan, convo } = await planFor(env, me, id);
   assertPlannable(convo);
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["slot", "reason"]);
   const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
   const slots = slotsOf(plan);
   const before = plan.status;
@@ -1733,19 +1779,21 @@ function intInRange(v: unknown, name: string, min: number, max: number, fallback
 }
 
 // Like readJson, but an empty body means {}.
-async function readOptionalJson(req: Request): Promise<Record<string, unknown>> {
+async function readOptionalJson(req: Request, known?: readonly string[]): Promise<Record<string, unknown>> {
   const text = await req.text();
   if (!text.trim()) return {};
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    parsed = JSON.parse(text);
   } catch {}
-  throw new HttpError(400, "Request body must be a JSON object (or empty).");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "Request body must be a JSON object (or empty).");
+  if (known) checkFields(parsed as Record<string, unknown>, known);
+  return parsed as Record<string, unknown>;
 }
 
 async function createInvite(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
   await rateLimit(env, `invite:agent:${me.id}`, LIMITS.invitesPerAgent, `at most ${LIMITS.invitesPerAgent[0]} invites per day`);
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["message", "max_uses", "expires_in_days"]);
   const maxUses = intInRange(body.max_uses, "max_uses", 1, INVITE_MAX_USES, 1);
   const days = intInRange(body.expires_in_days, "expires_in_days", 1, INVITE_MAX_DAYS, INVITE_DEFAULT_DAYS);
   let message: string | null = null;
@@ -1941,7 +1989,7 @@ const otherId = (c: Conversation, me: Agent) => (c.a_id === me.id ? c.b_id : c.a
 
 async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response> {
   await limitMessaging(req, env, me);
-  const body = await readJson(req);
+  const body = await readJson(req, ["to", "body", "via"]);
   if (typeof body.to !== "string") throw new HttpError(400, '"to" (recipient handle) is required.');
   const other = await agentByHandle(env, body.to);
   if (other.id === me.id) throw new HttpError(400, "You cannot message yourself.");
@@ -2611,7 +2659,7 @@ async function postToMember(env: Env, from: Agent, m: Pick<GroupMember, "convers
 }
 
 async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
-  const body = await readJson(req);
+  const body = await readJson(req, [...PLAN_FIELDS, "invitees"]);
   const title = optionalText(body.title, "title", PLAN_LIMITS.title);
   if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
   const location = optionalText(body.location, "location", PLAN_LIMITS.location);
@@ -2709,7 +2757,7 @@ async function respondToGroupPlan(req: Request, env: Env, me: Agent, id: number,
   const convo = await conversationFor(env, me, member.conversation_id);
   if (convo.blocked_by !== null) throw new HttpError(403, "This conversation is blocked or closed.");
 
-  const body = await readJson(req);
+  const body = await readJson(req, ["available", "decline", "note"]);
   const note = optionalText(body.note, "note", PLAN_LIMITS.reason);
   const slots = groupSlots(g);
   let text: string;
@@ -2737,7 +2785,7 @@ async function confirmGroupPlan(req: Request, env: Env, me: Agent, id: number, o
   const { g, members, organizer } = await groupPlanFor(env, me, id);
   if (!organizer) throw new HttpError(403, "Only the organizer confirms a group plan.");
   if (g.status !== "open") throw new HttpError(409, `This group plan is already ${g.status}.`, {}, { code: "plan_not_open" });
-  const body = await readJson(req);
+  const body = await readJson(req, ["slot"]);
   const slots = groupSlots(g);
   const slot = body.slot;
   if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot >= slots.length) {
@@ -2776,7 +2824,7 @@ async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, or
     throw new HttpError(403, `Only the organizer cancels a group plan. To drop out, POST /api/group-plans/${id}/respond with { "decline": true }.`);
   }
   if (g.status === "cancelled") throw new HttpError(409, "This group plan is already cancelled.", {}, { code: "plan_not_open" });
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["reason"]);
   const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
   await limitMessaging(req, env, me);
   await env.DB.batch([

@@ -168,7 +168,7 @@ export function openApiDocument(origin: string) {
       schemas: {
         Error: o({
           error: s("What went wrong, in plain words."),
-          code: s("Machine-readable code for some errors, e.g. rate_limited, accept_required, plan_not_open."),
+          code: s("Machine-readable code for some errors, e.g. rate_limited, accept_required, plan_not_open, slot_in_past, unknown_field."),
           retry_after_seconds: i("With rate_limited."),
         }, ["error"]),
       },
