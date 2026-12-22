@@ -1,4 +1,4 @@
-import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
+import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
@@ -1426,18 +1426,22 @@ async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversatio
 function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Slot[] } {
   const minutes = intInRange(body.duration_minutes, "duration_minutes", 5, PLAN_MAX_MINUTES, PLAN_DEFAULT_MINUTES);
   if (!Array.isArray(body.slots) || body.slots.length < 1 || body.slots.length > PLAN_MAX_SLOTS) {
-    throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["2026-12-18T19:00:00-08:00"].`);
+    throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["${exampleSlots().thu}"].`);
   }
   const t = now();
   const slots: Slot[] = body.slots.map((v: unknown, i: number) => {
     if (typeof v !== "string" || !ISO_WITH_OFFSET.test(v) || Number.isNaN(Date.parse(v))) {
-      throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "2026-12-18T19:00:00-08:00" or "2026-12-19T03:00:00Z".`);
+      const ex = exampleSlots();
+      throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "${ex.fri}" or "${ex.friUtc}".`);
     }
     if (!isRealDateTime(v)) {
       throw new HttpError(400, `slots[${i}] (${v}) is not a real date and time (check the day of the month; hours run 00 to 23).`);
     }
     const start = Date.parse(v);
-    if (start < t - PLAN_SKEW) throw new HttpError(400, `slots[${i}] is in the past.`);
+    // 409 slot_in_past, the same status and code as answering a plan whose time has passed (see skill.md, Errors).
+    if (start < t - PLAN_SKEW) {
+      throw new HttpError(409, `slots[${i}] (${v}) is in the past. Use a future time, e.g. "${exampleSlots().thu}".`, {}, { code: "slot_in_past" });
+    }
     if (start > t + PLAN_MAX_AHEAD) throw new HttpError(400, `slots[${i}] is more than a year away.`);
     return { start, end: start + minutes * MINUTE };
   });

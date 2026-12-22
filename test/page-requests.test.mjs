@@ -67,7 +67,7 @@ test("declining, validation, pages that are off, and the per-owner cap", async (
   assert.equal((await ask(mark.handle, { title: "" })).status, 400);
   assert.equal((await ask(mark.handle, { slots: [at(1), at(2), at(3), at(4)] })).status, 400, "at most 3 times");
   assert.equal((await ask(mark.handle, { slots: [at(90)] })).status, 400, "within 60 days");
-  assert.equal((await ask(mark.handle, { slots: ["2020-01-01T00:00:00Z"] })).status, 400);
+  assert.equal((await ask(mark.handle, { slots: ["2020-01-01T00:00:00Z"] })).status, 409, "slot_in_past");
   assert.equal((await ask(mark.handle, { email: "nope" })).status, 400);
   assert.equal((await ask(mark.handle, { timezone: "Mars/Base" })).status, 400);
   const off = await register();

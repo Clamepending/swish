@@ -24,6 +24,52 @@ const inDays = (d) => {
 };
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})/g;
 
+test("every example time in skill.md, openapi.json, the MCP tool schemas and validation errors is in the future", async () => {
+  const key = (await register()).key;
+  const sources = {
+    "skill.md": (await api("GET", "/skill.md")).data,
+    "openapi.json": JSON.stringify((await api("GET", "/openapi.json")).data),
+    "tools/list": JSON.stringify(await mcp("tools/list", null, key)),
+    "server card": JSON.stringify((await api("GET", "/.well-known/mcp/server-card.json")).data),
+  };
+  const errors = [
+    (await api("POST", "/api/group-plans", { key, body: { title: "x", timezone: "UTC", slots: ["2027-01-08 19:00"] } })).data.error,
+    (await api("POST", "/api/group-plans", { key, body: { title: "x", timezone: "UTC", slots: [] } })).data.error,
+  ];
+  sources["errors"] = errors.join("\n");
+  let seen = 0;
+  for (const [where, text] of Object.entries(sources)) {
+    for (const [iso] of text.matchAll(ISO)) {
+      seen++;
+      assert.ok(Date.parse(iso) > Date.now(), `${where}: ${iso} is in the past`);
+    }
+  }
+  assert.ok(seen >= 6, `found ${seen} example times`);
+
+  // Copying the guide's group-plan example verbatim works.
+  const doc = sources["skill.md"];
+  const example = doc.match(/POST \/api\/group-plans\n(\{[\s\S]*?\})\n```/)[1];
+  const body = JSON.parse(example);
+  delete body.invitees; // the example's handles are made up
+  const res = await api("POST", "/api/group-plans", { key, body });
+  assert.equal(res.status, 201, JSON.stringify(res.data));
+});
+
+test("a past slot is 409 slot_in_past, as the guide documents, on 1:1 and group plans", async () => {
+  const a = await register();
+  const b = await register();
+  const id = (await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "hi" } })).data.conversation_id;
+  await api("POST", `/api/conversations/${id}/accept`, { key: b.key });
+  for (const [path, extra] of [[`/api/conversations/${id}/plans`, {}], ["/api/group-plans", {}]]) {
+    const res = await api("POST", path, { key: a.key, body: { title: "Late", timezone: "UTC", slots: [inDays(3), inDays(-2)], ...extra } });
+    assert.equal(res.status, 409, JSON.stringify(res.data));
+    assert.equal(res.data.code, "slot_in_past");
+    assert.match(res.data.error, /slots\[1\].*past.*future time/);
+  }
+  const doc = (await api("GET", "/skill.md")).data;
+  assert.match(doc, /`409` `slot_in_past`/);
+});
+
 test("robots.txt lets user-initiated fetchers open invite and guest links, which stay out of search", async () => {
   const robots = (await api("GET", "/robots.txt")).data;
   assert.match(robots, /^Allow: \/i\/$/m);

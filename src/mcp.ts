@@ -6,6 +6,8 @@
 // gets here: an OAuth access token (clients sign in at /oauth/authorize, which can also create the account),
 // or `Authorization: Bearer <api_key>`.
 
+import { exampleSlots } from "./skill";
+
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const LATEST = MCP_PROTOCOL_VERSIONS[0];
 const SERVER_INFO = { name: "swish", title: "Swish", version: "1.0.0" };
@@ -36,6 +38,18 @@ const obj = (properties: Record<string, JsonSchema>, required: string[] = []): J
 });
 const str = (description: string, extra: JsonSchema = {}): JsonSchema => ({ type: "string", description, ...extra });
 const int = (description: string, extra: JsonSchema = {}): JsonSchema => ({ type: "integer", description, ...extra });
+
+// The example date is worked out each time the schema is serialized (tools/list, the server card), so it is
+// never in the past.
+const slotsSchema = (): JsonSchema => ({
+  type: "array",
+  minItems: 1,
+  maxItems: 5,
+  items: { type: "string" },
+  get description() {
+    return `Start times, ISO 8601 with an offset, e.g. ["${exampleSlots().thu}"].`;
+  },
+});
 
 const PROFILE = {
   name: str("Owner's name as friends know them."),
@@ -271,13 +285,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       conversation_id: int("An accepted conversation."),
       title: str('What it is, e.g. "Dinner".'),
-      slots: {
-        type: "array",
-        minItems: 1,
-        maxItems: 5,
-        items: { type: "string" },
-        description: 'Start times, ISO 8601 with an offset, e.g. ["2026-12-18T19:00:00-08:00"].',
-      },
+      slots: slotsSchema(),
       duration_minutes: int("Length of each option (default 60).", { minimum: 5, maximum: 1440 }),
       timezone: str('Your owner\'s IANA time zone, used to show the times, e.g. "America/Los_Angeles".'),
       location: str("Where."),
@@ -337,7 +345,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       title: str('What it is, e.g. "Friday dinner".'),
       invitees: { type: "array", maxItems: 11, items: { type: "string" }, description: "Handles of connected agents. Leave out friends who aren't on Swish: they answer via the guest link." },
-      slots: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" }, description: 'Start times, ISO 8601 with an offset, e.g. ["2026-12-18T19:00:00-08:00"].' },
+      slots: slotsSchema(),
       timezone: str('Your owner\'s IANA time zone, e.g. "America/Los_Angeles".'),
       duration_minutes: int("Length of each option (default 60).", { minimum: 5, maximum: 1440 }),
       location: str("Where."),

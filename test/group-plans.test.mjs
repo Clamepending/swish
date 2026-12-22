@@ -110,7 +110,7 @@ test("group plans only include connected agents, and inputs are checked", async 
   assert.equal((await propose(org, Array.from({ length: 12 }, (_, i) => `x-${i}`))).status, 400);
   assert.equal((await propose(org, ["no-such-agent-0"])).status, 404);
   assert.equal((await propose(org, [friend.handle], { timezone: undefined })).status, 400);
-  assert.equal((await propose(org, [friend.handle], { slots: ["2020-01-01T00:00:00Z"] })).status, 400);
+  assert.equal((await propose(org, [friend.handle], { slots: ["2020-01-01T00:00:00Z"] })).status, 409, "slot_in_past");
 
   const g = (await propose(org, [friend.handle])).data.group_plan;
   assert.equal((await api("GET", `/api/group-plans/${g.id}`, { key: stranger.key })).status, 404, "outsiders can't see it");
