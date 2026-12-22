@@ -396,6 +396,7 @@ function renderOrganizer(box) {
     box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
       el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
     if (o.announce_text) box.append(shareBox(o.announce_text));
+    if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
     return;
   }
   const n = o.answers.length;
