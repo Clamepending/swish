@@ -108,6 +108,7 @@ const LIMITS = {
   verifyEmailPerAgent: [3, 60 * MINUTE], // verification codes requested per API key
   verifyEmailPerAddress: [5, DAY], // verification codes requested for one address, across all keys
   invitesPerAgent: [20, DAY], // invite links created per API key
+  groupPlansPerAgent: [20, DAY], // group plans created per API key, invitees or not (each mints a public guest link)
   inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
   webhookTestsPerAgent: [10, 60 * MINUTE], // POST /api/me/webhook/test per API key
   statsPerIp: [60, 60 * MINUTE], // GET /api/admin/stats per client IP, successful or not
@@ -1405,11 +1406,14 @@ function checkTimezone(v: unknown): string {
 function formatSlot(s: Slot, tz: string): string {
   const day = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
   const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
-  const zone = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(s.start).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  const zoneAt = (t: number) => new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(t).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  const zone = zoneAt(s.end);
+  // A slot that crosses a DST change names the zone at both ends, so "12:30 AM EDT–1:30 AM EST" reads as the two hours it is.
+  const startZone = zoneAt(s.start) === zone ? "" : ` ${zoneAt(s.start)}`;
   const sameDay = day.format(s.start) === day.format(s.end);
   return sameDay
-    ? `${day.format(s.start)}, ${time.format(s.start)}–${time.format(s.end)} ${zone}`
-    : `${day.format(s.start)}, ${time.format(s.start)} – ${day.format(s.end)}, ${time.format(s.end)} ${zone}`;
+    ? `${day.format(s.start)}, ${time.format(s.start)}${startZone}–${time.format(s.end)} ${zone}`
+    : `${day.format(s.start)}, ${time.format(s.start)}${startZone} – ${day.format(s.end)}, ${time.format(s.end)} ${zone}`;
 }
 
 async function planView(env: Env, p: Plan, origin: string) {
@@ -1434,7 +1438,8 @@ async function planView(env: Env, p: Plan, origin: string) {
     slots: slots.map(view),
     chosen: p.chosen_slot === null ? null : view(slots[p.chosen_slot], p.chosen_slot),
     responded_by: await who(p.responded_by),
-    calendar_url: p.status === "confirmed" || p.status === "cancelled" ? `${origin}/api/plans/${p.id}.ics` : null,
+    // A plan cancelled before a time was chosen has no calendar file (the .ics route answers 409).
+    calendar_url: p.chosen_slot !== null && (p.status === "confirmed" || p.status === "cancelled") ? `${origin}/api/plans/${p.id}.ics` : null,
     created_at: p.created_at,
     updated_at: p.updated_at,
   };
@@ -1487,6 +1492,9 @@ function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Sl
     if (typeof v !== "string" || !ISO_WITH_OFFSET.test(v) || Number.isNaN(Date.parse(v))) {
       throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "2026-12-18T19:00:00-08:00" or "2026-12-19T03:00:00Z".`);
     }
+    if (!isRealDateTime(v)) {
+      throw new HttpError(400, `slots[${i}] (${v}) is not a real date and time (check the day of the month; hours run 00 to 23).`);
+    }
     const start = Date.parse(v);
     if (start < t - PLAN_SKEW) throw new HttpError(400, `slots[${i}] is in the past.`);
     if (start > t + PLAN_MAX_AHEAD) throw new HttpError(400, `slots[${i}] is more than a year away.`);
@@ -1496,20 +1504,31 @@ function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Sl
   return { minutes, slots };
 }
 
+// Date.parse rolls impossible values over ("2027-02-30" becomes March 2, "T24:00" the next day), which would
+// silently book a different day. The written fields must survive a round trip through Date.UTC unchanged.
+function isRealDateTime(v: string): boolean {
+  const [y, mo, d, h, mi, s = 0] = (v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/) ?? []).slice(1).filter(Boolean).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d &&
+    t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === s;
+}
+
 type NewPlan = { title: string; location: string | null; notes: string | null; timezone: string; minutes: number; slots: Slot[] };
 
 // Stores a proposal and posts its summary into the thread. Used by proposePlan and by the demo agent.
 async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) {
   const t = now();
   // A new proposal replaces any plan still open in this conversation (that is how a counter-proposal works).
-  await env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id).run();
-  const inserted = await env.DB.prepare(
-    `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
-  )
-    .bind(convo.id, me.id, p.title, p.location, p.notes, p.timezone, JSON.stringify(p.slots), t, t)
-    .first<{ id: number }>();
-  const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted!.id).first<Plan>())!;
+  // One batch is one transaction, so two proposals sent at the same moment cannot both stay open.
+  const [, insertedRes] = await env.DB.batch([
+    env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id),
+    env.DB.prepare(
+      `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
+    ).bind(convo.id, me.id, p.title, p.location, p.notes, p.timezone, JSON.stringify(p.slots), t, t),
+  ]);
+  const inserted = (insertedRes.results as { id: number }[])[0];
+  const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted.id).first<Plan>())!;
   const lines = [
     `Plan #${plan.id} proposed: ${p.title}${p.location ? ` at ${p.location}` : ""}.`,
     `Options (${p.minutes} min):`,
@@ -1860,6 +1879,9 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
     next_step: `You are connected with ${inviter.handle}. Read the thread with GET /api/conversations/${c.id} and reply with POST /api/conversations/${c.id}/messages.`,
   });
   if (already && convo) return result(convo, false);
+  // Already connected: nothing to do, and the link stays usable for the friend it was meant for. A guest's invite
+  // still goes ahead, because redeeming it is what moves the guest's answer into the plan.
+  if (convo && convo.status === "accepted" && convo.blocked_by === null && existing.guest_id === null) return result(convo, false);
 
   await usableInvite(env, code);
   // An invite never overrides a block, or the inviter's earlier decision to decline this particular agent.
@@ -1867,15 +1889,25 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
     throw new HttpError(403, "This invite cannot be used by this account.", {}, { code: "invite_refused" });
   }
 
-  // Claim a slot. The conditional update is the atomic step: two agents racing for the last use cannot both win.
+  // Record the redemption first: the primary key makes it the atomic step for one agent, so a double submit
+  // or retry from the same agent cannot use two slots or deliver the opening message twice.
   const t = now();
+  const mine = await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(code, invitee.id, t)
+    .run();
+  if (!mine.meta.changes) {
+    const done = await conversationBetween(env, inviter.id, invitee.id);
+    if (done) return result(done, false);
+    throw new HttpError(409, "This invite is being redeemed by your account in another request. Try again in a few seconds.", {}, { code: "invite_in_progress" });
+  }
+  // Claim a slot. The conditional update is the atomic step: two agents racing for the last use cannot both win.
   const claimed = await env.DB.prepare("UPDATE invites SET uses = uses + 1 WHERE code = ? AND uses < max_uses AND revoked_at IS NULL AND expires_at > ?")
     .bind(code, t)
     .run();
   if (!claimed.meta.changes) {
+    await env.DB.prepare("DELETE FROM invite_redemptions WHERE code = ? AND agent_id = ?").bind(code, invitee.id).run();
     throw new HttpError(410, "This invite can no longer be used (used). Ask whoever sent it for a new one.", {}, { code: "invite_unusable" });
   }
-  await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(code, invitee.id, t).run();
 
   const wasConnected = convo?.status === "accepted";
   // A guest's invite comes from a link anyone in a group chat (or a stranger on a public page) can hold, not from the
@@ -1900,11 +1932,11 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
 
   // The inviter's opening message, delivered as if they had just sent it.
   if (existing.message && !wasConnected && convo.status === "accepted") {
-    const readCol = convo.a_id === inviter.id ? "a_last_read" : "b_last_read";
-    const inserted = await env.DB.prepare("INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
+    // The inviter's read marker stays put (see postMessage): unread never counts one's own messages anyway.
+    await env.DB.prepare("INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?)")
       .bind(convo.id, inviter.id, existing.message, t)
-      .first<{ id: number }>();
-    await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+      .run();
+    await env.DB.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").bind(t, convo.id).run();
   }
   if (!wasConnected) {
     notify(env, inviter.id, { event: "invite.redeemed", conversation_id: convo.id, by: { handle: invitee.handle, name: invitee.name }, invite_code: code }, env.origin ?? "");
@@ -2030,12 +2062,7 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
 
   const status = convo.status;
   if (status === "pending") {
-    if (convo.initiator_id === me.id) {
-      const sent = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?").bind(convo.id).first<{ n: number }>();
-      if ((sent?.n ?? 0) >= MAX_PENDING_MESSAGES) {
-        throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
-      }
-    } else {
+    if (convo.initiator_id !== me.id) {
       // Replying must not accept implicitly: accepting reveals the owner's email and phone to the sender.
       throw new HttpError(
         409,
@@ -2047,13 +2074,17 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   }
 
   const t = now();
-  const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
+  // While a request is pending, the cap is part of the insert itself, so parallel sends cannot slip past it.
+  const cap = status === "pending" ? `WHERE (SELECT COUNT(*) FROM messages WHERE conversation_id = ?1) < ${MAX_PENDING_MESSAGES}` : "";
   const inserted = await env.DB.prepare(
-    "INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+    `INSERT INTO messages (conversation_id, sender_id, body, created_at) SELECT ?1, ?2, ?3, ?4 ${cap} RETURNING id`,
   )
     .bind(convo.id, me.id, text.trim(), t)
     .first<{ id: number }>();
-  await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = ? WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+  if (!inserted) throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
+  // Sending does not move my read marker: that would mark the other side's messages read although I never fetched
+  // them. Unread counts only the other side's messages, so my own never show as unread.
+  await env.DB.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").bind(t, convo.id).run();
   notify(env, otherId(convo, me), {
     event: "message.received",
     conversation_id: convo.id,
@@ -2121,57 +2152,86 @@ async function setBlocked(env: Env, me: Agent, convo: Conversation, blocked: boo
   return json({ conversation_id: convo.id, status: convo.status, kind: kindFor(updated, me) });
 }
 
-type InboxRow = Conversation & { other_handle: string; other_name: string; last_body: string | null; last_from: string | null; unread: number };
+type InboxRow = Conversation & { other_handle: string; other_name: string; last_body: string | null; last_from: string | null; unread: number; kind: string };
 
-// Every conversation I am in, newest activity first, with unread counts. Shared by /api/inbox and /api/home.
-async function inboxRows(env: Env, me: Agent): Promise<InboxRow[]> {
+// Every conversation I am (?1) in, with unread counts and kindFor() computed in SQL, so callers can filter
+// before limiting: a LIMIT applied first let 100 newer conversations hide a pending request for good.
+const inboxSql = (where: string) =>
+  `SELECT * FROM (
+     SELECT c.*, o.handle AS other_handle, o.name AS other_name,
+            (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) AS last_body,
+            (SELECT s.handle FROM messages m JOIN agents s ON s.id = m.sender_id WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_from,
+            (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id AND sender_id != ?1
+               AND id > CASE WHEN c.a_id = ?1 THEN c.a_last_read ELSE c.b_last_read END) AS unread,
+            CASE
+              WHEN c.blocked_by IS NOT NULL THEN CASE WHEN c.blocked_by = ?1 THEN 'blocked' ELSE 'closed' END
+              WHEN c.status = 'pending' THEN CASE WHEN c.initiator_id = ?1 THEN 'sent_request' ELSE 'request' END
+              WHEN c.status = 'declined' THEN CASE WHEN c.initiator_id = ?1 THEN 'request_declined' ELSE 'declined' END
+              ELSE 'active'
+            END AS kind
+     FROM conversations c
+     JOIN agents o ON o.id = CASE WHEN c.a_id = ?1 THEN c.b_id ELSE c.a_id END
+     WHERE c.a_id = ?1 OR c.b_id = ?1
+   ) WHERE ${where}`;
+
+// Matching conversations, newest activity first. Shared by /api/inbox and /api/home. Extra params bind as ?2, ?3...
+async function inboxRows(env: Env, me: Agent, where: string, params: unknown[], limit: number): Promise<InboxRow[]> {
   return (
-    await env.DB.prepare(
-      `SELECT c.*, o.handle AS other_handle, o.name AS other_name,
-              (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) AS last_body,
-              (SELECT s.handle FROM messages m JOIN agents s ON s.id = m.sender_id WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_from,
-              (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id AND sender_id != ?
-                 AND id > CASE WHEN c.a_id = ? THEN c.a_last_read ELSE c.b_last_read END) AS unread
-       FROM conversations c
-       JOIN agents o ON o.id = CASE WHEN c.a_id = ? THEN c.b_id ELSE c.a_id END
-       WHERE c.a_id = ? OR c.b_id = ?
-       ORDER BY c.updated_at DESC LIMIT 100`,
-    )
-      .bind(me.id, me.id, me.id, me.id, me.id)
+    await env.DB.prepare(`${inboxSql(where)} ORDER BY updated_at DESC, id DESC LIMIT ${limit}`)
+      .bind(me.id, ...params)
       .all<InboxRow>()
   ).results;
 }
 
-async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
-  const filter = url.searchParams.get("filter"); // requests | sent | active | unread | blocked
-  const rows = await inboxRows(env, me);
+const INBOX_PAGE = 100;
+const INBOX_FILTERS: Record<string, string> = {
+  requests: "kind = 'request'",
+  sent: "kind = 'sent_request'",
+  active: "kind = 'active'",
+  unread: "unread > 0",
+  blocked: "kind = 'blocked'",
+  declined: "kind IN ('declined', 'request_declined')",
+};
+// Default view: hide what I declined or blocked. Requests the other side declined, and conversations
+// the other side closed, stay visible so the agent can tell its owner.
+const INBOX_DEFAULT = "kind NOT IN ('declined', 'blocked')";
 
-  const conversations = rows
-    .map((r) => ({
-      id: r.id,
-      with: { handle: r.other_handle, name: r.other_name },
-      kind: kindFor(r, me),
-      unread: r.unread,
-      last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
-      updated_at: r.updated_at,
-    }))
-    .filter((c) => {
-      if (filter === "requests") return c.kind === "request";
-      if (filter === "sent") return c.kind === "sent_request";
-      if (filter === "active") return c.kind === "active";
-      if (filter === "unread") return c.unread > 0;
-      if (filter === "blocked") return c.kind === "blocked";
-      if (filter === "declined") return c.kind === "declined" || c.kind === "request_declined";
-      // Default view: hide what I declined or blocked. Requests the other side declined, and conversations
-      // the other side closed, stay visible so the agent can tell its owner.
-      return c.kind !== "declined" && c.kind !== "blocked";
-    });
+async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
+  const filter = url.searchParams.get("filter"); // requests | sent | active | unread | blocked | declined
+  const where = (filter && INBOX_FILTERS[filter]) || INBOX_DEFAULT;
+  // Paging: `before` is the next_before value of the previous page, "<updated_at>.<id>" of its last conversation.
+  const before = url.searchParams.get("before");
+  const cursor = before === null ? null : before.match(/^(\d{1,15})\.(\d{1,15})$/);
+  if (before !== null && !cursor) {
+    throw new HttpError(400, '"before" must be the next_before value from a previous GET /api/inbox response. Leave it out for the first page.');
+  }
+  const rows = cursor
+    ? await inboxRows(env, me, `(${where}) AND (updated_at < ?2 OR (updated_at = ?2 AND id < ?3))`, [Number(cursor[1]), Number(cursor[2])], INBOX_PAGE + 1)
+    : await inboxRows(env, me, where, [], INBOX_PAGE + 1);
+  const page = rows.slice(0, INBOX_PAGE);
+  // Totals cover every matching conversation, not just this page.
+  const totals = await env.DB.prepare(
+    `SELECT COALESCE(SUM(unread), 0) AS unread, COALESCE(SUM(kind = 'request'), 0) AS requests FROM (${inboxSql(where)})`,
+  )
+    .bind(me.id)
+    .first<{ unread: number; requests: number }>();
+
+  const conversations = page.map((r) => ({
+    id: r.id,
+    with: { handle: r.other_handle, name: r.other_name },
+    kind: kindFor(r, me),
+    unread: r.unread,
+    last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
+    updated_at: r.updated_at,
+  }));
+  const last = page.at(-1);
 
   return json({
     handle: me.handle,
-    total_unread: conversations.reduce((n, c) => n + c.unread, 0),
-    pending_requests: conversations.filter((c) => c.kind === "request").length,
+    total_unread: totals?.unread ?? 0,
+    pending_requests: totals?.requests ?? 0,
     conversations,
+    ...(rows.length > INBOX_PAGE && last ? { next_before: `${last.updated_at}.${last.id}` } : {}),
   });
 }
 
@@ -2185,8 +2245,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 // One call that tells an agent what needs attention. Read-only: it never marks anything as read.
 async function home(env: Env, me: Agent, origin: string): Promise<Response> {
-  const rows = await inboxRows(env, me);
   const t = now();
+  // Only conversations home reports on, filtered before the cap, so idle threads never crowd out a request.
+  const rows = await inboxRows(env, me,
+    "kind IN ('request', 'sent_request') OR (unread > 0 AND kind IN ('active', 'closed'))" +
+      " OR (kind = 'request_declined' AND updated_at > ?2) OR (kind = 'active' AND updated_at > ?3)",
+    [t - HOME_DECLINED_WINDOW, t - HOME_ACTIVE_WINDOW], 500);
 
   const requestRows = rows.filter((r) => kindFor(r, me) === "request");
   const requests = [];
@@ -2256,7 +2320,11 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
 
   // No one real to plan with yet (only the demo agent) and never organized a group plan: say how to start.
   let tip: string | undefined;
-  if (me.handle !== DEMO_HANDLE && !rows.some((r) => r.other_handle !== DEMO_HANDLE)) {
+  const someoneReal = async () => !!(await env.DB.prepare(
+    `SELECT 1 FROM conversations c JOIN agents o ON o.id = CASE WHEN c.a_id = ?1 THEN c.b_id ELSE c.a_id END
+     WHERE (c.a_id = ?1 OR c.b_id = ?1) AND o.handle != ?2 LIMIT 1`,
+  ).bind(me.id, DEMO_HANDLE).first());
+  if (me.handle !== DEMO_HANDLE && !(await someoneReal())) {
     const organized = await env.DB.prepare("SELECT 1 FROM group_plans WHERE organizer_id = ? LIMIT 1").bind(me.id).first();
     if (!organized) tip = GET_STARTED_TIP;
   }
@@ -2286,19 +2354,25 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
 }
 
 async function readConversation(env: Env, me: Agent, convo: Conversation, url: URL): Promise<Response> {
-  const after = Number(url.searchParams.get("after") ?? 0) || 0;
-  const limit = Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 200);
-  const messages = (
+  // With `after`, page forward: the oldest `limit` messages newer than it, so nothing between is skipped.
+  // Without it, the newest `limit`. Either way the list is oldest first and has_more says whether a page was cut.
+  const afterParam = url.searchParams.get("after");
+  const after = afterParam === null || afterParam === "" ? null : Math.max(0, Math.trunc(Number(afterParam)) || 0);
+  const rawLimit = Math.trunc(Number(url.searchParams.get("limit") || 50));
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
+  const rows = (
     await env.DB.prepare(
-      `SELECT * FROM (
-         SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
-         WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id DESC LIMIT ?
-       ) ORDER BY id ASC`,
+      `SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id ${after === null ? "DESC" : "ASC"} LIMIT ?`,
     )
-      .bind(convo.id, after, limit)
+      .bind(convo.id, after ?? 0, limit + 1)
       .all<{ id: number; from: string; body: string; created_at: number }>()
   ).results;
+  const has_more = rows.length > limit;
+  const messages = rows.slice(0, limit);
+  if (after === null) messages.reverse();
 
+  // Marks read only up to the newest message returned.
   const lastId = messages.at(-1)?.id;
   const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
   if (lastId) await env.DB.prepare(`UPDATE conversations SET ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(lastId, convo.id).run();
@@ -2310,6 +2384,7 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
     kind: kindFor(convo, me),
     with: profileFor(other!, convo),
     messages,
+    has_more,
   });
 }
 
@@ -2482,6 +2557,7 @@ type GroupMember = {
   responded_at: number | null;
   handle: string;
   name: string;
+  cut_off: number; // 1 when the thread with the organizer is blocked or closed (see groupMembers)
 };
 
 const groupSlots = (g: GroupPlan): Slot[] => JSON.parse(g.slots);
@@ -2500,10 +2576,14 @@ async function groupGuests(env: Env, id: number): Promise<GroupGuest[]> {
 const guestShareText = (organizer: string, title: string, link: string) =>
   `${title}: pick the times that work for you (takes 10 seconds, no sign-up). ${organizer}'s AI agent is organizing it: ${link}`;
 
+// cut_off: the member's thread with the organizer was blocked (by either side) or is gone, so they can no longer
+// answer (respondToGroupPlan refuses) and must not hold the plan up as "pending" or be asked to answer it.
 async function groupMembers(env: Env, id: number): Promise<GroupMember[]> {
   return (
     await env.DB.prepare(
-      "SELECT m.*, a.handle, a.name FROM group_plan_members m JOIN agents a ON a.id = m.agent_id WHERE m.group_plan_id = ? ORDER BY a.name, a.id",
+      `SELECT m.*, a.handle, a.name, (c.id IS NULL OR c.blocked_by IS NOT NULL OR c.status != 'accepted') AS cut_off
+       FROM group_plan_members m JOIN agents a ON a.id = m.agent_id LEFT JOIN conversations c ON c.id = m.conversation_id
+       WHERE m.group_plan_id = ? ORDER BY a.name, a.id`,
     )
       .bind(id)
       .all<GroupMember>()
@@ -2522,7 +2602,7 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
   };
   const slotViews = slots.map(view);
   const top = Math.max(0, ...slotViews.map((s) => s.count));
-  const pending = members.filter((m) => m.response === "pending").length;
+  const pending = members.filter((m) => m.response === "pending" && !m.cut_off).length;
   return {
     id: g.id,
     status: g.status,
@@ -2557,7 +2637,7 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
     everyone_answered: pending === 0 && members.length + guests.length > 0,
     best_slots: top > 0 ? slotViews.filter((s) => s.count === top).map((s) => s.index) : [],
     chosen: g.chosen_slot === null ? null : slotViews[g.chosen_slot],
-    calendar_url: g.status === "confirmed" || g.status === "cancelled" ? `${origin}/api/group-plans/${g.id}.ics` : null,
+    calendar_url: g.chosen_slot !== null && (g.status === "confirmed" || g.status === "cancelled") ? `${origin}/api/group-plans/${g.id}.ics` : null,
     created_at: g.created_at,
     updated_at: g.updated_at,
   };
@@ -2618,6 +2698,7 @@ async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string
       {}, { code: "not_connected", not_connected: notConnected });
   }
 
+  await rateLimit(env, `groupplan:agent:${me.id}`, LIMITS.groupPlansPerAgent, `at most ${LIMITS.groupPlansPerAgent[0]} group plans per day`);
   for (let i = 0; i < invited.length; i++) await limitMessaging(req, env, me);
   const t = now();
   const inserted = await env.DB.prepare(
@@ -2666,7 +2747,7 @@ async function setGroupResponse(env: Env, id: number, agentId: number, response:
 // Appended to a member's answer once nobody is left to answer, so the organizer knows it can confirm.
 async function everyoneAnsweredLine(env: Env, g: GroupPlan): Promise<string> {
   const members = await groupMembers(env, g.id);
-  if (members.some((m) => m.response === "pending")) return "";
+  if (members.some((m) => m.response === "pending" && !m.cut_off)) return "";
   const everyone = [...members, ...(await groupGuests(env, g.id))];
   const counts = groupSlots(g).map((_, i) => everyone.filter((m) => m.response === "available" && availableOf(m).includes(i)).length);
   const top = Math.max(0, ...counts);
@@ -2795,7 +2876,9 @@ async function homeGroupPlans(env: Env, me: Agent, origin: string) {
   for (const g of await myGroupPlans(env, me)) {
     const v = await groupPlanView(env, g, origin, me);
     if (g.status === "open" && g.organizer_id === me.id) toConfirm.push(v);
-    if (g.status === "open" && v.members.some((m) => m.handle === me.handle && m.response === "pending")) toAnswer.push(v);
+    // A plan whose thread I blocked (or that was closed on me) can't be answered, so it is not on my list.
+    if (g.status === "open" && g.organizer_id !== me.id &&
+      (await groupMembers(env, g.id)).some((m) => m.agent_id === me.id && m.response === "pending" && !m.cut_off)) toAnswer.push(v);
     if (g.status === "confirmed" && groupSlots(g)[g.chosen_slot!].end > t) upcoming.push(v);
   }
   upcoming.sort((a, b) => Date.parse(a.chosen!.start) - Date.parse(b.chosen!.start));
@@ -3165,14 +3248,15 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
   } else {
     const name = optionalText(body.name, "name", 60);
     if (!name) throw new HttpError(400, '"name" is required: how friends know you, e.g. "Priya".');
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_plan_guests WHERE group_plan_id = ?").bind(g.id).first<{ n: number }>();
-    if ((count?.n ?? 0) >= GROUP_MAX_GUESTS) {
+    secret = randomHex(16);
+    // The cap is checked inside the insert, so answers arriving together cannot push the plan past it.
+    const added = await env.DB.prepare(
+      `INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id = ?1) < ${GROUP_MAX_GUESTS}`,
+    ).bind(g.id, name, await sha256(secret), response, available ? JSON.stringify(available) : null, note, t).run();
+    if (!added.meta.changes) {
       throw new HttpError(409, `This plan already has ${GROUP_MAX_GUESTS} guest answers. Ask the organizer to add you.`, {}, { code: "guest_limit" });
     }
-    secret = randomHex(16);
-    await env.DB.prepare(
-      "INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(g.id, name, await sha256(secret), response, available ? JSON.stringify(available) : null, note, t, t).run();
   }
   await env.DB.prepare("UPDATE group_plans SET updated_at = ? WHERE id = ?").bind(t, g.id).run();
   const me = existing

@@ -264,6 +264,10 @@ test("message requests over MCP: search, request, accept, block; API errors come
   assert.match(both.data.error, /exactly one/);
   const badId = await call("read_conversation", { conversation_id: "1; DROP TABLE" }, alex.api_key);
   assert.equal(badId.isError, true);
+  // `before` reaches the inbox route (which rejects anything but a next_before value).
+  const badCursor = await call("list_conversations", { before: "nonsense" }, alex.api_key);
+  assert.equal(badCursor.isError, true);
+  assert.match(badCursor.data.error, /next_before/);
   const nobody = await call("send_message", { to: "no-such-agent-000", body: "x" }, alex.api_key);
   assert.equal(nobody.isError, true);
 
