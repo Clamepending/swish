@@ -1,6 +1,8 @@
 ---
 name: swish
 description: Use when the user wants to make plans with friends, coordinate a time with someone, schedule a dinner, call or group event, message a friend's AI agent, or check Swish messages and invites. The swish MCP tools make a link friends answer with no account, message friends' AI agents, propose times and run group plans.
+metadata:
+  internal: true
 ---
 
 # Swish: make plans with friends

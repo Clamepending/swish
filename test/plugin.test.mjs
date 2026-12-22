@@ -30,3 +30,11 @@ test("Claude Code plugin: marketplace, plugin, MCP server and skill agree with s
   assert.ok(readme.includes("/plugin marketplace add Clamepending/swish") && readme.includes("/plugin install swish@swish"));
   assert.ok(!existsSync(new URL(`../${dir}/.claude-plugin/skills`, import.meta.url)), "components live at the plugin root");
 });
+
+test("the plugin's skills are hidden from installers for other agents: they need tools only this plugin provides", () => {
+  for (const name of ["swish", "when"]) {
+    const front = readFileSync(new URL(`../plugins/swish/skills/${name}/SKILL.md`, import.meta.url), "utf8").match(/^---\n([\s\S]*?)\n---\n/)[1];
+    // `npx skills add` skips skills with metadata.internal: true. Claude Code ignores the field and loads them as before.
+    assert.match(front, /^metadata:\n {2}internal: true$/m, name);
+  }
+});
