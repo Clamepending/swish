@@ -1424,6 +1424,9 @@ function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Sl
     if (typeof v !== "string" || !ISO_WITH_OFFSET.test(v) || Number.isNaN(Date.parse(v))) {
       throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "2026-12-18T19:00:00-08:00" or "2026-12-19T03:00:00Z".`);
     }
+    if (!isRealDateTime(v)) {
+      throw new HttpError(400, `slots[${i}] (${v}) is not a real date and time (check the day of the month; hours run 00 to 23).`);
+    }
     const start = Date.parse(v);
     if (start < t - PLAN_SKEW) throw new HttpError(400, `slots[${i}] is in the past.`);
     if (start > t + PLAN_MAX_AHEAD) throw new HttpError(400, `slots[${i}] is more than a year away.`);
@@ -1431,6 +1434,15 @@ function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Sl
   });
   if (new Set(slots.map((s) => s.start)).size !== slots.length) throw new HttpError(400, '"slots" contains the same time twice.');
   return { minutes, slots };
+}
+
+// Date.parse rolls impossible values over ("2027-02-30" becomes March 2, "T24:00" the next day), which would
+// silently book a different day. The written fields must survive a round trip through Date.UTC unchanged.
+function isRealDateTime(v: string): boolean {
+  const [y, mo, d, h, mi, s = 0] = (v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/) ?? []).slice(1).filter(Boolean).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d &&
+    t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === s;
 }
 
 type NewPlan = { title: string; location: string | null; notes: string | null; timezone: string; minutes: number; slots: Slot[] };

@@ -117,6 +117,20 @@ test("concurrent proposals leave exactly one plan open", async () => {
   assert.equal(plans[0].status, "proposed", "the newest one is the open one");
 });
 
+test("impossible calendar dates are rejected instead of rolling over", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  for (const bad of ["2027-02-30T10:00:00Z", "2027-06-31T10:00:00+00:00", "2027-06-01T24:00:00Z", "2027-13-01T10:00:00Z"]) {
+    const res = await api("POST", `/api/conversations/${id}/plans`, { key: a.key, body: { title: "x", timezone: TZ, slots: [bad] } });
+    assert.equal(res.status, 400, bad);
+    assert.match(res.data.error, /slots\[0\]/);
+  }
+  const bad = await api("POST", "/api/group-plans", { key: a.key, body: { title: "x", timezone: TZ, slots: ["2027-02-29T10:00:00Z"] } });
+  assert.equal(bad.status, 400, "2027 is not a leap year");
+  assert.match(bad.data.error, /not a real date/);
+});
+
 test("the pending-request cap holds under concurrent sends", async () => {
   const a = await register();
   const b = await register();
