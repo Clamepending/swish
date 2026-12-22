@@ -209,9 +209,11 @@ test("after answering, a guest is offered to make their own group link (tagged g
   const t = new Date(Date.now() + 3 * 86400000).toISOString();
   const g = (await api("POST", "/api/group-plans", { key: org.key, body: { title: "Picnic", timezone: "UTC", slots: [t] } })).data.group_plan;
   const html = (await api("GET", new URL(g.guest_link).pathname, { headers: { accept: "text/html" } })).data;
-  assert.ok(html.includes('id="host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my own group link"));
+  // The make-a-link widget is right on the page (signups tagged guest-host), with /try as the fallback.
+  assert.ok(html.includes('id="host"') && html.includes('"ref":"guest-host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my group link"));
   assert.ok(html.indexOf('id="host"') < html.indexOf('id="cta"'), "hosting comes before connecting an agent");
-  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(plan\.me\.connected\) return;/, "shown to every guest who answered");
+  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(!\$\("w-name"\)\.value\) \$\("w-name"\)\.value = plan\.me\.name;\s*if \(plan\.me\.connected\) return;/,
+    "shown to every guest who answered, with their name filled in");
   const tryHtml = (await api("GET", "/try", { headers: { accept: "text/html" } })).data;
   assert.match(tryHtml, /if \(ref === "guest-host"\) \{ \$\("s3"\)\.scrollIntoView/);
 });

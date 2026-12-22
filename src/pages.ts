@@ -216,7 +216,9 @@ if (copy) copy.onclick = async () => {
 // tick the times that work. The token in the URL is the only access; the guest's own answer is tied to a secret kept
 // in this browser (localStorage). Everything from the server is rendered with textContent. The script lives in a TS
 // template literal, so it must not contain backticks or dollar-brace.
-export const guestPage = (origin: string, token: string, p: { title: string; organizer: string; usesAgent: boolean }) => {
+// hostWidget: the make-a-group-link widget (src/guides.ts groupLinkWidget, tagged guest-host) and its styles, shown
+// once the guest has answered.
+export const guestPage = (origin: string, token: string, p: { title: string; organizer: string; usesAgent: boolean }, hostWidget: { html: string; css: string }) => {
   const title = escapeHtml(p.title);
   const organizer = escapeHtml(p.organizer);
   // Name an AI agent only when one is behind the organizer's account (not for a link made in the browser).
@@ -265,6 +267,9 @@ a.btn { display: inline-block; border: 0; font-weight: 600; }
 #error { color: #d33; margin-top: 12px; }
 #notice { margin-top: 12px; }
 footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+${hostWidget.css}
+#host .widget { margin-top: 36px; border-radius: 14px; }
+#host .widget h2 { font-size: 16px; margin: 0 0 6px; }
 [hidden] { display: none !important; }
 </style></head>
 <body><main>
@@ -273,12 +278,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <p class="lede" id="lede">${finding}</p>
   <div id="plan"></div>
   <p id="notice"></p><p id="error"></p>
-  <div class="cta" id="host" hidden>
-    <h2>Planning something yourself?</h2>
-    <p class="muted small">Make a link like this for your own group chat in 30 seconds. Free, no app, and your friends don't
-      need an account either.</p>
-    <div class="row"><a class="btn primary" id="host-link" href="/try?ref=guest-host">Make my own group link</a></div>
-  </div>
+  <div id="host" hidden>${hostWidget.html}</div>
   <div class="cta" id="cta" hidden>
     <h2>Let your AI agent answer next time</h2>
     <p class="muted small" id="cta-text"></p>
@@ -456,8 +456,10 @@ async function send(decline) {
 }
 function showCta() {
   if (!plan.me) return;
-  // Guests become hosts: the next plan starts from someone who just answered one. No agent needed (/try ends in a group link).
+  // Guests become hosts: the next plan starts from someone who just answered one, right here (no agent needed). The
+  // maker is prefilled with the name they answered with.
   $("host").hidden = false;
+  if (!$("w-name").value) $("w-name").value = plan.me.name;
   if (plan.me.connected) return;
   $("cta").hidden = false;
   $("cta-text").textContent = (plan.organizer.uses_agent

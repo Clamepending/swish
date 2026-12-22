@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, BASE, MAIL_BASE, RESEND_URL, uniq } from "./helpers.mjs";
+import { Script } from "node:vm";
+import { api, BASE, MAIL_BASE, RESEND_URL, STATS_BASE, uniq } from "./helpers.mjs";
 
 // What a browser adds to fetches made by Swish's own pages (/try, the link widgets). Page scripts can't set it.
 const browser = { "sec-fetch-site": "same-origin" };
@@ -219,4 +220,45 @@ test("/privacy says plainly what is stored and who sees it, and the site links t
   const pub = (await api("GET", `/api/g/${token}`)).data;
   assert.deepEqual(pub.slots[0].available, ["Priya"]);
   assert.ok(!JSON.stringify(pub).includes("private note"));
+});
+
+test("after answering, a guest can make their own link right on the page: name filled in, tagged guest-host", async () => {
+  const pia = await browserSignup("Pia");
+  const g = (await makePlan(pia)).data.group_plan;
+  const html = await (await fetch(`${BASE}/g/${tokenOf(g.guest_link)}`, { headers: { accept: "text/html" } })).text();
+  const host = html.slice(html.indexOf('<div id="host" hidden>'), html.indexOf('<div class="cta" id="cta"'));
+  for (const id of ["w-name", "w-title", "w-times", "w-make", "w-email"]) assert.ok(host.includes(`id="${id}"`), id);
+  assert.ok(host.includes('"ref":"guest-host"') && host.includes("Planning something yourself?"));
+  assert.match(html, /\.widget input \{/, "the widget's styles come along");
+
+  // The page's scripts parse, and the widget's doesn't clash with the page's own (it runs inside a function).
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 3, "page, widget, feedback");
+  assert.doesNotThrow(() => new Script(scripts.join(";\n")), "one global scope: no duplicate declarations");
+  for (const path of ["/try", "/plan/group-dinner", `/stop-emails/${"0".repeat(32)}`]) {
+    const page = await (await fetch(`${BASE}${path}`, { headers: { accept: "text/html" } })).text();
+    const all = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(";\n");
+    assert.doesNotThrow(() => new Script(all), path);
+  }
+
+  // The widget's requests, as a guest's browser sends them: a tagged signup, then a link of their own.
+  const reg = await api("POST", "/api/register", { headers: browser, body: { owner: { name: "Priya" }, via: "try", ref: "guest-host" } });
+  assert.equal(reg.status, 201, JSON.stringify(reg.data));
+  const mine = await makePlan({ key: reg.data.api_key });
+  assert.equal(mine.status, 201);
+  assert.match(mine.data.group_plan.share_text, /Priya is picking a time/);
+});
+
+test("stats count organizers who started as guests under playground.by_ref guest-host", { skip: !STATS_BASE }, async () => {
+  const base = STATS_BASE;
+  const byRef = async () => (await api("GET", "/api/admin/stats", { base, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.playground.by_ref;
+  const row = (rows) => rows.find((r) => r.ref === "guest-host") ?? { signups: 0, made_group_plan: 0, got_guest_answer: 0 };
+  const before = row(await byRef());
+  const priya = await browserSignup("Priya", { base, ref: "guest-host" });
+  const g = (await makePlan(priya, browser, {}, base)).data.group_plan;
+  await api("POST", `/api/g/${tokenOf(g.guest_link)}/answer`, { base, body: { name: "Sam", available: [0] } });
+  const after = row(await byRef());
+  assert.equal(after.signups, before.signups + 1);
+  assert.equal(after.made_group_plan, before.made_group_plan + 1);
+  assert.equal(after.got_guest_answer, before.got_guest_answer + 1);
 });

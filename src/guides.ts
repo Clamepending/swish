@@ -405,7 +405,7 @@ details p { color: var(--muted); margin-top: 6px; }
 // ref "plan-<slug>", key kept as "swish_key" so /try and /inbox recognise the browser) and makes the group link with
 // POST /api/group-plans, then offers the share sheet, WhatsApp, Messages and copy. Without JavaScript the
 // "make it on /try" link still works. Page script rules: no backticks, no dollar-brace.
-const widgetStyles = `
+export const widgetStyles = `
 .widget { border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 20px 0 8px; }
 .widget h2 { margin-top: 0; }
 .widget label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
@@ -427,12 +427,13 @@ function widget(u: UseCase): string {
 }
 
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
-function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string }): string {
+// Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string; intro?: string }): string {
   const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
     <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
-    <p class="muted">Free, about 10 seconds, right here. Friends answer with no app and no sign-up.</p>
+    <p class="muted">${escapeHtml(o.intro ?? "Free, about 10 seconds, right here. Friends answer with no app and no sign-up.")}</p>
     <noscript><p><a href="/try?ref=${ref}">Make it on the Swish site instead</a>.</p></noscript>
     <div id="w-form">
       <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
@@ -450,6 +451,7 @@ function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "sat
     <p class="err" id="w-error" role="alert"></p>
   </section>
 <script>
+(() => {
 const W = ${cfg};
 const $ = (id) => document.getElementById(id);
 ${SHARE_LINKS_JS}
@@ -512,6 +514,7 @@ $("w-make").onclick = async () => {
   }
   $("w-make").disabled = false;
 };
+})();
 </script>`;
 }
 

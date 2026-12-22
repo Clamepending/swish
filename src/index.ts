@@ -1,6 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
-import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage } from "./guides";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -3640,8 +3640,16 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
     return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8", ...NOINDEX } });
   }
   await env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ?").bind(g.id).run();
-  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name, usesAgent }), { headers: { ...inboxHeaders, ...NOINDEX } });
+  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name, usesAgent }, GUEST_HOST_WIDGET), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
+
+// Shown on the guest page once a guest has answered: make your own link in one step. Signups are tagged guest-host, so
+// stats.playground.by_ref counts organizers who started as guests.
+const GUEST_HOST_WIDGET = {
+  html: groupLinkWidget({ what: "Dinner", ref: "guest-host", days: "evenings", hour: 19, minutes: 120, heading: "Planning something yourself?",
+    intro: "Make a link like this for your own group chat, right here. Free, no app, and your friends don't need an account either." }),
+  css: widgetStyles,
+};
 
 // Guest links are open to anyone holding them (robots.txt allows /g/), but they are private plans: keep them out of search.
 const NOINDEX = { "x-robots-tag": "noindex" };
