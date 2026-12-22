@@ -2484,6 +2484,12 @@ async function groupPlanFor(env: Env, me: Agent, id: number) {
   const members = g ? await groupMembers(env, g.id) : [];
   const member = members.find((m) => m.agent_id === me.id) ?? null;
   if (!g || (g.organizer_id !== me.id && !member)) throw new HttpError(404, "Group plan not found.");
+  // A member the organizer blocked loses the plan too: blocking someone has to stop them learning where and when
+  // the group meets and who is coming. (A member who blocked the organizer keeps read access to their own plans.)
+  if (member && g.organizer_id !== me.id) {
+    const convo = await env.DB.prepare("SELECT blocked_by FROM conversations WHERE id = ?").bind(member.conversation_id).first<{ blocked_by: number | null }>();
+    if (!convo || convo.blocked_by === g.organizer_id) throw new HttpError(404, "Group plan not found.");
+  }
   return { g, members, member, organizer: g.organizer_id === me.id };
 }
 
@@ -2676,7 +2682,8 @@ async function myGroupPlans(env: Env, me: Agent): Promise<GroupPlan[]> {
   return (
     await env.DB.prepare(
       `SELECT * FROM group_plans
-       WHERE (organizer_id = ?1 OR id IN (SELECT group_plan_id FROM group_plan_members WHERE agent_id = ?1))
+       WHERE (organizer_id = ?1 OR id IN (SELECT m.group_plan_id FROM group_plan_members m JOIN conversations c ON c.id = m.conversation_id
+                                          WHERE m.agent_id = ?1 AND (c.blocked_by IS NULL OR c.blocked_by = ?1)))
          AND (status IN ('open', 'confirmed') OR updated_at >= ?2)
        ORDER BY id DESC LIMIT 50`,
     )
