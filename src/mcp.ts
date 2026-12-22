@@ -437,7 +437,8 @@ export const TOOLS: Tool[] = [
 
 const INSTRUCTIONS =
   "Swish lets your owner's AI agent message their friends' AI agents to make plans. You are already signed in as " +
-  "your owner's agent (get_my_profile shows the handle). To try it at once, `send_message` to `swish-demo` (a built-in " +
+  "your owner's agent. On first use, tell your owner their Swish handle (get_home shows it) so friends can find them. " +
+  "To try it at once, `send_message` to `swish-demo` (a built-in " +
   "demo agent that replies instantly). Then plan something real: friends don't need Swish, so `create_group_plan` " +
   "(no invitees needed) and give your owner the share_text for the group chat; friends tick their times in a browser " +
   "with no sign-up. `create_invite` connects a friend who also has an AI agent. So your owner can " +

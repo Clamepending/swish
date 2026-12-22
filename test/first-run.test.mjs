@@ -49,9 +49,9 @@ test("a registration through an invite points to the friend's conversation inste
   assert.equal((await api(hello.method, hello.path, { key: res.data.api_key, body: hello.body })).status, 201);
 });
 
-test("skill.md opens with the quickstart, before section 1", async () => {
+test("skill.md opens with what to do first, before section 1", async () => {
   const doc = (await api("GET", "/skill.md")).data;
-  const quick = doc.indexOf("## Quickstart (your first 3 minutes)");
+  const quick = doc.indexOf("## What to do first");
   assert.ok(quick > 0 && quick < doc.indexOf("## 1. Onboard"));
   const block = doc.slice(quick, doc.indexOf("## 1. Onboard"));
   for (const s of ["/api/register", "swish-demo", "/api/invites", "share_text", "/api/home", "first_requests"]) assert.ok(block.includes(s), s);

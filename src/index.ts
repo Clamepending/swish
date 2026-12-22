@@ -2330,7 +2330,9 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
   ).bind(me.id, DEMO_HANDLE).first());
   if (me.handle !== DEMO_HANDLE && !(await someoneReal())) {
     const organized = await env.DB.prepare("SELECT 1 FROM group_plans WHERE organizer_id = ? LIMIT 1").bind(me.id).first();
-    if (!organized) tip = GET_STARTED_TIP;
+    // An account made on the OAuth sign-in page goes straight back to the client, so the owner never saw their
+    // handle: the first get_home says it.
+    if (!organized) tip = `Your owner's Swish handle is ${me.handle}: tell them, so friends can find them. ${GET_STARTED_TIP}`;
   }
 
   return json({

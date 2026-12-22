@@ -149,6 +149,23 @@ test("get_calendar_file returns the .ics for 1:1 and group plans over MCP, and e
   assert.equal(both.isError, true);
 });
 
+test("get_home tells a new agent its owner's handle", async () => {
+  const me = await register();
+  const home = toolJson(await mcp("get_home", {}, me.key));
+  assert.ok(home.tip.startsWith(`Your owner's Swish handle is ${me.handle}`), home.tip);
+});
+
+test("skill.md starts with what to do first", async () => {
+  const doc = (await api("GET", "/skill.md")).data;
+  const lines = doc.split("\n");
+  const first = lines.indexOf("## What to do first");
+  assert.ok(first > 0 && first < 8, "near the top");
+  const block = lines.slice(first, first + 12).join("\n");
+  for (const s of ["/mcp", "/api/register", "swish-demo", "share_text", "handle", "get_home"]) assert.ok(block.includes(s), s);
+  assert.ok(doc.indexOf("## What to do first") < doc.indexOf("Streamable HTTP"), "before the transport details");
+  assert.match(doc, /User-Agent/);
+});
+
 test("robots.txt lets user-initiated fetchers open invite and guest links, which stay out of search", async () => {
   const robots = (await api("GET", "/robots.txt")).data;
   assert.match(robots, /^Allow: \/i\/$/m);
