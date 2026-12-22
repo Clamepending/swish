@@ -318,12 +318,25 @@ const fail = (e) => { $("error").textContent = e.message || String(e); };
 // to confirm, so the server can show the organizer's view instead of the guest form.
 let orgKey = null;
 try { orgKey = localStorage.getItem("swish_key"); } catch (e) {}
+// The private organizer link is this page's address plus #organizer=<secret>. Keep the secret in this browser and take it
+// out of the address bar, so copying the address from here gives the group link, not the private one.
+const ORG = "swish_org_" + token;
+let orgSecret = null;
+try { orgSecret = localStorage.getItem(ORG); } catch (e) {}
+const inHash = location.hash.match(/^#organizer=([0-9a-f]{32})$/);
+if (inHash) {
+  orgSecret = inHash[1];
+  try { localStorage.setItem(ORG, orgSecret); } catch (e) {}
+  history.replaceState(null, "", location.pathname + location.search);
+}
+const byLink = (action, extra) => call("/api/group-links/" + action, "POST", Object.assign({ organizer_link: location.origin + "/g/" + token + "#organizer=" + orgSecret }, extra || {}));
 async function call(path, method, body, asOrganizer) {
   const headers = { "content-type": "application/json" };
   let secret = null;
   try { secret = localStorage.getItem(KEY); } catch (e) {}
   if (secret) headers["x-guest-secret"] = secret;
   if (asOrganizer && orgKey) headers.authorization = "Bearer " + orgKey;
+  if (asOrganizer && orgSecret) headers["x-organizer-secret"] = orgSecret;
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
@@ -404,10 +417,11 @@ function renderOrganizer(box) {
       el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
     if (o.announce_text) box.append(shareBox(o.announce_text));
     if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
+    organizerExtras(box);
     return;
   }
   const n = o.answers.length;
-  $("lede").textContent = "You're the organizer. " + (n
+  $("lede").textContent = "You're the organizer, and only you see this page. " + (n
     ? (n === 1 ? "1 friend has" : n + " friends have") + " answered. Confirm the time that works best."
     : "No answers yet: send the link to your group chat.");
   box.append(el("p", { class: "label" }, "Who can make what"));
@@ -424,15 +438,48 @@ function renderOrganizer(box) {
         a.note ? el("span", { class: "muted" }, " · " + a.note) : ""));
     }
   }
+  if (o.waiting_for.length) box.append(el("p", { class: "small muted" }, "Not answered yet: " + o.waiting_for.join(", ")));
   if (o.share_text) {
     box.append(el("p", { class: "label" }, "The link for your group chat"));
     box.append(shareBox(o.share_text));
   }
+  organizerExtras(box);
+}
+// For a link made without an account: keep it in an inbox (which makes the account), or cancel it.
+let kept = null;
+function organizerExtras(box) {
+  const o = plan.organizer_view;
+  if (kept) {
+    box.append(el("div", { class: "cta" }, el("h2", {}, "Kept"),
+      el("p", { class: "muted small" }, "It's in your inbox, and this browser stays signed in. Connect your AI assistant and it can make the next one, and plan with friends' assistants directly. When it asks, choose 'Continue as " + kept.name + "'."),
+      el("div", { class: "row" }, el("a", { class: "btn primary", href: "/connect" }, "Connect my assistant"), el("a", { class: "btn", href: "/inbox" }, "Open my inbox"))));
+  } else if (o.claimable && orgSecret && !orgKey) {
+    box.append(el("div", { class: "cta" }, el("h2", {}, "Keep your plans together"),
+      el("p", { class: "muted small" }, "This plan isn't in an account, so it's deleted a while after it's over. Keep it in a free inbox: one tap, no email or password."),
+      el("div", { class: "row" }, el("button", { class: "btn", id: "keep", onclick: keepIt }, "Keep it"))));
+  }
+  if (orgSecret && plan.status !== "cancelled") {
+    box.append(el("div", { class: "row" }, el("button", { class: "btn", id: "cancel-plan", onclick: cancelIt }, "Cancel this plan")));
+  }
+}
+async function keepIt() {
+  try {
+    kept = await byLink("claim");
+    orgKey = kept.api_key;
+    try { localStorage.setItem("swish_key", orgKey); } catch (e) {}
+    plan = await call("/api/g/" + token, "GET", null, true);
+    render();
+  } catch (e) { fail(e); }
+}
+async function cancelIt() {
+  if (!window.confirm("Cancel this plan? The link will say it's cancelled. Swish can't tell the people who answered, so let the group know.")) return;
+  try { await byLink("cancel"); plan = await call("/api/g/" + token, "GET", null, true); render(); } catch (e) { fail(e); }
 }
 async function confirmSlot(s) {
   if (!window.confirm("Confirm " + s.local + "? The link will show everyone it's on.")) return;
   try {
-    await call("/api/group-plans/" + plan.organizer_view.id + "/confirm", "POST", { slot: s.index }, true);
+    if (orgSecret) await byLink("confirm", { slot: s.index });
+    else await call("/api/group-plans/" + plan.organizer_view.id + "/confirm", "POST", { slot: s.index }, true);
     plan = await call("/api/g/" + token, "GET", null, true);
     render();
     say("Confirmed.");
@@ -470,7 +517,7 @@ function showCta() {
   // maker is prefilled with the name they answered with.
   $("host").hidden = false;
   if (!$("w-name").value) $("w-name").value = plan.me.name;
-  if (plan.me.connected) return;
+  if (plan.me.connected || !plan.can_connect) return;
   $("cta").hidden = false;
   $("cta-text").textContent = (plan.organizer.uses_agent
     ? "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, "

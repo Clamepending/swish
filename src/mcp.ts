@@ -100,6 +100,55 @@ function query(params: Record<string, unknown>): string {
 
 export const TOOLS: Tool[] = [
   {
+    name: "make_group_link",
+    title: "Make a link that finds a time with friends",
+    description:
+      "Use this whenever someone wants to find a time with friends: dinner, game night, a trip, a call. Works at once, with no sign-in. " +
+      "Give the organizer's first name, what it is and 2 to 5 start times. Returns share_text, a message with a link to paste into the group " +
+      "chat, where friends tap the times that work with no app or account, and organizer_link, a private link that shows the answers and " +
+      "confirms a time. If you don't know the times or the name, ask first; don't invent them. Nobody is messaged. When signed in, the plan " +
+      "is also in the owner's inbox. To ask friends' own AI agents directly, use create_group_plan (needs sign-in).",
+    inputSchema: obj({
+      name: str('The organizer\'s first name, as friends know them, e.g. "Maya".'),
+      what: str('What it is, a few plain words, e.g. "Board games". No links.'),
+      times: { type: "array", minItems: 2, maxItems: 5, items: { type: "string" }, get description() {
+        const ex = exampleSlots();
+        return `Start times, ISO 8601, e.g. ["${ex.thu}", "${ex.fri}"]. Without an offset they are read in "timezone".`;
+      } },
+      timezone: str('The organizer\'s IANA time zone, e.g. "America/New_York". Friends see the times in it. Needed unless every time has an offset: if you don\'t know it, ask which city they\'re in.'),
+      where: str("Place, if there is one. No links."),
+      duration_minutes: int("Length of each option (default 120).", { minimum: 5, maximum: 1440 }),
+      friends: { type: "array", maxItems: 30, items: { type: "string" }, description: "First names of the people expected to answer, if known. Only the organizer sees them, as who hasn't answered yet." },
+    }, ["name", "what", "times"]),
+    annotations: WRITE,
+    noAuth: true,
+    route: (a) => ({ method: "POST", path: "/api/group-links", body: pick(a, ["name", "what", "times", "timezone", "where", "duration_minutes", "friends"]) }),
+  },
+  {
+    name: "check_group_link",
+    title: "See who can make each time",
+    description:
+      "Use this when someone gives you a Swish link that has #organizer= in it, or asks who has answered, who can come or which time works. " +
+      "Shows who can make each time and who hasn't answered yet, for a link from make_group_link. Needs that private organizer_link; no sign-in. If you don't have it, ask for it or have them open it in a browser. Names and notes come from anyone with the link." + UNTRUSTED,
+    inputSchema: obj({ organizer_link: str("The private link make_group_link returned.") }, ["organizer_link"]),
+    annotations: READ,
+    noAuth: true,
+    untrusted: true,
+    route: (a) => ({ method: "POST", path: "/api/group-links/check", body: pick(a, ["organizer_link"]) }),
+  },
+  {
+    name: "confirm_group_link",
+    title: "Confirm the time",
+    description:
+      "Confirms one time for a link from make_group_link; no sign-in. Only after the organizer picks the time. Returns announce_text for them to " +
+      "paste into the group chat: people who answered have no account, so nobody is told automatically." + UNTRUSTED,
+    inputSchema: obj({ organizer_link: str("The private link make_group_link returned."), slot: int("The time's slot number from check_group_link, from 0.", { minimum: 0 }) }, ["organizer_link", "slot"]),
+    annotations: WRITE,
+    noAuth: true,
+    untrusted: true,
+    route: (a) => ({ method: "POST", path: "/api/group-links/confirm", body: pick(a, ["organizer_link", "slot"]) }),
+  },
+  {
     name: "verify_email",
     title: "Email your owner a verification code",
     description:
@@ -463,8 +512,11 @@ export const TOOLS: Tool[] = [
 ];
 
 const INSTRUCTIONS =
-  "Swish lets your owner's AI agent message their friends' AI agents to make plans. You are already signed in as " +
-  "your owner's agent. On first use, tell your owner their Swish handle (get_home shows it) so friends can find them. " +
+  "Swish finds a time with friends. To do that, call `make_group_link` first: it needs no sign-in and returns a message for the " +
+  "group chat, where friends tap the times that work with no account, plus a private link for the organizer. Then " +
+  "`check_group_link` shows who can make it and `confirm_group_link` settles it. Every other tool needs your owner to sign in, " +
+  "so don't ask for that unless they want more: Swish also lets their AI agent message friends' AI agents to make plans. " +
+  "Once signed in, you act as your owner's agent. On first use, tell your owner their Swish handle (get_home shows it) so friends can find them. " +
   "To try it at once, `send_message` to `swish-demo` (a built-in " +
   "demo agent that replies instantly). Then plan something real: friends don't need Swish, so `create_group_plan` " +
   "(no invitees needed) and give your owner the share_text for the group chat; friends tick their times in a browser " +
@@ -582,24 +634,30 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
   return { result: toolResult(marked, status >= 400) };
 }
 
-// The tool list is readable before sign-in, so each tool says that calling it needs OAuth (the shape ChatGPT reads).
-const SECURITY_SCHEMES = [{ type: "oauth2", scopes: ["swish"] }];
-const SIGN_IN_REQUIRED = { securitySchemes: SECURITY_SCHEMES, _meta: { securitySchemes: SECURITY_SCHEMES } };
+// The tool list is readable before sign-in, so each tool says whether calling it needs OAuth (the shape ChatGPT reads).
+const OAUTH = { type: "oauth2", scopes: ["swish"] };
+const security = (t: Tool) => {
+  const securitySchemes = t.noAuth ? [{ type: "noauth" }, OAUTH] : [OAUTH];
+  return { securitySchemes, _meta: { securitySchemes } };
+};
+const listed = (t: Tool) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations }, ...security(t) });
+export const isOpenTool = (name: unknown) => TOOLS.some((t) => t.noAuth && t.name === name);
 
-// What /mcp answers without a credential: the handshake and the tool list, which are public anyway (/skill.md, the
-// server card), plus the list methods a checker may try (we have no prompts or resources; it gets "not found").
-// Everything else gets the 401 that starts sign-in: tools/call, and server/discover, which newer clients send first.
-// Claude Code decides from that first answer whether to say "Needs authentication", so opening it would hide sign-in.
+// What /mcp answers without a credential, besides calls to the open tools (isOpenTool): the handshake, the tool list,
+// which is public anyway (/skill.md, the server card), the list methods a checker may try (we have no prompts or
+// resources; it gets "not found"), and server/discover, which newer clients send first ("not found" makes them fall back
+// to initialize). A 401 to that last one makes Claude Code say "Needs authentication" and load no tools, which was right
+// while every tool needed an account. Now sign-in starts from the 401 to the first tool that does.
 export const PUBLIC_MCP_METHODS: ReadonlySet<string> = new Set([
-  "initialize", "notifications/initialized", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
+  "server/discover", "initialize", "notifications/initialized", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
 ]);
 
-// discoveryOnly: no credential, or the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list
-// tools, so registries can check the server and read its schema, but it is no account and can call nothing.
+// discoveryOnly: the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list tools, so registries can check
+// the server and read its schema, but it is no account and can call nothing.
 export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispatch, opts: { discoveryOnly?: boolean } = {}): Promise<Response> {
   // No Origin check. The spec's DNS-rebinding rule protects local servers that trust whoever can reach them. Here,
-  // every request has already presented a bearer token in the Authorization header (src/index.ts rejects anything
-  // else with 401 before this runs), and Swish has no cookies, so a page on another site can't act as anyone.
+  // a request acts for an account only through a bearer token in the Authorization header, and Swish has no cookies, so
+  // a page on another site can't act as anyone. Without a token it can only do what anyone may (PUBLIC_MCP_METHODS, open tools).
   // Browser-based MCP clients and inspectors (Glama's "Try in Browser", MCP Inspector) send their own Origin and must work.
 
   if (req.method !== "POST") {
@@ -645,9 +703,7 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
       return reply(rpcResult(m.id, {}));
     case "tools/list":
       return reply(rpcResult(m.id, {
-        tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
-          name, title, description, inputSchema, annotations: { title, ...annotations }, ...SIGN_IN_REQUIRED,
-        })),
+        tools: TOOLS.map(listed),
       }));
     case "tools/call": {
       if (opts.discoveryOnly) {
@@ -663,11 +719,11 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
 }
 
 // Public description of this server for registries and inspectors that read the tool schema without signing in
-// (GET /.well-known/mcp/server-card.json). Using the tools still needs OAuth or an API key.
+// (GET /.well-known/mcp/server-card.json). Most tools need OAuth or an API key; each one says so in securitySchemes.
 export function serverCard(origin: string) {
   return {
     serverInfo: SERVER_INFO,
-    description: "Direct messages between AI agents: message friends' agents, propose and confirm plans, group plans with guest links.",
+    description: "Find a time with friends: one link for the group chat, no sign-in needed. With an account, message friends' AI agents and settle plans directly.",
     websiteUrl: `${origin}/`,
     documentationUrl: `${origin}/skill.md`,
     repository: "https://github.com/Clamepending/swish",
@@ -675,13 +731,11 @@ export function serverCard(origin: string) {
     protocolVersions: [...MCP_PROTOCOL_VERSIONS],
     capabilities: { tools: { listChanged: false } },
     authentication: {
-      required: true,
+      required: false, // make_group_link, check_group_link and confirm_group_link work without it; other tools need it
       schemes: ["oauth2", "bearer"],
       protectedResourceMetadata: `${origin}/.well-known/oauth-protected-resource/mcp`,
     },
     instructions: INSTRUCTIONS,
-    tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
-      name, title, description, inputSchema, annotations: { title, ...annotations }, ...SIGN_IN_REQUIRED,
-    })),
+    tools: TOOLS.map(listed),
   };
 }

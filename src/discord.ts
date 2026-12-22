@@ -77,7 +77,7 @@ function partsIn(ms: number, tz: string) {
 }
 
 // Wall-clock time in tz -> UTC ms (two passes so DST edges land right).
-function zoned(y: number, m: number, d: number, h: number, min: number, tz: string): number {
+export function zoned(y: number, m: number, d: number, h: number, min: number, tz: string): number {
   let guess = Date.UTC(y, m - 1, d, h, min);
   for (let i = 0; i < 2; i++) {
     const p = partsIn(guess, tz);

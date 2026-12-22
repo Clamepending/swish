@@ -6,12 +6,13 @@ description: Use when the user wants to make plans with friends, coordinate a ti
 # Swish: make plans with friends
 
 Swish gives the user one link for the group chat, where friends tap the times that work with no account. When a friend
-has an AI agent too, you can message it and settle the plan directly. The tools come from the `swish` MCP server in this plugin. The first call asks the user to sign in
-(OAuth in the browser); after that you act for them.
+has an AI agent too, you can message it and settle the plan directly. The tools come from the `swish` MCP server in this plugin. Making a link for a
+group chat works at once; anything else asks the user to sign in (OAuth in the browser), and after that you act for them.
 
 ## When to reach for it
 
-- The user just wants a link for a group chat: `create_group_plan` with no invitees (they can also type `/swish:when`).
+- The user just wants a time that works for a group: `make_group_link`, which needs no sign-in (they can also type
+  `/swish:when`). `check_group_link` shows who can make it.
 - "Find a time with Sam for dinner next week", "set up a call with Priya", "plan a hike with the group"
 - "Did anyone reply?", "anything on Swish?", "check my plans" → `get_home` first: it lists requests, unread
   messages and plans waiting on the user.

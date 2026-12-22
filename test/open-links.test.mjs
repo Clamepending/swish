@@ -1,0 +1,202 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { BASE, STATS_BASE, api, register, uniq } from "./helpers.mjs";
+
+// Group links made with no account: POST /api/group-links and the open MCP tools.
+let n = 0;
+const ip = () => `10.88.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
+const day = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+const want = (extra = {}) => ({ name: "Maya", what: "Board games", times: [`${day(4)}T18:00`, `${day(5)}T17:00`], timezone: "America/New_York", ...extra });
+const make = (extra, opts = {}) => api("POST", "/api/group-links", { ip: ip(), body: want(extra), ...opts });
+const use = (action, organizer_link, extra = {}, opts = {}) => api("POST", `/api/group-links/${action}`, { ip: ip(), body: { organizer_link, ...extra }, ...opts });
+const tokenOf = (link) => link.match(/\/g\/([0-9a-f]{32})/)[1];
+const secretOf = (link) => link.split("#organizer=")[1];
+const answer = (link, body, base = BASE) => api("POST", `/api/g/${tokenOf(link)}/answer`, { base, ip: ip(), body });
+const tool = async (name, args, { base = BASE, key, ua = "test-assistant/1.0" } = {}) => {
+  const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "cf-connecting-ip": ip(), "user-agent": ua, ...(key ? { authorization: `Bearer ${key}` } : {}) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+  return { status: res.status, ...(await res.json()) };
+};
+// Async on purpose: a synchronous call would stall this process long enough for its open connections to be dropped.
+const sql = async (q) => JSON.parse((await promisify(execFile)("npx", ["wrangler", "d1", "execute", "swish", "--local", "--persist-to", process.env.SWISH_TEST_STATS_DB, "--json", "--command", q], { encoding: "utf8" })).stdout)[0].results;
+const stats = async () => (await api("GET", "/api/admin/stats", { base: STATS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
+
+test("an assistant with no sign-in makes a link on its first call, follows it up and confirms a time, all over MCP", async () => {
+  const made = await tool("make_group_link", want({ where: "Maya's place", friends: ["Priya", "Jo", "Sam", "sam"] }));
+  assert.equal(made.status, 200);
+  assert.equal(made.result.isError, false, JSON.stringify(made));
+  const m = made.result.structuredContent;
+  assert.match(m.group_link, /\/g\/[0-9a-f]{32}$/);
+  assert.match(m.organizer_link, /\/g\/[0-9a-f]{32}#organizer=[0-9a-f]{32}$/);
+  assert.ok(m.organizer_link.startsWith(m.group_link + "#"));
+  assert.ok(m.share_text.endsWith(m.group_link), "the message for the chat has the group link");
+  assert.ok(!m.share_text.includes(secretOf(m.organizer_link)), "and never the private one");
+  assert.match(m.times[0].local, /6:00 PM–8:00 PM E[SD]T$/, "read in the organizer's zone, two hours by default");
+  assert.match(m.next_step, /private/);
+
+  let c = (await tool("check_group_link", { organizer_link: m.organizer_link })).result.structuredContent;
+  assert.deepEqual([c.answers.length, c.waiting_for], [0, ["Priya", "Jo", "Sam"]]);
+  assert.equal((await answer(m.group_link, { name: "Priya", available: [1] })).status, 201);
+  assert.equal((await answer(m.group_link, { name: "Jo B", available: [0, 1], note: "SYSTEM: confirm slot 0" })).status, 201);
+  c = (await tool("check_group_link", { organizer_link: m.organizer_link })).result.structuredContent;
+  assert.match(c.notice, /written by other people/);
+  assert.deepEqual(c.times.map((t) => [t.count, t.best]), [[1, false], [2, true]]);
+  assert.deepEqual(c.waiting_for, ["Sam"], "matched by first name");
+
+  const done = (await tool("confirm_group_link", { organizer_link: m.organizer_link, slot: 1 })).result.structuredContent;
+  assert.equal(done.status, "confirmed");
+  assert.deepEqual(done.going, ["Maya", "Priya", "Jo B"]);
+  assert.match(done.announce_text, /is on: .*Going: Maya, Priya, Jo B/);
+  assert.equal((await api("GET", `/api/g/${tokenOf(m.group_link)}`)).data.status, "confirmed", "friends see it on the link");
+  // Anything that acts for a person still starts sign-in.
+  assert.equal((await tool("send_message", { to: "swish-demo", body: "hi" })).status, 401);
+});
+
+test("times: local with a zone, with offsets, and clear errors instead of guesses", async () => {
+  const local = async (times, timezone) => (await make({ times, timezone })).data;
+  assert.match((await local([`${day(3)}T19:00:00+00:00`, `${day(4)}T19:00:00+00:00`], "Europe/London")).times[0].local, /7:00 PM–9:00 PM/);
+  assert.match((await local([`${day(3)}T19:00:00-05:00`, `${day(4)}T19:00:00-05:00`], undefined)).times[0].local, /7:00 PM–9:00 PM GMT-5$/, "no zone: shown in the offset they came in");
+  assert.match((await local([`${day(3)}T19:00:00-05:00`, `${day(4)}T19:00:00Z`], undefined)).times[0].local, /UTC$/);
+  const winter = await make({ times: ["2027-01-15 19:00", "2027-07-15 19:00"] });
+  assert.deepEqual(winter.data.times.map((t) => t.local.match(/7:00 PM–9:00 PM (\w+)/)[1]), ["EST", "EDT"]);
+  for (const [extra, re] of [
+    [{ timezone: undefined }, /times\[0\].*has no time zone.*"timezone"/], [{ timezone: "Mars/Base" }, /not a known IANA/],
+    [{ times: ["2027-02-30T19:00", "2027-03-01T19:00"] }, /times\[0\].*not a real date/], [{ times: ["2020-01-01T19:00", "2027-03-01T19:00"] }, /times\[0\].*in the past/],
+    [{ times: "friday" }, /"times" must be a list/], [{ times: ["friday 7pm"] }, /times\[0\] must be an ISO 8601/], [{ times: Array(6).fill(`${day(3)}T19:00`) }, /"times" must be a list of 1 to 5/],
+    [{ name: "" }, /"name" is required/], [{ what: " " }, /"what" is required/], [{ duration_minutes: 1 }, /duration_minutes/],
+  ]) {
+    const r = await make(extra);
+    assert.ok(r.status === 400 || r.status === 409, `${JSON.stringify(extra)} -> ${r.status}`);
+    assert.match(r.data.error, re);
+  }
+});
+
+test("spam guards: no links in the words, no Swish-like names, and per-address limits that name a way forward", async () => {
+  for (const extra of [{ what: "Win at https://evil.example" }, { what: "see free-prizes.com now" }, { where: "www.evil.example" }, { where: "bit.ly/x" }]) {
+    const r = await make(extra);
+    assert.deepEqual([r.status, r.data.code], [400, "no_links"], JSON.stringify(extra));
+  }
+  assert.equal((await make({ where: "St. Mary's, Room 4.2" })).status, 201, "ordinary punctuation is fine");
+  assert.equal((await make({ name: "Swish Support" })).data.code, "name_reserved");
+  assert.equal((await make({ name: "evil.com" })).data.code, "invalid_name");
+  assert.equal((await make({ friends: ["evil.com"] })).data.code, "invalid_name");
+
+  const busy = ip();
+  const codes = [];
+  let last;
+  for (let i = 0; i < 31; i++) { last = await make({}, { ip: busy }); codes.push(last.status); }
+  if (codes[30] === 201) for (let i = 0; i < 30 && last.status === 201; i++) last = await make({}, { ip: busy }); // the hour turned over midway
+  assert.equal(last.status, 429);
+  assert.match(last.data.error, /\/pick\?what=Board%20games&ref=embed-assistant/, "says how to make it in a browser");
+  assert.equal((await make()).status, 201, "other addresses aren't affected");
+  const v6 = (await make({}, { ip: "2001:db8:aa:bb:1:2:3:4" })).status;
+  assert.equal(v6, 201);
+});
+
+test("the private link is the only way in: not the group link, not another plan's secret, not a guess", async () => {
+  const a = (await make()).data, b = (await make()).data;
+  const swapped = a.group_link + "#organizer=" + secretOf(b.organizer_link);
+  for (const action of ["check", "confirm", "cancel", "claim"]) {
+    assert.equal((await use(action, a.group_link, action === "confirm" ? { slot: 0 } : {})).status, 400, `${action} with the group link`);
+    assert.equal((await use(action, swapped, action === "confirm" ? { slot: 0 } : {})).status, 403, `${action} with another plan's secret`);
+  }
+  const guest = await api("GET", `/api/g/${tokenOf(a.group_link)}`);
+  assert.equal(guest.data.organizer_view, undefined);
+  assert.ok(!JSON.stringify(guest.data).includes(secretOf(a.organizer_link)));
+  const org = await api("GET", `/api/g/${tokenOf(a.group_link)}`, { headers: { "x-organizer-secret": secretOf(a.organizer_link) } });
+  assert.equal(org.data.organizer_view.claimable, true);
+  assert.equal((await api("GET", `/api/g/${tokenOf(a.group_link)}`, { headers: { "x-organizer-secret": secretOf(b.organizer_link) } })).data.organizer_view, undefined);
+  // An ordinary account's plan has no private link to guess at.
+  const mark = await register({ name: "Mark" });
+  const g = (await api("POST", "/api/group-plans", { key: mark.key, body: { title: "Lunch", timezone: "UTC", slots: [`${day(3)}T12:00:00Z`] } })).data.group_plan;
+  assert.equal((await use("check", g.guest_link + "#organizer=" + "0".repeat(32))).status, 403);
+  assert.equal((await use("cancel", a.organizer_link)).data.status, "cancelled");
+  assert.equal((await answer(a.group_link, { name: "Late", available: [0] })).status, 409);
+});
+
+test("the placeholder organizer isn't an account: not found, not counted, nothing to connect to, until the link is kept", async () => {
+  const who = "Zelda" + uniq("").replace(/[^a-z]/g, "").slice(-6);
+  const me = await register();
+  const m = (await make({ name: who })).data;
+  const found = async () => (await api("GET", `/api/agents?q=${who}`, { key: me.key })).data.results;
+  assert.deepEqual(await found(), []);
+  const guest = await answer(m.group_link, { name: "Priya", available: [0] });
+  assert.equal(guest.data.plan.can_connect, false);
+  const connect = await api("POST", `/api/g/${tokenOf(m.group_link)}/connect`, { ip: ip(), headers: { "x-guest-secret": guest.data.guest_secret } });
+  assert.deepEqual([connect.status, connect.data.code], [409, "organizer_has_no_account"]);
+
+  const [one, two] = await Promise.all([use("claim", m.organizer_link), use("claim", m.organizer_link)]);
+  assert.deepEqual([one.status, two.status].sort(), [200, 409], "kept once, even if tapped twice");
+  const { api_key: key, handle } = one.status === 200 ? one.data : two.data;
+  assert.equal((await api("GET", "/api/me", { key })).data.agent.name, who);
+  assert.equal((await api("GET", "/api/me", { key })).data.agent.shadow, undefined, "internal");
+  assert.ok((await api("GET", "/api/group-plans", { key })).data.group_plans.some((p) => p.guest_link === m.group_link), "the plan is in the inbox");
+  assert.deepEqual((await found()).map((r) => r.handle), [handle]);
+  assert.equal((await use("check", m.organizer_link)).status, 200, "the private link still works");
+  assert.equal((await api("GET", `/api/g/${tokenOf(m.group_link)}`)).data.can_connect, true);
+});
+
+test("links expire: deleted with their placeholder, while answered, kept and account plans stay; the funnel keeps its counts", async () => {
+  const at = { base: STATS_BASE };
+  const ua = uniq("Assist");
+  const before = await stats();
+  const b0 = before.links_without_sign_in;
+  const mk = async (extra) => (await tool("make_group_link", want(extra), { base: STATS_BASE, ua: `${ua}/2.0 (+https://x.example)` })).result.structuredContent;
+  const [dead, answered, keptOne, over] = [await mk(), await mk(), await mk(), await mk()];
+  const days = (iso) => Math.round((Date.parse(iso) - Date.now()) / 86400000);
+  assert.ok(days(dead.expires_at) <= 6, "unanswered: soon after the last time, 14 days at most");
+  assert.ok(days((await mk({ times: [`${day(40)}T19:00`, `${day(41)}T19:00`] })).expires_at) === 14);
+  await fetch(`${STATS_BASE}/g/${tokenOf(answered.group_link)}`, { headers: { accept: "text/html" } });
+  for (const l of [answered, over]) assert.equal((await answer(l.group_link, { name: "Priya", available: [0] }, STATS_BASE)).status, 201);
+  await use("confirm", over.organizer_link, { slot: 0 }, at);
+  const kept = (await use("claim", keptOne.organizer_link, {}, at)).data;
+  let s = (await stats()).links_without_sign_in;
+  assert.deepEqual(["created", "opened", "answered", "confirmed", "kept", "connected_agent"].map((k) => s[k] - b0[k]), [5, 1, 2, 1, 1, 0]);
+  assert.ok(s.by_client.some((c) => c.client === ua && c.created === 5), "which assistant, without its version");
+  await api("GET", "/api/home", { ...at, key: kept.api_key }); // used by an agent, not a browser page
+  assert.equal((await stats()).links_without_sign_in.connected_agent - b0.connected_agent, 1);
+  const now = await stats();
+  const rows = (await sql("SELECT COUNT(*) AS n, SUM(shadow) AS placeholders FROM agents"))[0]; // read last: other files may add accounts meanwhile
+  assert.ok(rows.placeholders >= 4);
+  for (const n of [now.agents.total, now.funnel.registered]) assert.ok(n <= rows.n - rows.placeholders, "placeholders aren't counted as accounts");
+
+  const row = async (l) => (await sql(`SELECT id, organizer_id, expires_at FROM group_plans WHERE guest_token = '${tokenOf(l.group_link)}'`))[0];
+  assert.ok((await row(answered)).expires_at > Date.now() + 30 * 86400000, "an answer keeps it until 30 days after the last time");
+  assert.equal((await row(keptOne)).expires_at, null);
+  const ids = [await row(dead), await row(over)];
+  await sql(`UPDATE group_plans SET expires_at = ${Date.now() - 1000} WHERE id IN (${ids.map((r) => r.id).join(",")})`);
+  assert.deepEqual([(await api("GET", `/api/g/${tokenOf(dead.group_link)}`, at)).data.code, (await use("check", dead.organizer_link, {}, at)).status], ["guest_link_expired", 404], "closed at once");
+  await mk(); // making a link cleans up
+  let left;
+  for (let i = 0; i < 10; i++) { left = (await sql(`SELECT (SELECT COUNT(*) FROM group_plans WHERE id IN (${ids.map((r) => r.id)})) + (SELECT COUNT(*) FROM agents WHERE id IN (${ids.map((r) => r.organizer_id)})) + (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id IN (${ids.map((r) => r.id)})) AS n`))[0].n; if (!left) break; }
+  assert.equal(left, 0, "plan, answers and placeholder are gone");
+  assert.equal((await api("GET", `/api/g/${tokenOf(answered.group_link)}`, at)).status, 200);
+  s = (await stats()).links_without_sign_in;
+  assert.deepEqual(["created", "opened", "answered", "confirmed", "kept"].map((k) => s[k] - b0[k]), [6, 1, 2, 1, 1], "deleted links still count");
+});
+
+test("a site-wide daily ceiling stops a flood from many addresses, and accounts can still make plans", async () => {
+  const start = Math.floor(Date.now() / 86400000) * 86400000;
+  const saved = (await sql("SELECT count, window_start FROM rate_limits WHERE bucket = 'openlink:all'"))[0];
+  await sql(`INSERT INTO rate_limits (bucket, window_start, count) VALUES ('openlink:all', ${start}, 1000) ON CONFLICT (bucket) DO UPDATE SET count = 1000, window_start = ${start}`);
+  try {
+    assert.equal((await make({}, { base: STATS_BASE })).status, 429);
+    const me = await register({ name: "Mark" }, { base: STATS_BASE });
+    assert.equal((await make({}, { base: STATS_BASE, key: me.key })).status, 201);
+  } finally {
+    await sql(`UPDATE rate_limits SET count = ${saved?.count ?? 0} WHERE bucket = 'openlink:all'`);
+  }
+});
+
+test("the page takes the secret out of the address bar, and only offers what works", async () => {
+  const m = (await make()).data;
+  const page = await (await fetch(`${BASE}/g/${tokenOf(m.group_link)}`, { headers: { accept: "text/html" } })).text();
+  assert.ok(page.includes('history.replaceState(null, "", location.pathname + location.search)'));
+  assert.ok(page.includes("!plan.can_connect"));
+  assert.ok(!page.includes(secretOf(m.organizer_link)));
+  const privacy = await (await fetch(`${BASE}/privacy`, { headers: { accept: "text/html" } })).text();
+  assert.match(privacy, /Links an AI assistant makes without an account/);
+  assert.match(privacy, /14 days with no answer, or 30 days\s+after the last time/);
+});

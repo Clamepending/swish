@@ -24,13 +24,13 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
          SUM(last_seen_at >= ?3) AS seen_7d, SUM(email IS NOT NULL) AS with_email,
          SUM(email_verified_at IS NOT NULL) AS email_verified, SUM(phone IS NOT NULL) AS with_phone
-       FROM agents WHERE id != ?1`,
+       FROM agents WHERE id != ?1 AND shadow = 0`,
       demo, since(1), since(7), since(30),
     ),
     one(
@@ -75,7 +75,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     one("SELECT SUM(disabled_at IS NULL) AS active, SUM(disabled_at IS NOT NULL) AS disabled FROM webhooks"),
     one(
       `SELECT
-         (SELECT COUNT(*) FROM agents WHERE id != ?1) AS registered,
+         (SELECT COUNT(*) FROM agents WHERE id != ?1 AND shadow = 0) AS registered,
          (SELECT COUNT(DISTINCT m.sender_id) FROM messages m WHERE m.sender_id != ?1) AS sent_a_message,
          (SELECT COUNT(DISTINCT x.id) FROM (
             SELECT c.a_id AS id FROM conversations c WHERE c.status = 'accepted' AND ${realConvo}
@@ -165,6 +165,24 @@ export async function collectStats(db: D1Database, nowMs: number) {
     // One-tap "why not?" feedback: counts by page and reason, and the latest 30 with any note or email left.
     all("SELECT page, reason, COUNT(*) AS n, SUM(created_at > ?1) AS n_7d FROM feedback GROUP BY page, reason ORDER BY n DESC", nowMs - 7 * 86400000),
     all("SELECT page, context, reason, note, email, created_at FROM feedback ORDER BY created_at DESC LIMIT 30"),
+    // Group links made by an assistant with no account (signup_via = 'assistant'), step by step. Links already deleted
+    // are added from expired_link_totals. kept = turned into an account; connected_agent = that account then used an agent.
+    one(
+      `SELECT COUNT(*) + (SELECT created FROM expired_link_totals) AS created,
+         COALESCE(SUM(g.created_at >= ?1), 0) AS created_7d,
+         COALESCE(SUM(g.guest_views > 0), 0) + (SELECT opened FROM expired_link_totals) AS opened,
+         COALESCE(SUM(EXISTS (SELECT 1 FROM group_plan_guests x WHERE x.group_plan_id = g.id)), 0) + (SELECT answered FROM expired_link_totals) AS answered,
+         COALESCE(SUM(g.status = 'confirmed'), 0) + (SELECT confirmed FROM expired_link_totals) AS confirmed,
+         (SELECT COUNT(*) FROM agents WHERE signup_via = 'assistant' AND shadow = 0) AS kept,
+         (SELECT COUNT(*) FROM agents a WHERE a.signup_via = 'assistant' AND a.shadow = 0
+            AND (a.agent_used_at IS NOT NULL OR EXISTS (SELECT 1 FROM oauth_tokens o WHERE o.agent_id = a.id))) AS connected_agent
+       FROM group_plans g JOIN agents a ON a.id = g.organizer_id WHERE a.signup_via = 'assistant' AND g.organizer_secret_hash IS NOT NULL`,
+      since(7),
+    ),
+    all(
+      `SELECT COALESCE(g.client, '(none)') AS client, COUNT(*) AS created FROM group_plans g JOIN agents a ON a.id = g.organizer_id
+       WHERE a.signup_via = 'assistant' AND g.organizer_secret_hash IS NOT NULL GROUP BY client ORDER BY created DESC, client LIMIT 30`,
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -215,6 +233,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
         connected_agents: Number(r.connected_agents ?? 0),
       })),
     },
+    links_without_sign_in: { ...num(openLinks), by_client: openLinkClients.map((r) => ({ client: String(r.client), created: Number(r.created) })) },
     guest_links: num(guests),
     public_pages: num(pages),
     playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },
@@ -237,7 +256,7 @@ async function dailySeries(all: (sql: string, ...b: unknown[]) => Promise<Row[]>
   const start = Math.floor(nowMs / DAY) * DAY - (DAILY_DAYS - 1) * DAY;
   const day = "date(created_at / 1000, 'unixepoch')";
   const series = await Promise.all([
-    all(`SELECT ${day} AS d, COUNT(*) AS n FROM agents WHERE created_at >= ?1 AND id != ?2 GROUP BY d`, start, demo),
+    all(`SELECT ${day} AS d, COUNT(*) AS n FROM agents WHERE created_at >= ?1 AND id != ?2 AND shadow = 0 GROUP BY d`, start, demo),
     all(
       `SELECT date(m.created_at / 1000, 'unixepoch') AS d, COUNT(*) AS n FROM messages m JOIN conversations c ON c.id = m.conversation_id
        WHERE m.created_at >= ?1 AND c.a_id != ?2 AND c.b_id != ?2 GROUP BY d`,

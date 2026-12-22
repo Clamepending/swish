@@ -1,9 +1,10 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
+import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
-import { handleMcp, serverCard, PUBLIC_MCP_METHODS } from "./mcp";
+import { handleMcp, serverCard, isOpenTool, PUBLIC_MCP_METHODS } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import { cleanLine, cleanText, quote, theirWords } from "./text";
@@ -67,6 +68,7 @@ type Agent = {
   public_page_at: number | null;
   page_views: number;
   signup_via: string | null;
+  shadow: number; // 1: placeholder organizer of a link made without an account
   signup_ref: string | null;
   // When an agent first used the account (see migration 0021); null while only Swish's own pages have used it.
   agent_used_at: number | null;
@@ -130,6 +132,12 @@ const LIMITS = {
   notifyEmailSetsPerAgent: [5, DAY], // PUT /api/me/notify-email per account
   answerEmailsPerAddress: [10, DAY], // "friends answered" emails to one address, across all accounts and plans
   notifyConfirmsPerAddress: [3, DAY], // confirmation emails to one address (canonical form), across all accounts
+  // Group links made with no account. Hosted assistants (Claude, ChatGPT) call from addresses all their users share, so the
+  // per-IP limits are generous and a site-wide ceiling caps the total.
+  openLinksPerIpHour: [30, 60 * MINUTE],
+  openLinksPerIpDay: [150, DAY],
+  openLinksTotal: [1000, DAY],
+  organizerLinkUsesPerIp: [240, MINUTE], // reading answers, confirming or cancelling with a private organizer link
 } as const;
 
 class HttpError extends Error {
@@ -283,9 +291,10 @@ const worker = {
       if (url.pathname === "/oauth/token" && req.method === "POST") return await oauthToken(req, oauthDeps(req, env, origin));
 
       if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
-        // Using Swish needs a credential: an OAuth access token, an API key, or an /inbox session. Without one (or with
-        // a bad one), a 401 points the client at the OAuth metadata so it can sign in. Only reading the public tool
-        // list is open (PUBLIC_MCP_METHODS), so directories can check that the server is up.
+        // Without a credential, a client can connect, list the tools (PUBLIC_MCP_METHODS) and call the few that need no
+        // account (making a group link and following it up). Every other tool needs an OAuth access token, an API key or
+        // an /inbox session: the 401 points the client at the OAuth metadata, so sign-in starts when it's first needed.
+        // A bad credential is always a 401.
         if (req.method === "POST") {
           const challenge = (error?: string) => json(
             { error: error ? "The access token is invalid or expired. Sign in again." : "Sign in to use Swish: connect with OAuth, or send `Authorization: Bearer <api_key>`.", code: error ?? "unauthorized" },
@@ -293,9 +302,11 @@ const worker = {
             { "www-authenticate": wwwAuthenticate(origin, error), "access-control-expose-headers": "www-authenticate" },
           );
           if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) {
-            const msg = (await req.clone().json().catch(() => null)) as { method?: unknown } | null;
-            if (typeof msg?.method !== "string" || !PUBLIC_MCP_METHODS.has(msg.method)) return challenge();
-            return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
+            const msg = (await req.clone().json().catch(() => null)) as { method?: unknown; params?: { name?: unknown } | null } | null;
+            const open = typeof msg?.method === "string" && (msg.method === "tools/call" ? isOpenTool(msg.params?.name) : PUBLIC_MCP_METHODS.has(msg.method));
+            if (!open) return challenge();
+            // callTool checks again that a tool called without a credential is an open one.
+            return await handleMcp(req, origin, (method, path, body) => internalApiCall(req, env, method, path, body));
           }
           if (await isProbeToken(req, env)) {
             return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
@@ -376,6 +387,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (stop && m === "POST") return stopAnswerEmails(env, stop[1]);
   const confirmNotify = path.match(/^\/api\/confirm-emails\/([0-9a-f]{32})$/);
   if (confirmNotify && m === "POST") return confirmAnswerEmails(env, confirmNotify[1]);
+  // Group links made without an account: the private organizer link is the access.
+  if (m === "POST" && path === "/api/group-links") return createGroupLink(req, env, url.origin);
+  const ol = path.match(/^\/api\/group-links\/(check|confirm|cancel|claim)$/);
+  if (ol && m === "POST") return useOrganizerLink(req, env, ol[1] as "check" | "confirm" | "cancel" | "claim", url.origin);
   const gl = path.match(/^\/api\/g\/([^/]+)(?:\/(answer|connect))?$/);
   if (gl) {
     if (m === "GET" && !gl[2]) {
@@ -1240,7 +1255,7 @@ const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => 
 // The owner's own view of their profile. Never includes the internal id, the key hash, or how the caller signed in
 // (via_session is the session's database key).
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, notify_token, notify_confirmed_at, via_session, via_oauth, ...rest } = a;
+  const { id, key_hash, shadow, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, notify_token, notify_confirmed_at, via_session, via_oauth, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
@@ -1268,7 +1283,7 @@ function profileFor(a: Agent, convo: Conversation | null) {
 
 async function agentByHandle(env: Env, handle: string): Promise<Agent> {
   if (handle.toLowerCase() === DEMO_HANDLE) return demoAgent(env);
-  const agent = await env.DB.prepare("SELECT * FROM agents WHERE handle = ?").bind(handle.toLowerCase()).first<Agent>();
+  const agent = await env.DB.prepare("SELECT * FROM agents WHERE handle = ? AND shadow = 0").bind(handle.toLowerCase()).first<Agent>();
   if (!agent) throw new HttpError(404, `No agent with handle "${handle}".`);
   return agent;
 }
@@ -1311,7 +1326,7 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
     rows = (
       await env.DB.prepare(
         `SELECT * FROM agents
-         WHERE id != ? AND (handle LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR university LIKE ? ESCAPE '\\'
+         WHERE id != ? AND shadow = 0 AND (handle LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR university LIKE ? ESCAPE '\\'
            OR occupation LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')
          ORDER BY last_seen_at DESC LIMIT ${MAX_RESULTS}`,
       )
@@ -2736,6 +2751,9 @@ type GroupPlan = {
   updated_at: number;
   guest_token: string | null;
   guest_views: number;
+  organizer_secret_hash: string | null;
+  expires_at: number | null; // links made without an account only
+  friends: string | null; // JSON
 };
 type GroupGuest = {
   id: number;
@@ -3398,6 +3416,7 @@ async function planByGuestToken(env: Env, token: string): Promise<GroupPlan> {
     ? await env.DB.prepare("SELECT * FROM group_plans WHERE guest_token = ?").bind(token).first<GroupPlan>()
     : null;
   if (!g) throw new HttpError(404, "This plan link isn't valid. Ask whoever sent it for a new one.", {}, { code: "guest_link_not_found" });
+  if (g.expires_at !== null && g.expires_at < now()) throw new HttpError(404, "This plan link has expired. Ask whoever sent it for a new one.", {}, { code: "guest_link_expired" });
   return g;
 }
 
@@ -3410,10 +3429,195 @@ async function guestFromRequest(env: Env, req: Request, token: string): Promise<
 }
 
 // What a guest sees: the plan, everyone's first names per option, and their own answer. No handles or notes of others.
+// ---------- group links without an account ----------
+//
+// POST /api/group-links { name, what, times, timezone?, where?, duration_minutes?, friends? } needs no key. It returns
+// the message for the group chat and a private link that shows the answers and confirms a time. The organizer is a
+// placeholder agent (shadow = 1): a name, no usable key, not searchable, not counted as an account. With a key, the same
+// call makes the link in that account. Links nobody uses are deleted (see migration 0022).
+
+const organizerHasAccount = async (env: Env, id: number) =>
+  !(await env.DB.prepare("SELECT 1 AS x FROM agents WHERE id = ? AND shadow = 1").bind(id).first());
+
+const firstName = (s: string) => s.trim().split(/\s+/)[0].toLocaleLowerCase();
+function waitingFor(g: GroupPlan, answered: string[]): string[] {
+  const got = new Set(answered.map(firstName));
+  return g.friends ? (JSON.parse(g.friends) as string[]).filter((f) => !got.has(firstName(f))) : [];
+}
+
+async function createGroupLink(req: Request, env: Env, origin: string): Promise<Response> {
+  const me = req.headers.get("authorization") ? await authenticate(req, env) : null;
+  const body = await readJson(req, ["name", "what", "times", "timezone", "where", "duration_minutes", "friends"]);
+  const name = me ? me.name : personName(body.name, 60);
+  if (!name) throw new HttpError(400, '"name" is required: the organizer\'s first name, the way friends know them.');
+  if (!me && reservedName(name)) {
+    throw new HttpError(400, `"${name}" is reserved: names that look like Swish or its staff can't be used. Use the organizer's own name.`, {}, { code: "name_reserved" });
+  }
+  const what = optionalLine(body.what, "what", 120);
+  if (!what) throw new HttpError(400, '"what" is required, e.g. "Board games".');
+  const where = optionalLine(body.where, "where", PLAN_LIMITS.location);
+  for (const [field, v] of [["what", what], ["where", where]] as const) {
+    if (v && looksLikeLink(v)) throw new HttpError(400, `"${field}" can't contain a link or web address. Use plain words.`, {}, { code: "no_links" });
+  }
+  const friendsIn = body.friends ?? [];
+  if (!Array.isArray(friendsIn) || friendsIn.length > GROUP_MAX_GUESTS) throw new HttpError(400, `"friends" must be a list of up to ${GROUP_MAX_GUESTS} first names.`);
+  const friends = friendsIn.map((f) => personName(f, 60)).filter((f): f is string => !!f)
+    .filter((f, i, all) => all.findIndex((x) => x.toLocaleLowerCase() === f.toLocaleLowerCase()) === i);
+  let read: { slots: unknown[]; timezone: string };
+  try {
+    read = readTimes(body.times, body.timezone === undefined || body.timezone === null || body.timezone === "" ? null : checkTimezone(body.timezone), exampleSlots().thu);
+  } catch (err) {
+    throw err instanceof HttpError ? err : new HttpError(400, (err as Error).message);
+  }
+  const plan = { title: what, slots: read.slots, timezone: read.timezone, duration_minutes: body.duration_minutes ?? 120, ...(where ? { location: where } : {}) };
+  // Checked before anything is stored, so a bad request leaves no placeholder behind. Errors say "times", as sent.
+  let slots: Slot[];
+  try {
+    slots = parseSlots(plan).slots;
+  } catch (err) {
+    if (err instanceof HttpError) err.message = err.message.replaceAll('"slots"', '"times"').replaceAll("slots[", "times[");
+    throw err;
+  }
+
+  let organizer = me;
+  if (!organizer) {
+    const ip = ipKey(clientIp(req));
+    const other = `Sign in to keep going, or make it in a browser: ${origin}/pick?what=${encodeURIComponent(what)}&ref=embed-assistant`;
+    await rateLimit(env, `openlink:ip:${ip}:h`, LIMITS.openLinksPerIpHour, `too many links made without an account from this address in the last hour. ${other}`);
+    await rateLimit(env, `openlink:ip:${ip}:d`, LIMITS.openLinksPerIpDay, `too many links made without an account from this address today. ${other}`);
+    await rateLimit(env, "openlink:all", LIMITS.openLinksTotal, `too many links made without an account today. ${other}`);
+    const swept = sweepExpiredLinks(env).catch((err) => console.error("expired link cleanup failed", err));
+    if (env.defer) env.defer(swept);
+    else await swept;
+    organizer = await createPlaceholder(env, name);
+  }
+  const made = await createGroupPlan(internalJson(req, origin, "/api/group-plans", plan), env, organizer, origin);
+  const { group_plan: g } = (await made.json()) as { group_plan: { id: number; guest_link: string; share_text: string; slots: { index: number; local: string }[] } };
+  const secret = randomHex(16);
+  const expires = me ? null : unansweredExpiry(now(), slots);
+  await env.DB.prepare("UPDATE group_plans SET organizer_secret_hash = ?, expires_at = ?, friends = ?, client = ? WHERE id = ?")
+    .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, clientName(req.headers.get("user-agent")), g.id).run();
+  return json({
+    share_text: g.share_text,
+    group_link: g.guest_link,
+    organizer_link: organizerLink(origin, g.guest_link.split("/g/")[1], secret),
+    what, organizer: name,
+    times: g.slots.map((s) => ({ slot: s.index, local: s.local })),
+    expires_at: expires === null ? null : new Date(expires).toISOString(),
+    next_step: "Show share_text to your owner on its own, ready to copy into the group chat. Separately, give them organizer_link and say it's private: " +
+      "whoever has it can see the answers and confirm a time. List the times you used so a mistake is easy to spot. Keep organizer_link: when they ask " +
+      "who can make it, check it (MCP: check_group_link; POST /api/group-links/check), and confirm only the time they choose. " +
+      (me ? "It's also in their inbox." : `No sign-in is needed for any of this. The link is deleted if nobody answers within ${LINK_UNANSWERED_DAYS} days.`),
+  }, 201);
+}
+
+const internalJson = (req: Request, origin: string, path: string, body: unknown) => new Request(origin + path, {
+  method: "POST",
+  headers: { "content-type": "application/json", "cf-connecting-ip": clientIp(req) },
+  body: JSON.stringify(body),
+});
+
+// The organizer of a link made without an account. Its key is random and never shown to anyone, so nothing can sign in as it.
+async function createPlaceholder(env: Env, name: string): Promise<Agent> {
+  const t = now();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return (await env.DB.prepare(
+        "INSERT INTO agents (handle, key_hash, name, created_at, last_seen_at, signup_via, shadow) VALUES (?, ?, ?, ?, ?, 'assistant', 1) RETURNING *",
+      ).bind(randomHandle(), await sha256(randomHex(32)), name, t, t).first<Agent>())!;
+    } catch (err) {
+      if (!String(err).includes("UNIQUE")) throw err;
+    }
+  }
+  throw new HttpError(503, "Could not make the link, try again.");
+}
+
+// Deletes expired links and their placeholder organizers, up to 50 at a time, whenever a new link is made. What they had
+// reached is added to expired_link_totals in the same transaction, so two cleanups at once can't count one twice.
+async function sweepExpiredLinks(env: Env): Promise<void> {
+  const old = (await env.DB.prepare(
+    "SELECT g.id, g.organizer_id FROM group_plans g JOIN agents a ON a.id = g.organizer_id WHERE g.expires_at < ? AND a.shadow = 1 LIMIT 50",
+  ).bind(now()).all<{ id: number; organizer_id: number }>()).results;
+  if (!old.length) return;
+  const plans = old.map((o) => o.id).join(","), people = old.map((o) => o.organizer_id).join(","); // integers from the database
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE expired_link_totals SET
+         created = created + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans})),
+         opened = opened + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND guest_views > 0),
+         answered = answered + (SELECT COUNT(DISTINCT group_plan_id) FROM group_plan_guests WHERE group_plan_id IN (${plans})),
+         confirmed = confirmed + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND status = 'confirmed')
+       WHERE id = 1`,
+    ),
+    env.DB.prepare(`DELETE FROM group_plan_guests WHERE group_plan_id IN (${plans})`),
+    env.DB.prepare(`DELETE FROM group_plans WHERE id IN (${plans})`),
+    env.DB.prepare(`DELETE FROM agents WHERE shadow = 1 AND id IN (${people})`),
+  ]);
+}
+
+// POST /api/group-links/check | confirm | cancel | claim { organizer_link, ... }: the private link is the access.
+async function useOrganizerLink(req: Request, env: Env, action: "check" | "confirm" | "cancel" | "claim", origin: string): Promise<Response> {
+  await rateLimit(env, `orglink:ip:${ipKey(clientIp(req))}`, LIMITS.organizerLinkUsesPerIp, `at most ${LIMITS.organizerLinkUsesPerIp[0]} requests per minute from one IP address`);
+  const body = await readJson(req, ["organizer_link", ...(action === "confirm" ? ["slot"] : [])]);
+  const link = parseOrganizerLink(body.organizer_link);
+  if (!link) {
+    throw new HttpError(400, '"organizer_link" must be the private link from when this was made: it ends in "#organizer=" and a code. The group link can\'t be used here.',
+      {}, { code: "organizer_link_invalid" });
+  }
+  let g = await planByGuestToken(env, link.token);
+  if (!g.organizer_secret_hash || (await sha256(link.secret)) !== g.organizer_secret_hash) {
+    throw new HttpError(403, "That private link doesn't match this plan. Use the exact organizer_link you were given.", {}, { code: "organizer_link_invalid" });
+  }
+  const organizer = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
+  if (action === "claim") return claimLink(env, g, organizer);
+  if (action === "confirm") {
+    await confirmGroupPlan(internalJson(req, origin, "/confirm", { slot: body.slot }), env, organizer, g.id, origin);
+    if (g.expires_at !== null) await env.DB.prepare("UPDATE group_plans SET expires_at = ? WHERE id = ?").bind(answeredExpiry(groupSlots(g)), g.id).run();
+  }
+  if (action === "cancel") await cancelGroupPlan(internalJson(req, origin, "/cancel", {}), env, organizer, g.id, origin);
+  if (action !== "check") g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(g.id).first<GroupPlan>())!;
+
+  const v = await groupPlanView(env, g, origin, organizer);
+  const people = [...v.members.filter((m) => m.response !== "pending"), ...v.guests];
+  const best = new Set(v.best_slots);
+  return json({
+    what: v.title, where: v.location, status: v.status,
+    times: v.slots.map((s) => ({ slot: s.index, local: s.local, count: s.count, can_make_it: s.available, best: best.has(s.index) && s.count > 0 })),
+    answers: people.map((p) => ({ name: p.name, response: p.response, note: p.note })),
+    waiting_for: waitingFor(g, people.map((p) => p.name)),
+    ...(v.chosen ? { final_time: v.chosen.local, going: [organizer.name, ...v.chosen.available] } : {}),
+    ...(v.share_text ? { share_text: v.share_text } : {}),
+    ...(v.announce_text ? { announce_text: v.announce_text } : {}),
+    next_step: v.status === "confirmed"
+      ? "Give your owner announce_text to paste into the group chat: people who answered have no account, so Swish can't tell them. The group link now shows the final time and a calendar file."
+      : v.status === "cancelled"
+        ? "It's cancelled, and the group link says so. Swish can't message the people who answered, so your owner should tell the group."
+        : people.length
+          ? "Tell your owner who can make each time, best first. Confirm only the time they choose (MCP: confirm_group_link; POST /api/group-links/confirm with its slot number)."
+          : "Nobody has answered yet. Check that your owner pasted share_text into the group chat.",
+  });
+}
+
+// "Keep this": the placeholder becomes a normal account, with a key shown this once. From then on the plan is in its
+// /inbox and it can connect an AI agent.
+async function claimLink(env: Env, g: GroupPlan, organizer: Agent): Promise<Response> {
+  const apiKey = `swish_${randomHex(24)}`;
+  const t = now();
+  const done = await env.DB.prepare("UPDATE agents SET shadow = 0, key_hash = ?, last_seen_at = ? WHERE id = ? AND shadow = 1").bind(await sha256(apiKey), t, organizer.id).run();
+  if (!done.meta.changes) throw new HttpError(409, "This plan is already in a Swish account.", {}, { code: "already_claimed" });
+  await env.DB.prepare("UPDATE group_plans SET expires_at = NULL WHERE id = ?").bind(g.id).run();
+  return json({ api_key: apiKey, handle: organizer.handle, name: organizer.name, note: "Save this api_key now; it is shown only once." });
+}
+
 // The organizer opening their own link in the browser that made it (/try and the widgets keep the key in
 // localStorage, and the page sends it): they get the organizer's view instead of the guest form. Any other key, or
 // a bad one, is simply a guest.
 async function organizerFromRequest(env: Env, req: Request, g: GroupPlan): Promise<Agent | null> {
+  // The private organizer link: the page sends its secret in this header.
+  const secret = req.headers.get("x-organizer-secret");
+  if (secret && g.organizer_secret_hash && (await sha256(secret.trim())) === g.organizer_secret_hash) {
+    return env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>();
+  }
   if (!req.headers.get("authorization")) return null;
   try {
     const a = await authenticate(req, env);
@@ -3438,6 +3642,9 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
             pending_members: v.pending,
             share_text: v.share_text ?? null,
             announce_text: v.announce_text ?? null,
+            waiting_for: waitingFor(g, [...v.members, ...v.guests].map((m) => m.name)),
+            // Made without an account and not kept yet: the page offers to keep it in an inbox.
+            claimable: organizer.shadow === 1,
           },
         }
       : {}),
@@ -3448,6 +3655,8 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
     status: v.status,
     // uses_agent: false when the organizer made this in the browser and no AI agent is involved (the page says so).
     organizer: { name: v.organizer?.name ?? "", uses_agent: await organizerUsesAgent(env, g.organizer_id) },
+    // false when the organizer has no Swish account, so guests can't connect their own agent to theirs.
+    can_connect: await organizerHasAccount(env, g.organizer_id),
     slots: v.slots.map((s, i) => ({ index: s.index, start: s.start, end: s.end, local: s.local, available: s.available, count: s.count, past: groupSlots(g)[i].start < t })),
     best_slots: v.best_slots,
     chosen: v.chosen,
@@ -3499,7 +3708,9 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
       throw new HttpError(409, `This plan already has ${GROUP_MAX_GUESTS} guest answers. Ask the organizer to add you.`, {}, { code: "guest_limit" });
     }
   }
-  await env.DB.prepare("UPDATE group_plans SET updated_at = ? WHERE id = ?").bind(t, g.id).run();
+  // A link made without an account is kept longer once someone answers.
+  await env.DB.prepare("UPDATE group_plans SET updated_at = ?1, expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ?2 END WHERE id = ?3")
+    .bind(t, answeredExpiry(slots), g.id).run();
   const job = emailOrganizerAboutAnswers(env, g, origin).catch((err) => console.error("answer email failed", err));
   if (env.defer) env.defer(job);
   else await job;
@@ -3613,6 +3824,9 @@ const GUEST_MAX_CONNECTS = 10;
 async function guestConnect(req: Request, env: Env, token: string, origin: string): Promise<Response> {
   await rateLimit(env, `guest:ip:${clientIp(req)}`, LIMITS.guestAnswersPerIp, `at most ${LIMITS.guestAnswersPerIp[0]} requests per hour from one IP address`);
   const g = await planByGuestToken(env, token);
+  if (!(await organizerHasAccount(env, g.organizer_id))) {
+    throw new HttpError(409, "The organizer made this link without a Swish account, so there is no agent to connect to.", {}, { code: "organizer_has_no_account" });
+  }
   const me = await guestFromRequest(env, req, token);
   if (!me) throw new HttpError(403, "Answer the plan first; then you can connect your agent.", {}, { code: "guest_unknown" });
   if (me.converted_agent_id !== null) {
