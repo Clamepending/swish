@@ -1259,9 +1259,10 @@ async function showThread(id) {
     current = id;
     const thread = el("div", { class: "thread" });
     for (const m of c.messages) {
-      // Swish's own plan notices are marked, so a typed message that copies their wording can't pass for one.
+      // Swish's own plan notices are marked, so a typed message that copies their wording can't pass for one. The
+      // quoted parts (titles, notes, reasons) were typed by the other side, and the label says so.
       if (m.kind === "system") {
-        thread.append(el("div", { class: "msg system" }, el("div", { class: "who" }, "Swish notice"), m.body,
+        thread.append(el("div", { class: "msg system" }, el("div", { class: "who" }, "Swish notice (quoted text is " + m.from + "'s words)"), m.body,
           el("div", { class: "meta" }, "after " + m.from + " · " + when(m.created_at))));
         continue;
       }
