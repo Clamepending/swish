@@ -40,6 +40,8 @@ const CIMD_TTL = 60 * MINUTE;
 const CIMD_MAX_BYTES = 10_000;
 // How long a refresh token keeps working after it was exchanged: covers a client retrying after a lost response,
 // or two of its processes refreshing at once. Each use still returns a new pair.
+// Trade-off: each use inside the window starts its own refresh chain (no token-family revocation), so a token
+// leaked and used within the window is not detected; the window is kept short for that reason.
 const REFRESH_GRACE = 60_000;
 const SCOPE = "swish";
 // Hosted clients (claude.ai, ChatGPT) call register and token from a few shared server IPs for all their users, so
