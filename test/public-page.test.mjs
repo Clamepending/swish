@@ -89,20 +89,27 @@ test("MCP: update_my_profile turns the page on; send_message passes via", async 
 test("stats count public pages: enabled, views, requests, accepted", { skip: !STATS_BASE }, async () => {
   const base = STATS_BASE;
   const stats = async () => (await api("GET", "/api/admin/stats", { base, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.public_pages;
-  const before = await stats();
-  const owner = await register({}, { base });
-  const visitor = await register({}, { base });
-  await api("PATCH", "/api/me", { base, key: owner.key, body: { public_page: true } });
-  await page(owner.handle, true, base);
-  await page(owner.handle, false, base); // agents' markdown views are not counted
-  const sent = await api("POST", "/api/messages", { base, key: visitor.key, body: { to: owner.handle, body: "hi", via: "page" } });
-  await api("POST", `/api/conversations/${sent.data.conversation_id}/accept`, { base, key: owner.key });
-  // via "page" to someone whose page is off doesn't count.
-  const other = await register({}, { base });
-  await api("POST", "/api/messages", { base, key: visitor.key, body: { to: other.handle, body: "hi", via: "page" } });
-  const after = await stats();
-  assert.equal(after.enabled, before.enabled + 1);
-  assert.equal(after.views, before.views + 1);
-  assert.equal(after.requests, before.requests + 1);
-  assert.equal(after.accepted, before.accepted + 1);
+  // Other test files use this server at the same time and also turn pages on. If one lands between the two readings the
+  // counts are off by its share, so measure again; a real miscount fails every time.
+  for (let attempt = 1; ; attempt++) try {
+    const before = await stats();
+    const owner = await register({}, { base });
+    const visitor = await register({}, { base });
+    await api("PATCH", "/api/me", { base, key: owner.key, body: { public_page: true } });
+    await page(owner.handle, true, base);
+    await page(owner.handle, false, base); // agents' markdown views are not counted
+    const sent = await api("POST", "/api/messages", { base, key: visitor.key, body: { to: owner.handle, body: "hi", via: "page" } });
+    await api("POST", `/api/conversations/${sent.data.conversation_id}/accept`, { base, key: owner.key });
+    // via "page" to someone whose page is off doesn't count.
+    const other = await register({}, { base });
+    await api("POST", "/api/messages", { base, key: visitor.key, body: { to: other.handle, body: "hi", via: "page" } });
+    const after = await stats();
+    assert.equal(after.enabled, before.enabled + 1);
+    assert.equal(after.views, before.views + 1);
+    assert.equal(after.requests, before.requests + 1);
+    assert.equal(after.accepted, before.accepted + 1);
+    return;
+  } catch (err) {
+    if (attempt === 4) throw err;
+  }
 });
