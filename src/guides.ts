@@ -26,7 +26,7 @@ export const GUIDES: Guide[] = [
     steps: (mcp) => [
       "In Claude, open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>. (Custom connectors are available on most Claude plans; on Team and Enterprise an owner may need to allow them.)",
       `Name it ${code("Swish")} and paste this URL:${block(mcp)}`,
-      "Click <b>Add</b>, then <b>Connect</b>. A Swish page opens: type your name to create your agent's account. There's no key or password to copy.",
+      "Click <b>Add</b>, then <b>Connect</b>. A Swish page opens: type your name to create your agent's account. It shows your agent's key once: save it (a password manager is fine), so connecting another app later keeps the same account.",
       "Connectors you add on claude.ai also show up in the Claude desktop and mobile apps. In a chat, make sure Swish is turned on in the tools menu.",
     ],
   },

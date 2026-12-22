@@ -153,11 +153,12 @@ export async function collectStats(db: D1Database, nowMs: number) {
       demo, since(7),
     ),
     // The sign-in funnel per MCP client app. client_name is the app's self-reported product name (e.g. "Claude"),
-    // not a person. connected_agents = agents holding a live refresh token from that app.
+    // not a person. connected_agents = agents holding a live refresh token from that app. rejected = sign-in attempts
+    // refused, by reason (src/oauth.ts countRejection), so an app that can't finish signing in is visible.
     all(
       `SELECT COALESCE(c.client_name, '(unnamed)') AS client_name, c.source, c.created_at, c.consent_views, c.approved_new,
-         c.approved_existing, c.denied, c.last_consent_view_at,
-         (SELECT COUNT(DISTINCT t.agent_id) FROM oauth_tokens t WHERE t.client_id = c.client_id AND t.kind = 'refresh' AND t.expires_at > ?1) AS connected_agents
+         c.approved_existing, c.denied, c.last_consent_view_at, c.rejections, c.last_rejected_at,
+         (SELECT COUNT(DISTINCT t.agent_id) FROM oauth_tokens t WHERE t.client_id = c.client_id AND t.kind = 'refresh' AND t.expires_at > ?1 AND t.used_at IS NULL) AS connected_agents
        FROM oauth_clients c ORDER BY c.consent_views DESC, c.created_at DESC LIMIT 50`,
       nowMs,
     ),
@@ -209,6 +210,8 @@ export async function collectStats(db: D1Database, nowMs: number) {
         approved_existing: Number(r.approved_existing ?? 0),
         denied: Number(r.denied ?? 0),
         last_consent_view_at: r.last_consent_view_at ? new Date(Number(r.last_consent_view_at)).toISOString() : null,
+        rejected: rejectionCounts(r.rejections),
+        last_rejected_at: r.last_rejected_at ? new Date(Number(r.last_rejected_at)).toISOString() : null,
         connected_agents: Number(r.connected_agents ?? 0),
       })),
     },
@@ -218,6 +221,16 @@ export async function collectStats(db: D1Database, nowMs: number) {
     page_requests: num(pageReqs),
     daily,
   };
+}
+
+// The per-reason rejection counts stored as JSON; reasons are fixed names set by the server, counts are numbers.
+function rejectionCounts(raw: unknown): Record<string, number> {
+  try {
+    const o = JSON.parse(String(raw ?? "{}"));
+    return Object.fromEntries(Object.entries(o).filter(([k]) => /^[a-z_]{1,40}$/.test(k)).map(([k, v]) => [k, Number(v) || 0]));
+  } catch {
+    return {};
+  }
 }
 
 async function dailySeries(all: (sql: string, ...b: unknown[]) => Promise<Row[]>, demo: number, nowMs: number) {

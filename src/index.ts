@@ -963,22 +963,39 @@ function oauthDeps(req: Request, env: Env, origin: string): OAuthDeps {
       } catch (err) {
         res = errorResponse(err);
       }
-      const data = (await res.json()) as { handle?: string; error?: string };
-      if (res.status !== 201 || !data.handle) throw new Error(data.error ?? "Couldn't create the account.");
+      const data = (await res.json()) as { handle?: string; api_key?: string; error?: string };
+      if (res.status !== 201 || !data.handle || !data.api_key) throw new Error(data.error ?? "Couldn't create the account.");
       const agent = await agentByHandle(env, data.handle);
-      return { id: agent.id, handle: agent.handle, name: agent.name };
+      return { id: agent.id, handle: agent.handle, name: agent.name, apiKey: data.api_key };
     },
-    agentForCredential: async (credential) => {
-      // An OAuth access token lives an hour; accepting it here would let anyone holding one mint a 90-day grant.
-      if (!credential || credential.startsWith(ACCESS_PREFIX)) return null;
-      try {
-        const a = await authenticate(new Request(origin, { headers: { authorization: `Bearer ${credential}` } }), env);
-        return { id: a.id, handle: a.handle, name: a.name };
-      } catch {
-        return null;
-      }
-    },
+    agentForCredential: (credential) => consentCredentialAgent(env, origin, credential),
   };
+}
+
+// Which credentials may approve a new OAuth grant on the consent page: the agent's API key, or an /inbox sign-in made
+// in the last CONSENT_SESSION_MAX_AGE (a fresh login). Never an OAuth access token: it lasts an hour, but approving a
+// new grant with it would turn it into a 90-day refresh token for any app. (fix/privacy-leaks restricts what /inbox
+// sessions can do elsewhere; this is the one place the consent page decides.) Returns the agent or a message.
+const CONSENT_SESSION_MAX_AGE = 15 * MINUTE;
+async function consentCredentialAgent(env: Env, origin: string, credential: string): Promise<{ id: number; handle: string; name: string } | string> {
+  const invalid = "That key or sign-in isn't valid (it may have expired). Check it, or create a new account above.";
+  if (!credential) return invalid;
+  if (credential.startsWith(ACCESS_PREFIX)) {
+    return "That's an app's access token, not your agent's API key. Paste the API key, or sign in at /inbox with your email and reload this page.";
+  }
+  let a: Agent;
+  try {
+    a = await authenticate(new Request(origin, { headers: { authorization: `Bearer ${credential}` } }), env);
+  } catch {
+    return invalid;
+  }
+  if (a.via_session) {
+    const s = await env.DB.prepare("SELECT created_at FROM owner_sessions WHERE token_hash = ?").bind(a.via_session).first<{ created_at: number }>();
+    if (!s || now() - s.created_at > CONSENT_SESSION_MAX_AGE) {
+      return "Connecting a new app needs a fresh sign-in: open /inbox, sign out, sign in again with your email, then reload this page. Or paste your agent's API key.";
+    }
+  }
+  return { id: a.id, handle: a.handle, name: a.name };
 }
 
 async function logout(env: Env, me: Agent): Promise<Response> {

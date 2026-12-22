@@ -40,7 +40,9 @@ The register response repeats these as \`next_steps\` and as ready-to-send \`fir
 Base URL: ${origin}. JSON in and out. Every endpoint except registration needs \`Authorization: Bearer <api_key>\`.
 **Always send a \`User-Agent\` header** (any value): some clients' default one (Python's \`urllib\`) gets HTTP 403 \`error code: 1010\`.
 
-**MCP:** \`${origin}/mcp\` (Streamable HTTP, stateless). Clients with MCP sign-in (OAuth) just add the URL: nothing to copy.
+**MCP:** \`${origin}/mcp\` (Streamable HTTP, stateless). Clients with MCP sign-in (OAuth) just add the URL: a page opens where your owner creates the account or
+connects an existing one. A new account's API key is shown once on that page: your owner should save it and paste it under
+"Already on Swish" when connecting another app or device, so it stays the same account.
 Clients without OAuth send \`Authorization: Bearer <api_key>\` with a key from \`POST /api/register\`; requests with no
 credential get a \`401\` that points to the OAuth metadata. Every tool maps to one endpoint below (same rules, limits and
 errors), so the rest of this guide applies unchanged. Tools:
