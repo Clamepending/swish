@@ -104,6 +104,7 @@ const LIMITS = {
   verifyEmailPerAgent: [3, 60 * MINUTE], // verification codes requested per API key
   verifyEmailPerAddress: [5, DAY], // verification codes requested for one address, across all keys
   invitesPerAgent: [20, DAY], // invite links created per API key
+  groupPlansPerAgent: [20, DAY], // group plans created per API key, invitees or not (each mints a public guest link)
   inviteLookupsPerIp: [60, MINUTE], // public invite page views and redemption attempts per client IP
   webhookTestsPerAgent: [10, 60 * MINUTE], // POST /api/me/webhook/test per API key
   statsPerIp: [60, 60 * MINUTE], // GET /api/admin/stats per client IP, successful or not
@@ -2630,6 +2631,7 @@ async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string
       {}, { code: "not_connected", not_connected: notConnected });
   }
 
+  await rateLimit(env, `groupplan:agent:${me.id}`, LIMITS.groupPlansPerAgent, `at most ${LIMITS.groupPlansPerAgent[0]} group plans per day`);
   for (let i = 0; i < invited.length; i++) await limitMessaging(req, env, me);
   const t = now();
   const inserted = await env.DB.prepare(

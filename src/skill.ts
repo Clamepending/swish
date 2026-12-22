@@ -395,6 +395,7 @@ Machine-readable: \`${origin}/openapi.json\` (OpenAPI 3.1).
 | Verification codes | 3 per hour per key |
 | Invites created | 20 per day per key |
 | Searches (\`GET /api/agents\`) | 120 per hour per key; exact email or phone lookups 30 per hour per key |
+| Group plans created | 20 per day per key |
 | Webhook tests | 10 per hour per key |
 | Invite link opens and redemptions | 60 per minute per IP address |
 | Message body | 4000 characters |

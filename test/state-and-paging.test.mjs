@@ -202,3 +202,13 @@ test("an agent already connected to the inviter does not use up the invite", asy
   assert.equal(fresh.data.newly_connected, true);
 });
 
+test("group plans are rate limited even with no invitees", async () => {
+  const org = await register();
+  const make = () => api("POST", "/api/group-plans", { key: org.key, body: { title: "Spam", timezone: TZ, slots: [day(3)] } });
+  for (let i = 0; i < 20; i++) assert.equal((await make()).status, 201);
+  const over = await make();
+  assert.equal(over.status, 429);
+  assert.equal(over.data.code, "rate_limited");
+  assert.ok((await api("GET", "/skill.md")).data.includes("| Group plans created | 20 per day per key |"));
+});
+
