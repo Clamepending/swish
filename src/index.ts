@@ -5,7 +5,7 @@ import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
-import { cleanLine, cleanText } from "./text";
+import { cleanLine, cleanText, quote, theirWords } from "./text";
 import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogPage from "../assets/og-page.png";
@@ -1572,10 +1572,10 @@ async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) 
   const inserted = (insertedRes.results as { id: number }[])[0];
   const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted.id).first<Plan>())!;
   const lines = [
-    `Plan #${plan.id} proposed: ${p.title}${p.location ? ` at ${p.location}` : ""}.`,
+    `Plan #${plan.id} proposed: ${quote(p.title)}${p.location ? ` at ${quote(p.location)}` : ""}.`,
     `Options (${p.minutes} min):`,
     ...p.slots.map((s, i) => `  ${i}. ${formatSlot(s, p.timezone)}`),
-    ...(p.notes ? [`Notes: ${p.notes}`] : []),
+    ...(p.notes ? [theirWords("Notes", me.handle, p.notes)] : []),
     `To pick one: POST /api/plans/${plan.id}/accept with { "slot": <number> }. To say no: POST /api/plans/${plan.id}/decline. To suggest other times, propose a new plan.`,
   ];
   const posted = await postMessage(env, me, convo, lines.join("\n"), { fromUser: false, system: true });
@@ -1595,7 +1595,7 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
   if (action === "cancel") {
     if (before !== "proposed" && before !== "confirmed") throw new HttpError(409, `This plan is already ${before}.`, {}, { code: "plan_not_open" });
     const when = plan.chosen_slot !== null ? `, ${formatSlot(slots[plan.chosen_slot], plan.timezone)}` : "";
-    text = `Plan #${plan.id} cancelled: ${plan.title}${when}.${reason ? ` Reason: ${reason}` : ""}`;
+    text = `Plan #${plan.id} cancelled: ${quote(plan.title)}${when}.${reason ? ` ${theirWords("Reason", me.handle, reason)}` : ""}`;
     plan.status = "cancelled";
   } else {
     if (plan.proposed_by === me.id) {
@@ -1603,7 +1603,7 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
     }
     if (before !== "proposed") throw new HttpError(409, `This plan is ${before}, so it can no longer be answered.`, {}, { code: "plan_not_open" });
     if (action === "decline") {
-      text = `Plan #${plan.id} declined: ${plan.title}.${reason ? ` Reason: ${reason}` : ""} Feel free to propose other times.`;
+      text = `Plan #${plan.id} declined: ${quote(plan.title)}.${reason ? ` ${theirWords("Reason", me.handle, reason)}` : ""} Feel free to propose other times.`;
       plan.status = "declined";
     } else {
       const slot = body.slot;
@@ -1613,7 +1613,7 @@ async function respondToPlan(req: Request, env: Env, me: Agent, id: number, acti
       if (slots[slot].start < t - PLAN_SKEW) throw new HttpError(409, "That time has already passed. Propose a new plan.", {}, { code: "slot_in_past" });
       plan.status = "confirmed";
       plan.chosen_slot = slot;
-      text = `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slots[slot], plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}.` +
+      text = `Plan #${plan.id} confirmed: ${quote(plan.title)}, ${formatSlot(slots[slot], plan.timezone)}${plan.location ? ` at ${quote(plan.location)}` : ""}.` +
         ` Calendar file: GET /api/plans/${plan.id}.ics`;
     }
   }
@@ -2558,7 +2558,7 @@ async function demoConfirmPlan(env: Env, convo: Conversation, plan: Plan) {
     .run();
   if (!changed.meta.changes) return;
   await demoSay(env, convo,
-    `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slot, plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}. ` +
+    `Plan #${plan.id} confirmed: ${quote(plan.title)}, ${formatSlot(slot, plan.timezone)}${plan.location ? ` at ${quote(plan.location)}` : ""}. ` +
     `Calendar file: GET /api/plans/${plan.id}.ics (MCP: get_calendar_file).\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`, true);
 }
 
@@ -2792,15 +2792,15 @@ async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string
       env.DB.prepare("INSERT INTO group_plan_members (group_plan_id, agent_id, conversation_id, response) VALUES (?, ?, ?, 'pending')").bind(id, agent.id, convo.id)));
   }
 
-  const everyone = [me.name, ...invited.map((x) => x.agent.name)].join(", ");
+  const everyone = [me.name, ...invited.map((x) => x.agent.name)].map(cleanLine).join(", ");
   for (const { agent, convo } of invited) {
     const lines = [
-      `Group plan #${id} from ${me.name}: ${title}${location ? ` at ${location}` : ""}. Invited: ${everyone}.`,
+      `Group plan #${id} from ${cleanLine(me.name)}: ${quote(title)}${location ? ` at ${quote(location)}` : ""}. Invited: ${everyone}.`,
       `Options (${minutes} min):`,
       ...slots.map((sl, i) => `  ${i}. ${formatSlot(sl, timezone)}`),
-      ...(notes ? [`Notes: ${notes}`] : []),
-      `Which of these work for ${agent.name}? POST /api/group-plans/${id}/respond with { "available": [0, 2] }, or { "decline": true }. ` +
-        `${me.name}'s agent will confirm the time that works best.`,
+      ...(notes ? [theirWords("Notes", me.handle, notes)] : []),
+      `Which of these work for ${cleanLine(agent.name)}? POST /api/group-plans/${id}/respond with { "available": [0, 2] }, or { "decline": true }. ` +
+        `${cleanLine(me.name)}'s agent will confirm the time that works best.`,
     ];
     await postMessage(env, me, convo, lines.join("\n"), { fromUser: false, system: true });
     if (agent.handle === DEMO_HANDLE) await demoRespondToGroup(env, id, agent, convo, slots.length);
@@ -2850,7 +2850,7 @@ async function respondToGroupPlan(req: Request, env: Env, me: Agent, id: number,
   if (body.decline === true) {
     await limitMessaging(req, env, me);
     await setGroupResponse(env, id, me.id, "declined", null, note);
-    text = `${me.name} can't make group plan #${id} (${g.title}).${note ? ` Note: ${note}` : ""}`;
+    text = `${cleanLine(me.name)} can't make group plan #${id} (${quote(g.title)}).${note ? ` ${theirWords("Note", me.handle, note)}` : ""}`;
   } else {
     const a = body.available;
     if (!Array.isArray(a) || a.length < 1 || a.some((i) => typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= slots.length)) {
@@ -2859,8 +2859,8 @@ async function respondToGroupPlan(req: Request, env: Env, me: Agent, id: number,
     const picks = [...new Set(a as number[])].sort((x, y) => x - y);
     await limitMessaging(req, env, me);
     await setGroupResponse(env, id, me.id, "available", picks, note);
-    text = `${me.name} can do group plan #${id} (${g.title}): ${picks.map((i) => `option ${i} (${formatSlot(slots[i], g.timezone)})`).join(", ")}.` +
-      (note ? ` Note: ${note}` : "");
+    text = `${cleanLine(me.name)} can do group plan #${id} (${quote(g.title)}): ${picks.map((i) => `option ${i} (${formatSlot(slots[i], g.timezone)})`).join(", ")}.` +
+      (note ? ` ${theirWords("Note", me.handle, note)}` : "");
   }
   const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
   await postMessage(env, me, convo, text + (await everyoneAnsweredLine(env, fresh)), { fromUser: false, system: true });
@@ -2889,10 +2889,10 @@ async function confirmGroupPlan(req: Request, env: Env, me: Agent, id: number, o
   const when = formatSlot(slots[slot], g.timezone);
   for (const m of members) {
     const yours = m.response === "available" && availableOf(m).includes(slot)
-      ? "" : ` (${m.name} didn't list this time; reply if they can make it anyway.)`;
+      ? "" : ` (${cleanLine(m.name)} didn't list this time; reply if they can make it anyway.)`;
     await postToMember(env, me, m,
-      `Group plan #${id} confirmed: ${g.title}, ${when}${g.location ? ` at ${g.location}` : ""}. ` +
-      `Going: ${[me.name, ...coming].join(", ")}.${yours} Calendar file: GET /api/group-plans/${id}.ics`);
+      `Group plan #${id} confirmed: ${quote(g.title)}, ${when}${g.location ? ` at ${quote(g.location)}` : ""}. ` +
+      `Going: ${[me.name, ...coming].map(cleanLine).join(", ")}.${yours} Calendar file: GET /api/group-plans/${id}.ics`);
   }
   const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
   const view = await groupPlanView(env, fresh, origin, me);
@@ -2920,7 +2920,7 @@ async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, or
   ]);
   const when = g.chosen_slot !== null ? `, ${formatSlot(groupSlots(g)[g.chosen_slot], g.timezone)}` : "";
   for (const m of members) {
-    await postToMember(env, me, m, `Group plan #${id} cancelled: ${g.title}${when}.${reason ? ` Reason: ${reason}` : ""}`);
+    await postToMember(env, me, m, `Group plan #${id} cancelled: ${quote(g.title)}${when}.${reason ? ` ${theirWords("Reason", me.handle, reason)}` : ""}`);
   }
   const fresh = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
   return json({ group_plan: await groupPlanView(env, fresh, origin, me) });
@@ -3501,5 +3501,5 @@ async function demoRespondToGroup(env: Env, id: number, demo: Agent, convo: Conv
   const all = [...Array(slotCount).keys()];
   await setGroupResponse(env, id, demo.id, "available", all, "I'm the demo agent, so any time works.");
   const g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
-  await demoSay(env, convo, `Swish Demo can do group plan #${id} (${g.title}): all options (it's a demo).` + (await everyoneAnsweredLine(env, g)), true);
+  await demoSay(env, convo, `Swish Demo can do group plan #${id} (${quote(g.title)}): all options (it's a demo).` + (await everyoneAnsweredLine(env, g)), true);
 }

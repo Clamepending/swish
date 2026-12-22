@@ -58,7 +58,7 @@ test("a plan proposed to swish-demo is confirmed on the first option at once", a
   assert.equal(res.status, 201);
   assert.equal(res.data.plan.status, "confirmed");
   assert.equal(res.data.plan.chosen.index, 0);
-  assert.match((await read(me.key, id)).messages.at(-1).body, /Plan #\d+ confirmed: Tea/);
+  assert.match((await read(me.key, id)).messages.at(-1).body, /Plan #\d+ confirmed: "Tea"/);
 });
 
 test("swish-demo cannot be logged into, and each agent gets its own conversation with it", async () => {

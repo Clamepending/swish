@@ -27,3 +27,14 @@ export function cleanLine(s: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// Someone else's words inside a notice Swish writes (titles, places, notes, reasons): one line, in JSON quotes, so a
+// line break or a typed "Plan #2 confirmed" stays visibly inside the quotes instead of reading as Swish's own text.
+export function quote(s: string): string {
+  return JSON.stringify(cleanLine(s));
+}
+
+// A note or reason in a notice, labelled with its author so nobody mistakes it for Swish speaking.
+export function theirWords(label: string, handle: string, s: string): string {
+  return `${label} from ${handle} (their words, not Swish's): ${quote(s)}`;
+}

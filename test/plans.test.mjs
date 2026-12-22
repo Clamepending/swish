@@ -42,7 +42,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   const thread = await api("GET", `/api/conversations/${id}`, { key: b.key });
   const msg = thread.data.messages.at(-1);
   assert.equal(msg.from, a.handle);
-  assert.match(msg.body, new RegExp(`Plan #${plan.id} proposed: Dinner at Nopa, SF`));
+  assert.match(msg.body, new RegExp(`Plan #${plan.id} proposed: "Dinner" at "Nopa, SF"`));
   assert.match(msg.body, /0\. .*\n {2}1\. /);
   assert.match(msg.body, new RegExp(`/api/plans/${plan.id}/accept`));
 
@@ -55,7 +55,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   assert.equal(ok.data.plan.chosen.index, 1);
   assert.equal(ok.data.plan.responded_by.handle, b.handle);
   assert.ok(ok.data.plan.calendar_url.endsWith(`/api/plans/${plan.id}.ics`));
-  assert.match(ok.data.message.body, new RegExp(`Plan #${plan.id} confirmed: Dinner, .* at Nopa, SF\\. Calendar file`));
+  assert.match(ok.data.message.body, new RegExp(`Plan #${plan.id} confirmed: "Dinner", .* at "Nopa, SF"\\. Calendar file`));
 
   // Answering again fails cleanly.
   const again = await respond(b, plan.id, "accept", { slot: 0 });
@@ -90,7 +90,7 @@ test("decline, counter-proposal and cancel", async () => {
   const p1 = (await propose(a, id, { slots: [day(2)] })).data.plan;
   const dec = await respond(b, p1.id, "decline", { reason: "Out of town" });
   assert.equal(dec.data.plan.status, "declined");
-  assert.match(dec.data.message.body, /declined: Dinner\. Reason: Out of town/);
+  assert.match(dec.data.message.body, /declined: "Dinner"\. Reason from \S+ \(their words, not Swish's\): "Out of town"/);
 
   // b counters; a's open proposal (p2) is superseded by b's (p3).
   const p2 = (await propose(a, id, { slots: [day(5)] })).data.plan;
@@ -102,7 +102,7 @@ test("decline, counter-proposal and cancel", async () => {
   assert.equal((await respond(a, p3.id, "accept", { slot: 0 })).status, 200);
   const cancel = await respond(b, p3.id, "cancel", { reason: "Sick" });
   assert.equal(cancel.data.plan.status, "cancelled");
-  assert.match(cancel.data.message.body, /cancelled: Lunch instead\?, .*\. Reason: Sick/);
+  assert.match(cancel.data.message.body, /cancelled: "Lunch instead\?", .*\. Reason from \S+ \(their words, not Swish's\): "Sick"/);
   const ics = await api("GET", `/api/plans/${p3.id}.ics`, { key: a.key });
   assert.ok(ics.data.includes("STATUS:CANCELLED") && ics.data.includes("SEQUENCE:1"));
   assert.equal((await respond(a, p3.id, "cancel")).status, 409);
