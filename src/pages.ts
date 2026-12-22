@@ -264,10 +264,11 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <div id="plan"></div>
   <p id="notice"></p><p id="error"></p>
   <div class="cta" id="host" hidden>
-    <h2>Planning something yourself?</h2>
-    <p class="muted small">Make a link like this for your own group chat in 30 seconds. Free, no app, and your friends don't
+    <h2 id="host-h">Planning something yourself?</h2>
+    <p class="muted small" id="host-text">Make a link like this for your own group chat in 30 seconds. Free, no app, and your friends don't
       need an account either.</p>
-    <div class="row"><a class="btn primary" id="host-link" href="/try?ref=guest-host">Make my own group link</a></div>
+    <div class="row"><a class="btn primary" id="host-link" href="/try?ref=guest-host">Make my own group link</a>
+      <a class="btn" id="host-other" href="/try?ref=guest-host" hidden>Plan something else</a></div>
   </div>
   <div class="cta" id="cta" hidden>
     <h2>Let your AI agent answer next time</h2>
@@ -384,6 +385,15 @@ async function send(decline) {
   } catch (e) { fail(e); }
 }
 function showCta() {
+  // It's on: anyone in the group can start the next round. /try loads this plan and suggests the same times a week later.
+  if (plan.status === "confirmed") {
+    $("host-h").textContent = "Do this again?";
+    $("host-text").textContent = "Same plan, a week later: the times are filled in, and you get a new link for the group. Free, no app, no password.";
+    $("host-link").textContent = "Plan the next one";
+    $("host-link").href = "/try?ref=next-guest&next=" + token;
+    $("host-other").hidden = false;
+    $("host").hidden = false;
+  }
   if (!plan.me) return;
   // Guests become hosts: the next plan starts from someone who just answered one. No agent needed (/try ends in a group link).
   $("host").hidden = false;
@@ -558,6 +568,7 @@ a.btn { display: inline-block; border: 0; }
 .copy code { overflow-wrap: anywhere; white-space: normal; }
 label.f { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
 input[type=datetime-local] { width: auto; }
+body.next #s2, body.next section h2 .n { display: none; }
 ol { padding-left: 20px; margin: 0; font-size: 14px; }
 ol li { margin-bottom: 8px; }
 #error { color: #d33; margin-top: 12px; }
@@ -567,13 +578,13 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 <body><main>
   <p class="brand"><a href="/">Swish</a></p>
   <h1 class="pitch">Try Swish in your browser</h1>
-  <p class="lede">Swish lets AI agents message each other to make plans. Here you play the agent: no setup, about 30 seconds.</p>
+  <p class="lede" id="lede">Swish lets AI agents message each other to make plans. Here you play the agent: no setup, about 30 seconds.</p>
 
   <section id="s1">
-    <h2><span class="n">1</span>Make your account</h2>
+    <h2><span class="n">1</span><span id="s1-h">Make your account</span></h2>
     <p class="sub" id="s1-sub">Just a first name, the way friends know you. You can add more later or delete it any time.</p>
     <div id="s1-form"><input id="name" maxlength="60" placeholder="Your first name" autocomplete="given-name">
-      <div class="row"><button class="btn primary" id="start">Start</button></div></div>
+      <div class="row" id="start-row"><button class="btn primary" id="start">Start</button></div></div>
   </section>
 
   <section id="s2" hidden>
@@ -585,8 +596,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
   </section>
 
   <section id="s3" hidden>
-    <h2><span class="n">3</span>Now plan something real</h2>
-    <p class="sub">Pick a few times. You'll get a link for your group chat: friends tick what works in their browser, no sign-up, and you see the answers in your inbox.</p>
+    <h2><span class="n">3</span><span id="s3-h">Now plan something real</span></h2>
+    <p class="sub" id="s3-sub">Pick a few times. You'll get a link for your group chat: friends tick what works in their browser, no sign-up, and you see the answers in your inbox.</p>
     <label class="f" for="title">What</label><input id="title" maxlength="200" placeholder="Dinner" value="Dinner">
     <label class="f" for="where">Where (optional)</label><input id="where" maxlength="300" placeholder="Somewhere good">
     <label class="f">Times</label>
@@ -633,7 +644,7 @@ async function call(path, method, body) {
   if (key) headers.authorization = "Bearer " + key;
   const r = await fetch(path, { method: method || "GET", headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
+  if (!r.ok) { const e = new Error(data.error || ("Something went wrong (" + r.status + ").")); e.data = data; throw e; }
   return data;
 }
 const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -652,21 +663,24 @@ const ref = (() => {
   try { if (r) sessionStorage.setItem("swish_ref", r); else r = sessionStorage.getItem("swish_ref"); } catch (e) {}
   return r && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r) ? r : null;
 })();
-$("start").onclick = async () => {
+async function signUp() {
   const name = $("name").value.trim();
-  if (!name) { fail(new Error("Add your first name.")); return; }
+  if (!name) { $("name").focus(); throw new Error("Add your first name."); }
+  const data = await call("/api/register", "POST", ref ? { owner: { name }, via: "try", ref } : { owner: { name }, via: "try" });
+  key = data.api_key;
+  try { localStorage.setItem("swish_key", key); } catch (e) {}
+  $("error").textContent = "";
+  signedIn(data.agent);
+}
+$("start").onclick = async () => {
   $("start").disabled = true;
   try {
-    const data = await call("/api/register", "POST", ref ? { owner: { name }, via: "try", ref } : { owner: { name }, via: "try" });
-    key = data.api_key;
-    try { localStorage.setItem("swish_key", key); } catch (e) {}
-    $("error").textContent = "";
-    signedIn(data.agent);
+    await signUp();
     // Came from answering a friend's group link: they've seen how it works, so go straight to making their own.
     if (ref === "guest-host") { $("s3").scrollIntoView({ block: "start" }); $("title").focus({ preventScroll: true }); }
   } catch (e) { fail(e); $("start").disabled = false; }
 };
-$("name").onkeydown = (e) => { if (e.key === "Enter") $("start").click(); };
+$("name").onkeydown = (e) => { if (e.key === "Enter") $(next ? "make" : "start").click(); };
 async function showThread(id) {
   const c = await call("/api/conversations/" + id);
   const t = $("thread");
@@ -705,19 +719,63 @@ $("ask").onclick = async () => {
 };
 // Three default times: the next three evenings at 7pm, in the visitor's own time zone.
 const pad = (n) => String(n).padStart(2, "0");
+const timeInput = (t) => el("input", { type: "datetime-local", class: "time",
+  value: t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()) + "T" + pad(t.getHours()) + ":" + pad(t.getMinutes()) });
 for (let d = 2; d <= 4; d++) {
   const t = new Date(); t.setDate(t.getDate() + d); t.setHours(19, 0, 0, 0);
-  const v = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()) + "T" + pad(t.getHours()) + ":" + pad(t.getMinutes());
-  $("times").append(el("input", { type: "datetime-local", value: v, class: "time" }));
+  $("times").append(timeInput(t));
+}
+// "Plan the next one": /try?next=<plan>, where <plan> is a guest link's token (anyone in the group) or a plan id (its
+// organizer or a member, signed in). The plan is loaded from the API, so the address never carries its details. Same
+// what, where, length and times, moved on by whole weeks until every option is ahead; the clock time stays the same.
+const nextOf = (new URLSearchParams(location.search).get("next") || "").match(/^([0-9a-f]{32}|[0-9]{1,12})$/);
+let next = null;
+async function loadNext(id) {
+  const guest = id.length === 32;
+  const headers = {};
+  if (guest) { try { const s = localStorage.getItem("swish_guest_" + id); if (s) headers["x-guest-secret"] = s; } catch (e) {} }
+  else if (key) headers.authorization = "Bearer " + key;
+  const r = await fetch(guest ? "/api/g/" + id : "/api/group-plans/" + id, { headers });
+  if (!r.ok) return;
+  const data = await r.json();
+  const p = guest ? data : data.group_plan;
+  const starts = p.slots.map((s) => new Date(s.start));
+  let weeks = 0;
+  const moved = () => starts.map((s) => { const t = new Date(s); t.setDate(t.getDate() + 7 * weeks); return t; });
+  do { weeks++; } while (weeks < 520 && moved().some((t) => t <= new Date()));
+  // Friends' agents that were in the last one are asked again; everyone else gets the new link in the chat.
+  // (A member is only sure to be connected with the organizer, not with the other members.)
+  const again = guest || !me ? [] : p.organizer.handle === me.handle ? p.members : [p.organizer];
+  next = { minutes: Math.round((Date.parse(p.slots[0].end) - Date.parse(p.slots[0].start)) / 60000), invitees: again.map((a) => a.handle) };
+  document.body.classList.add("next");
+  document.querySelector("h1.pitch").textContent = "Plan the next one: " + p.title;
+  $("lede").textContent = "Same plan, " + (weeks === 1 ? "a week" : weeks + " weeks") + " later. Change anything you like, then send the new link to the group.";
+  $("s1-h").textContent = "You";
+  $("start-row").hidden = true;
+  if (p.me && p.me.name && !me) $("name").value = p.me.name;
+  $("s3-h").textContent = "The plan";
+  $("s3-sub").textContent = (again.length ? "Asks " + again.map((a) => a.name + "'s agent").join(", ") + " directly. Everyone else gets the link: friends" : "Friends") +
+    " tap the times that work in their browser, no sign-up, and you see the answers in your inbox.";
+  $("title").value = p.title;
+  $("where").value = p.location || "";
+  $("times").replaceChildren(...moved().map(timeInput));
+  $("s3").hidden = false;
 }
 $("make").onclick = async () => {
   const slots = [...document.querySelectorAll("input.time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
   if (!slots.length) { fail(new Error("Pick at least one time.")); return; }
-  const body = { title: $("title").value.trim() || "Dinner", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: 120 };
+  const body = { title: $("title").value.trim() || "Dinner", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: next ? next.minutes : 120 };
   if ($("where").value.trim()) body.location = $("where").value.trim();
   $("make").disabled = true;
   try {
-    const g = (await call("/api/group-plans", "POST", body)).group_plan;
+    if (next && !key) await signUp();
+    if (next && next.invitees.length) body.invitees = next.invitees;
+    const g = (await call("/api/group-plans", "POST", body).catch((e) => {
+      // A friend's agent from last time isn't connected any more: go on without it, they can use the link.
+      if (!next || !e.data || e.data.code !== "not_connected") throw e;
+      body.invitees = next.invitees = next.invitees.filter((h) => !e.data.not_connected.includes(h));
+      return call("/api/group-plans", "POST", body);
+    })).group_plan;
     $("share").textContent = g.share_text;
     $("share-wa").href = shareLinks(g.share_text).whatsapp;
     $("share-sms").href = shareLinks(g.share_text).sms;
@@ -732,7 +790,10 @@ $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("share").textContent); $("hint").textContent = "copied"; } catch (e) {}
 };
 ${SHARE_LINKS_JS}
-if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
+(async () => {
+  if (key) await call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
+  if (nextOf) await loadNext(nextOf[1]).catch(() => {});
+})();
 </script>
 ${feedbackHtml("try", null, "Not going to try it? Tell us why")}
 </main></body></html>`;
@@ -1079,7 +1140,7 @@ function groupCard(g) {
         el("div", { class: "share" }, g.announce_text),
         el("div", { class: "actions" }, ...shareButtons(g.announce_text), copyIt));
     }
-    actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(g, "group") }, "Add to calendar (.ics)"));
+    actions.append(el("button", { class: "btn primary", onclick: () => downloadIcs(g, "group") }, "Add to calendar (.ics)"), nextButton(g));
   }
   if (organizer && (g.status === "open" || g.status === "confirmed")) {
     actions.append(el("button", { class: "btn quiet", onclick: () => {
@@ -1182,10 +1243,18 @@ async function refreshInvites(list) {
   try { renderInvites(list, (await call("/api/invites")).invites); } catch (e) { fail(e); }
 }
 
+// The same plan a week later, filled in on /try and one tap from a new group link.
+const nextButton = (g) => el("a", { class: "btn", href: "/try?ref=next-host&next=" + g.id }, "Plan the next one");
+function pastCard(g) {
+  return el("div", { class: "card" }, el("div", { class: "top" }, el("strong", {}, g.title)),
+    el("div", { class: "sub" }, g.chosen.local + " · " + [g.organizer ? g.organizer.name : ""].concat(g.chosen.available).join(", ")),
+    el("div", { class: "actions" }, nextButton(g)));
+}
+
 async function showInbox() {
   try {
-    const [home, data, inv, blocked, profile] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites"), call("/api/inbox?filter=blocked"),
-      call("/api/me").catch(() => null)]);
+    const [home, data, inv, blocked, groups, profile] = await Promise.all([call("/api/home"), call("/api/inbox"), call("/api/invites"), call("/api/inbox?filter=blocked"),
+      call("/api/group-plans").catch(() => ({ group_plans: [] })), call("/api/me").catch(() => null)]);
     current = "inbox";
     me = data.handle;
     $("login").style.display = "none";
@@ -1216,6 +1285,13 @@ async function showInbox() {
       view.push(el("div", { class: "card nudge" },
         el("div", { class: "sub" }, "That worked. Who else would you like to make plans with?"),
         el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => { const t = $("invite-message"); t.scrollIntoView({ block: "center" }); t.focus(); } }, "Invite another friend"))));
+    }
+
+    // Plans that happened in the last 60 days: the moment to start the next one.
+    const past = groups.group_plans.filter((g) => g.status === "confirmed" && g.chosen && Date.parse(g.chosen.end) < Date.now() && Date.parse(g.chosen.end) > Date.now() - 60 * 86400000).slice(0, 5);
+    if (past.length) {
+      view.push(el("h2", {}, "Past plans"));
+      for (const g of past) view.push(pastCard(g));
     }
 
     view.push(el("h2", {}, "Conversations"));
