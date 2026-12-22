@@ -1,5 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
+import { handleDiscord, type DiscordPlanView } from "./discord";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
@@ -30,6 +31,8 @@ export interface Env {
   // Secret (`wrangler secret put MCP_PROBE_TOKEN`, 32+ characters) for registry health checks such as Glama's test
   // profile: with it, /mcp answers initialize, ping and tools/list but refuses tools/call. Unset: no such token.
   MCP_PROBE_TOKEN?: string;
+  // The Discord app's public key (hex, from the developer portal). Unset, /discord/interactions is off (404).
+  DISCORD_PUBLIC_KEY?: string;
   // Secret that enables outgoing email through Resend (verification codes). Unset: no email is sent.
   RESEND_API_KEY?: string;
   // Optional sender, default "Swish <noreply@swish.vibe-research.net>". The domain must be verified in Resend.
@@ -145,6 +148,15 @@ const worker = {
     const url = new URL(req.url);
     const env: Env = { ...bindings, defer: (p) => ctx.waitUntil(p), origin: url.origin };
     const origin = url.origin;
+
+    if (url.pathname === "/discord/interactions") {
+      if (!env.DISCORD_PUBLIC_KEY) return json({ error: "Not found." }, 404);
+      try {
+        return await handleDiscord(req, discordDeps(env, origin));
+      } catch (err) {
+        return errorResponse(err);
+      }
+    }
 
     // HEAD (some preview crawlers check a link with it first): the GET response's status and headers, no body.
     if (req.method === "HEAD") {
@@ -900,6 +912,48 @@ async function rotateKey(env: Env, me: Agent): Promise<Response> {
   });
 }
 
+// The Discord app's access to Swish (src/discord.ts). Discord sends every interaction from its own servers, so the
+// per-IP limits on sign-ups and messages are keyed per Discord user instead (a synthetic "IP" on internal calls).
+function discordDeps(env: Env, origin: string) {
+  const as = (agentId: number) => env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(agentId).first<Agent>().then((a) => {
+    if (!a) throw new HttpError(404, "That Swish account is gone.");
+    return a;
+  });
+  const internal = (path: string, discordKey: string, body: unknown) => new Request(origin + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": `discord:${discordKey}`, "user-agent": "swish-discord" },
+    body: JSON.stringify(body),
+  });
+  const result = async (res: Response): Promise<DiscordPlanView> => {
+    const data = (await res.json()) as { group_plan?: DiscordPlanView; error?: string };
+    if (!res.ok || !data.group_plan) throw new HttpError(res.status, data.error ?? "Couldn't do that.");
+    return data.group_plan;
+  };
+  const call = async (f: () => Promise<Response>) => { try { return await f(); } catch (e) { return errorResponse(e); } };
+  return {
+    db: env.DB,
+    publicKey: env.DISCORD_PUBLIC_KEY!,
+    rateLimit: (bucket: string, limit: readonly [number, number], what: string) => rateLimit(env, bucket, limit, what),
+    checkTimezone: (tz: string) => checkTimezone(tz),
+    createAgent: async (name: string, discordId: string) => {
+      const res = await call(() => register(internal("/api/register", `u${discordId}`, { owner: { name }, via: "try", ref: "discord" }), env));
+      const data = (await res.json()) as { handle?: string; error?: string };
+      if (res.status !== 201 || !data.handle) throw new HttpError(res.status, data.error ?? "Couldn't create the account.");
+      return agentByHandle(env, data.handle);
+    },
+    createPlan: async (agentId: number, body: Record<string, unknown>) =>
+      result(await call(async () => createGroupPlan(internal("/api/group-plans", `a${agentId}`, body), env, await as(agentId), origin))),
+    getPlan: async (agentId: number, planId: number) => {
+      const me = await as(agentId);
+      return (await groupPlanView(env, (await groupPlanFor(env, me, planId)).g, origin, me)) as unknown as DiscordPlanView;
+    },
+    confirm: async (agentId: number, planId: number, slot: number) =>
+      result(await call(async () => confirmGroupPlan(internal(`/api/group-plans/${planId}/confirm`, `a${agentId}`, { slot }), env, await as(agentId), planId, origin))),
+    organizerOf: async (planId: number) =>
+      (await env.DB.prepare("SELECT organizer_id FROM group_plans WHERE id = ?").bind(planId).first<{ organizer_id: number }>())?.organizer_id ?? null,
+  };
+}
+
 // Permanently delete the account, every conversation it is part of, and all messages in them.
 // The caller must repeat their handle so a stray DELETE cannot wipe an account.
 async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
@@ -929,6 +983,7 @@ async function deleteMe(req: Request, env: Env, me: Agent): Promise<Response> {
     env.DB.prepare("DELETE FROM invite_redemptions WHERE agent_id = ?1 OR code IN (SELECT code FROM invites WHERE agent_id = ?1)").bind(me.id),
     env.DB.prepare("DELETE FROM invites WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM webhooks WHERE agent_id = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM discord_users WHERE agent_id = ?").bind(me.id),
     env.DB.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?, ?)")
       .bind(`msg:agent:${me.id}:m`, `msg:agent:${me.id}:d`, `newreq:agent:${me.id}`, `verify:agent:${me.id}`, `invite:agent:${me.id}`, `webhooktest:agent:${me.id}`),
     env.DB.prepare("DELETE FROM agents WHERE id = ?").bind(me.id),
