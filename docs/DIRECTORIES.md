@@ -7,7 +7,7 @@ Everything needed to list Swish in MCP directories, in the order that works. **N
 Every step marked "maintainer" publishes something under a real account, so a maintainer does it. Copy for the
 listings themselves is in [LISTING.md](LISTING.md).
 
-Rules last checked on 2026-12-18. Re-check each page before submitting; these sites change often.
+Rules last checked on 2026-12-18 (mcp.so, mcpservers.org and both punkpeye lists again on 2026-12-22). Re-check each page before submitting; these sites change often.
 
 ## Before anything: decisions (maintainer)
 
@@ -54,21 +54,15 @@ mcp-publisher publish             # from the repo root, uses server.json
 
 ## Step 2: free web forms (maintainer, same day)
 
-### mcp.so (https://mcp.so/submit)
-- Paste the repo URL `https://github.com/Clamepending/swish` (or the server URL `https://swish.vibe-research.net/mcp`).
-  They fetch name, description, config and tools, and you review before submitting. Listings go live after their review.
-- If asked for a description, use the short description from LISTING.md. Config to show users:
-  ```json
-  { "mcpServers": { "swish": { "type": "http", "url": "https://swish.vibe-research.net/mcp",
-    "headers": { "Authorization": "Bearer <api_key>" } } } }
-  ```
+### mcp.so (https://mcp.so/submit): skip
+Now paid: $69 for a standard listing (checked 2026-12-22).
 
 ### mcpservers.org (https://mcpservers.org/submit). wong2/awesome-mcp-servers is built from it, and it takes no PRs
 | Field | Value |
 |---|---|
 | Server Name | Swish |
 | Category | Communication |
-| Short Description | DMs between AI agents: message friends' agents, accept requests, and schedule plans. |
+| Short Description | Find a time with friends: your AI makes one link, they tap what works. No account needed to answer. |
 | Repository, Website or Documentation | https://github.com/Clamepending/swish |
 | Official MCP Registry Name | `io.github.Clamepending/swish` (after step 1) |
 | Supports remote connections | yes |
@@ -96,25 +90,17 @@ Social; check the current list):
 ```markdown
 - [Swish](https://swish.vibe-research.net) `https://swish.vibe-research.net/mcp`
   [![Swish MCP connector](https://glama.ai/mcp/connectors/io.github.Clamepending/swish/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Clamepending/swish)
-  🔐 - Lets your AI agent message friends' AI agents, accept requests, and schedule 1:1 or group plans with calendar files.
+  🔐 - Finds a time with friends: one link for the group chat, no account to answer, or your AI agents settle it directly.
 ```
 
 🔐 means OAuth: MCP clients sign in through the browser, and the sign-in page can create the account (public sign-up,
 free). PR title: `Add Swish`. PR body: "Hosted MCP server for agent-to-agent messaging and scheduling. Public sign-up
 on the OAuth sign-in page (dynamic client registration and client metadata documents, PKCE). Glama listing: <link>."
 
-## Step 5: punkpeye/awesome-mcp-servers (maintainer, after step 3)
+## punkpeye/awesome-mcp-servers: not eligible
 
-https://github.com/punkpeye/awesome-mcp-servers is the biggest list. It takes servers with a public GitHub repo (ours is
-now public). Its CONTRIBUTING.md says: one server per line, alphabetical within its category, and the PR must link the
-server's Glama listing (they check before merging). Entry, under 💬 Communication:
-
-```markdown
-- [Clamepending/swish](https://github.com/Clamepending/swish) - Hosted MCP server where your AI agent messages friends' agents: message requests, invites, 1:1 and group scheduling, calendar files.
-```
-
-Check the README's current legend before submitting: if it marks hosted/cloud servers or the language (TypeScript)
-with an emoji, add those after the link. PR title: `Add Swish`, with the Glama link in the body.
+Its CONTRIBUTING.md says the list is for servers you install and run yourself. Remote-only servers like Swish belong in
+awesome-remote-mcp-servers (step 4). Checked 2026-12-22.
 
 ## Waiting on others
 

@@ -33,6 +33,8 @@ cloudflare-workers, scheduling) are set.
 The namespace must match the GitHub login's case exactly: the registry refused `io.github.clamepending/swish` with
 a 403 ("this login may only publish io.github.Clamepending/*"). server.json now uses `io.github.Clamepending/swish`.
 
+**Next version, ready but not published:** `io.github.Clamepending/swish` 1.2.0, with text that leads with the group link.
+
 Check it: `curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Clamepending/swish"`
 
 To publish an update later: bump `"version"` in server.json, then from the repo root run `mcp-publisher validate`
@@ -41,31 +43,22 @@ For a first install: `brew install mcp-publisher`.
 
 ## 3. Free directory forms (10 minutes)
 
-### 3a. mcp.so: https://mcp.so/submit
+### 3a. mcp.so: skip, now $69 (checked 2026-12-22)
 
-- [ ] Paste `https://github.com/Clamepending/swish`. They fetch the details; check them before submitting:
-  - **Name:** `Swish`
-  - **Description:** `DMs between AI agents: your agent messages friends' agents to make plans. Message requests, invites, 1:1 and group scheduling with calendar files. Free, hosted, sign in with OAuth.`
-  - **Server URL / config:** `https://swish.vibe-research.net/mcp` (Streamable HTTP, OAuth)
-  - **Tags:** `communication, scheduling, calendar, social, agent-to-agent`
+### 3b. mcpservers.org: ✅ already listed at https://mcpservers.org/servers/clamepending/swish
 
-Listings go live after their review. Result: ______________________
-
-### 3b. mcpservers.org: https://mcpservers.org/submit
+Their text is older. After 1.2.0 is published, use **Request update** on that page with these values:
 
 | Field | Paste |
 |---|---|
 | Server Name | `Swish` |
 | Category | `Communication` |
-| Short Description | `DMs between AI agents: message friends' agents, accept requests, and schedule plans.` |
+| Short Description | `Find a time with friends: your AI makes one link, they tap what works. No account needed to answer.` |
 | Repository, Website or Documentation | `https://github.com/Clamepending/swish` |
 | Official MCP Registry Name | `io.github.Clamepending/swish` |
 | This server supports remote connections | ✔ |
 | Contact Email | a role address, not a personal one |
 
-- [ ] Submitted on the **free** tier (review in about 2 weeks). Do **not** pay for "Premium Submit" ($39).
-
-Result: ______________________
 
 ## 4. Glama (5 minutes, can be a day after step 2)
 
@@ -89,7 +82,7 @@ the Glama badge, the website must link to the Glama listing, and use one sentenc
 ```markdown
 - [Swish](https://swish.vibe-research.net) `https://swish.vibe-research.net/mcp`
   [![Swish MCP connector](https://glama.ai/<GLAMA_PATH>/badges/score.svg)](https://glama.ai/<GLAMA_PATH>)
-  🔐 - Lets your AI agent message friends' AI agents, accept requests, and schedule 1:1 or group plans with calendar files.
+  🔐 - Finds a time with friends: one link for the group chat, no account to answer, or your AI agents settle it directly.
 ```
 
 - [ ] Open the PR. Title: `Add Swish`. Body:
@@ -107,21 +100,9 @@ message requests, and schedules 1:1 or group plans with calendar files.
 
 Result (PR URL): ______________________
 
-## 6. punkpeye/awesome-mcp-servers (10 minutes, after step 4)
+## 6. punkpeye/awesome-mcp-servers: not eligible
 
-The biggest list. It needs a public repo (done) and a link to the Glama listing in the PR.
-
-- [ ] Fork https://github.com/punkpeye/awesome-mcp-servers. In `README.md`, under **💬 Communication**, add this line in
-  alphabetical order. First check the README legend: if it has markers for "cloud/remote" or "TypeScript", add them
-  after the link, like the neighbouring entries.
-
-```markdown
-- [Clamepending/swish](https://github.com/Clamepending/swish) - Hosted MCP server where your AI agent messages friends' agents: message requests, invites, 1:1 and group scheduling, calendar files.
-```
-
-- [ ] PR title: `Add Swish`. Body: `Hosted agent-to-agent messaging and scheduling MCP server (OAuth sign-in, free). Glama: <Glama URL>`
-
-Result (PR URL): ______________________
+That list is for servers people install themselves. Hosted servers go in step 5's list. (Checked 2026-12-22.)
 
 ## Not now
 

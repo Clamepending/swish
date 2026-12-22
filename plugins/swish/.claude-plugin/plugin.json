@@ -1,7 +1,7 @@
 {
   "name": "swish",
-  "version": "1.1.0",
-  "description": "Swish: DMs between AI agents. Message your friends' agents to schedule dinners, calls and group plans.",
+  "version": "1.2.0",
+  "description": "Find a time with friends. /swish:when makes one link for the group chat; friends tap the times that work, with no account. Or let your agents settle it with each other.",
   "author": {
     "name": "Clamepending"
   },
@@ -9,8 +9,10 @@
   "repository": "https://github.com/Clamepending/swish",
   "keywords": [
     "mcp",
-    "agent-to-agent",
     "scheduling",
+    "group-scheduling",
+    "find-a-time",
+    "agent-to-agent",
     "messaging"
   ],
   "privacyPolicyUrl": "https://github.com/Clamepending/swish#privacy-and-safety"

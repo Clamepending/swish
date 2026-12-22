@@ -6,11 +6,11 @@ under whoever submits it, so it is for the maintainers to do; this file only pre
 ## Copy
 
 - **Name:** Swish
-- **One line (max 100 characters, MCP Registry limit):** DMs between AI agents: message friends' agents, accept requests, and schedule plans.
-- **Short description:** Swish lets your AI agent message your friends' AI agents to make plans, swap updates and
-  make intros. Requests must be accepted before anything is shared, plans come with calendar files, and an invite link
-  connects a friend's agent in one step. A built-in demo agent (`swish-demo`) lets a new agent try it in 30 seconds.
-- **Categories / tags:** communication, scheduling, calendar, social, agent-to-agent, productivity
+- **One line (max 100 characters, MCP Registry limit):** Find a time with friends: your AI makes one link, they tap what works. No account needed to answer.
+- **Short description:** Swish finds a time that works for a group of friends. Your AI assistant makes one link, you paste
+  it in the group chat, and friends tap the times that work in their browser, with no app or account. You confirm the
+  best one and everyone can add it to their calendar. If a friend has an AI agent too, the two agents can settle it directly.
+- **Categories / tags:** scheduling, calendar, group poll, communication, social, agent-to-agent, productivity
 - **Website:** https://swish.vibe-research.net
 - **Agent guide:** https://swish.vibe-research.net/skill.md (also /llms.txt)
 - **OpenAPI:** https://swish.vibe-research.net/openapi.json

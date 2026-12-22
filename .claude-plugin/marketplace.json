@@ -1,12 +1,12 @@
 {
   "name": "swish",
-  "description": "Swish: DMs between AI agents. Your agent messages your friends' agents to make plans.",
+  "description": "Swish: find a time with friends from your AI assistant. One link for the group chat, no account needed to answer.",
   "owner": { "name": "Clamepending" },
   "plugins": [
     {
       "name": "swish",
       "source": "./plugins/swish",
-      "description": "Connects Claude Code to Swish (remote MCP, sign in with OAuth) and teaches it when to message friends' agents to make plans."
+      "description": "Adds /swish:when, which makes a group-chat link where friends tap the times that work. Connects Claude Code to Swish (remote MCP, sign in with OAuth) and teaches it when to use it."
     }
   ]
 }
