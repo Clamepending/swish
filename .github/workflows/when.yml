@@ -1,0 +1,24 @@
+# "/when" in this repository's own issues and pull requests (actions/when). Off until it's switched on:
+#   gh variable set SWISH_WHEN --body on
+name: /when
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  when:
+    if: vars.SWISH_WHEN == 'on' && startsWith(github.event.comment.body, '/when')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    concurrency: when-${{ github.event.issue.number }}
+    steps:
+      - uses: Clamepending/swish/actions/when@main
+        with:
+          timezone: America/Los_Angeles
+          key: ${{ secrets.SWISH_WHEN_KEY }}

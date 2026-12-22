@@ -990,12 +990,16 @@ async function markAgentUsed(env: Env, agent: Agent) {
 
 // Whether an AI agent is behind this account. False only for an account made in the browser (/try or a link widget)
 // that no agent has used yet: its group links then say "<name> is picking a time", not that an AI agent organizes it.
+const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/when
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   const row = await env.DB.prepare(
-    `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth
+    `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client = '${GITHUB_ACTION_CLIENT}') AS by_github
      FROM agents WHERE id = ?`,
-  ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number }>();
-  return !row || row.signup_via !== "try" || row.agent_used_at !== null || !!row.oauth;
+  ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; by_github: number }>();
+  if (!row || row.agent_used_at !== null || !!row.oauth) return true;
+  // A link from a "/when" comment on GitHub was made by a person typing a command, not by an AI agent.
+  return row.signup_via !== "try" && !row.by_github;
 }
 
 // What the OAuth module needs from the rest of the worker.

@@ -735,8 +735,8 @@ export function privacyPage(origin: string): string {
       places, notes and times.</li>
     <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
       times they ticked and their note.</li>
-    <li><b>Links an AI assistant makes without an account:</b> the name, plan and times it gives, any friends' names it lists
-      (only the organizer sees those), the answers, and which assistant made it. These are deleted when a later link is made
+    <li><b>Links an AI assistant makes without an account</b> (or our GitHub action): the name, plan and times it gives, any friends' names it lists
+      (only the organizer sees those), the answers, and which of them made it. These are deleted when a later link is made
       after they expire: 14 days with no answer, or 30 days after the last time.</li>
     <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
       you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>

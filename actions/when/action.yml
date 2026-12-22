@@ -1,0 +1,28 @@
+name: "Find a time with /when"
+description: "Comment /when with a few times on an issue. Everyone taps the ones they can make, with no account."
+author: Clamepending
+branding:
+  icon: calendar
+  color: black
+inputs:
+  timezone:
+    description: "The time zone times are typed in, e.g. America/New_York. A comment can end with another one."
+    default: UTC
+  minutes:
+    description: "How long each option is, in minutes."
+    default: "60"
+  who:
+    description: "Who can use /when: contributors (people who have contributed, members and collaborators) or everyone."
+    default: contributors
+  key:
+    description: "Optional secret, 32 characters or more. With it, /when confirm also updates the link's page."
+    default: ""
+  token:
+    description: "Used to read the thread and reply. The default is the workflow's own token."
+    default: ${{ github.token }}
+  server:
+    description: "Only for testing."
+    default: https://swish.vibe-research.net
+runs:
+  using: node24
+  main: index.mjs
