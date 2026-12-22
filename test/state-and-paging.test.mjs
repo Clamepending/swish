@@ -131,6 +131,29 @@ test("impossible calendar dates are rejected instead of rolling over", async () 
   assert.match(bad.data.error, /not a real date/);
 });
 
+test("a member whose thread with the organizer is blocked no longer counts as pending or gets nagged", async () => {
+  const org = await register({ name: "Org" });
+  const mem = await register({ name: "Mem" });
+  const nat = await register({ name: "Nat" });
+  await connect(org, mem);
+  const natThread = await connect(org, nat);
+  const g = (await api("POST", "/api/group-plans", { key: org.key, body: { title: "Trip", timezone: TZ, slots: [day(3), day(4)], invitees: [mem.handle, nat.handle] } })).data.group_plan;
+  assert.equal(g.pending, 2);
+
+  assert.equal((await api("POST", `/api/conversations/${natThread}/block`, { key: nat.key })).status, 200);
+  const natHome = (await api("GET", "/api/home", { key: nat.key })).data;
+  assert.deepEqual(natHome.group_plans_to_answer, []);
+  assert.doesNotMatch(natHome.summary, /group plan/);
+
+  let view = (await api("GET", `/api/group-plans/${g.id}`, { key: org.key })).data.group_plan;
+  assert.equal(view.pending, 1);
+  const answered = await api("POST", `/api/group-plans/${g.id}/respond`, { key: mem.key, body: { available: [0] } });
+  assert.equal(answered.status, 200);
+  view = (await api("GET", `/api/group-plans/${g.id}`, { key: org.key })).data.group_plan;
+  assert.equal(view.pending, 0);
+  assert.equal(view.everyone_answered, true);
+});
+
 test("the pending-request cap holds under concurrent sends", async () => {
   const a = await register();
   const b = await register();

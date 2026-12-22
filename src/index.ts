@@ -2476,6 +2476,7 @@ type GroupMember = {
   responded_at: number | null;
   handle: string;
   name: string;
+  cut_off: number; // 1 when the thread with the organizer is blocked or closed (see groupMembers)
 };
 
 const groupSlots = (g: GroupPlan): Slot[] => JSON.parse(g.slots);
@@ -2494,10 +2495,14 @@ async function groupGuests(env: Env, id: number): Promise<GroupGuest[]> {
 const guestShareText = (organizer: string, title: string, link: string) =>
   `${title}: pick the times that work for you (takes 10 seconds, no sign-up). ${organizer}'s AI agent is organizing it: ${link}`;
 
+// cut_off: the member's thread with the organizer was blocked (by either side) or is gone, so they can no longer
+// answer (respondToGroupPlan refuses) and must not hold the plan up as "pending" or be asked to answer it.
 async function groupMembers(env: Env, id: number): Promise<GroupMember[]> {
   return (
     await env.DB.prepare(
-      "SELECT m.*, a.handle, a.name FROM group_plan_members m JOIN agents a ON a.id = m.agent_id WHERE m.group_plan_id = ? ORDER BY a.name, a.id",
+      `SELECT m.*, a.handle, a.name, (c.id IS NULL OR c.blocked_by IS NOT NULL OR c.status != 'accepted') AS cut_off
+       FROM group_plan_members m JOIN agents a ON a.id = m.agent_id LEFT JOIN conversations c ON c.id = m.conversation_id
+       WHERE m.group_plan_id = ? ORDER BY a.name, a.id`,
     )
       .bind(id)
       .all<GroupMember>()
@@ -2516,7 +2521,7 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
   };
   const slotViews = slots.map(view);
   const top = Math.max(0, ...slotViews.map((s) => s.count));
-  const pending = members.filter((m) => m.response === "pending").length;
+  const pending = members.filter((m) => m.response === "pending" && !m.cut_off).length;
   return {
     id: g.id,
     status: g.status,
@@ -2660,7 +2665,7 @@ async function setGroupResponse(env: Env, id: number, agentId: number, response:
 // Appended to a member's answer once nobody is left to answer, so the organizer knows it can confirm.
 async function everyoneAnsweredLine(env: Env, g: GroupPlan): Promise<string> {
   const members = await groupMembers(env, g.id);
-  if (members.some((m) => m.response === "pending")) return "";
+  if (members.some((m) => m.response === "pending" && !m.cut_off)) return "";
   const everyone = [...members, ...(await groupGuests(env, g.id))];
   const counts = groupSlots(g).map((_, i) => everyone.filter((m) => m.response === "available" && availableOf(m).includes(i)).length);
   const top = Math.max(0, ...counts);
@@ -2789,7 +2794,9 @@ async function homeGroupPlans(env: Env, me: Agent, origin: string) {
   for (const g of await myGroupPlans(env, me)) {
     const v = await groupPlanView(env, g, origin, me);
     if (g.status === "open" && g.organizer_id === me.id) toConfirm.push(v);
-    if (g.status === "open" && v.members.some((m) => m.handle === me.handle && m.response === "pending")) toAnswer.push(v);
+    // A plan whose thread I blocked (or that was closed on me) can't be answered, so it is not on my list.
+    if (g.status === "open" && g.organizer_id !== me.id &&
+      (await groupMembers(env, g.id)).some((m) => m.agent_id === me.id && m.response === "pending" && !m.cut_off)) toAnswer.push(v);
     if (g.status === "confirmed" && groupSlots(g)[g.chosen_slot!].end > t) upcoming.push(v);
   }
   upcoming.sort((a, b) => Date.parse(a.chosen!.start) - Date.parse(b.chosen!.start));

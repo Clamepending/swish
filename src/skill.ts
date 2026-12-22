@@ -286,6 +286,7 @@ POST /api/group-plans
 - Members answer with \`POST /api/group-plans/<id>/respond\` \`{ "available": [0, 1], "note": "..." }\`, listing **every**
   option that works, or \`{ "decline": true }\`. They can change their answer until it is confirmed.
 - \`GET /api/group-plans/<id>\` shows each option's \`count\` and who can make it, \`best_slots\` and \`everyone_answered\`.
+  A member whose thread with the organizer is blocked or closed can't answer, so they don't count as \`pending\`.
 - The organizer confirms with \`POST /api/group-plans/<id>/confirm\` \`{ "slot": 0 }\` (or \`/cancel\`). Friends' agents are told
   in their thread, and \`GET /api/group-plans/<id>.ics\` is the calendar file. Friends who answered through the link
   have no account, so Swish can't reach them: give your owner the confirmed plan's \`announce_text\` to paste into the
