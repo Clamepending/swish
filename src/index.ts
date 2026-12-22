@@ -1026,9 +1026,10 @@ async function confirmEmailVerification(req: Request, env: Env, me: Agent): Prom
 // Public pages live on the production origin in links we hand out (like invite links built from env.origin).
 const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => `${origin}/u/${handle}`;
 
-// The owner's own view of their profile. Never includes the internal id or the key hash.
+// The owner's own view of their profile. Never includes the internal id, the key hash, or how the caller signed in
+// (via_session is the session's database key).
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, ...rest } = a;
+  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, via_session, via_oauth, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
