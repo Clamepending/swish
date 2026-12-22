@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { BASE, api, register, uniq } from "./helpers.mjs";
+import { BASE, PROD_BASE, api, register, uniq } from "./helpers.mjs";
 
 // The OAuth flow exactly as an MCP client (Claude Code, Cursor, ChatGPT...) runs it. Server-supplied URLs are
 // never followed as-is: only their path and query are used against BASE (the local worker's origin differs).
@@ -381,4 +381,31 @@ test("token limits are per app and IP, so one busy app can't lock out the rest; 
     last = await fetch(BASE + "/oauth/token", { method: "POST", headers: { ...UA, "cf-connecting-ip": otherIp, "content-type": "application/x-www-form-urlencoded" }, body: unknown });
   }
   assert.equal(last.status, 429);
+});
+
+test("client metadata documents: never from private hosts, and never more than 10 KB", { skip: !PROD_BASE }, async () => {
+  const started = Date.now();
+  for (const id of ["https://127.0.0.1/c.json", "https://localhost/c.json", "https://169.254.169.254/latest/c.json", "https://10.0.0.1/c.json",
+    "https://192.168.1.1/c.json", "https://[::1]/c.json", "https://[fd00::1]/c.json", "https://intranet/c.json", "https://example.com:8443/c.json", "https://u:p@example.com/c.json"]) {
+    const r = await fetch(PROD_BASE + "/oauth/authorize?" + authorizeQuery(id, pkce().challenge), { headers: { ...UA, "cf-connecting-ip": ip() }, redirect: "manual" });
+    assert.equal(r.status, 400, id);
+    assert.match(await r.text(), /Unknown app/, id);
+  }
+  assert.ok(Date.now() - started < 4000, "refused without trying to fetch (10.0.0.1 would hang until the 5 s timeout)");
+
+  // A document that keeps going past the cap is cut off at once instead of downloaded to the end (or the timeout).
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write("[" + " ".repeat(20_000)); // and never ends
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const t0 = Date.now();
+    const r = await getAuthorize(authorizeQuery(`http://127.0.0.1:${server.address().port}/big.json`, pkce().challenge));
+    assert.equal(r.status, 400);
+    assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

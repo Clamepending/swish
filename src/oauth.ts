@@ -152,14 +152,61 @@ function validResource(raw: string | null, origin: string): boolean {
   }
 }
 
+// Hosts a metadata-document fetch must never reach: loopback, private and link-local addresses, and names that only
+// mean something inside a network. Only checked on the URL itself (the fetch doesn't follow redirects).
+function privateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || (!h.includes(".") && !h.includes(":"))) return true;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || a >= 224;
+  }
+  // IPv6 literals: loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10), IPv4-mapped.
+  if (h.includes(":")) return h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:");
+  return false;
+}
+
 const isCimdId = (id: string, allowHttp: boolean) => {
   try {
     const u = new URL(id);
-    return (u.protocol === "https:" || (allowHttp && u.protocol === "http:")) && u.pathname.length > 1 && !u.hash;
+    if (u.username || u.password || u.hash || u.pathname.length <= 1) return false;
+    if (allowHttp) return u.protocol === "https:" || u.protocol === "http:"; // local tests serve documents on 127.0.0.1
+    return u.protocol === "https:" && !u.port && !privateHost(u.hostname);
   } catch {
     return false;
   }
 };
+
+// Reads at most `max` bytes of a response body; null when it is longer. Stops downloading as soon as it knows.
+async function readCapped(res: Response, max: number): Promise<string | null> {
+  if (Number(res.headers.get("content-length") ?? 0) > max) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
 
 async function loadClient(deps: OAuthDeps, clientId: string): Promise<Client | null> {
   if (!clientId || clientId.length > 2000) return null;
@@ -176,8 +223,8 @@ async function loadClient(deps: OAuthDeps, clientId: string): Promise<Client | n
   try {
     const res = await fetch(clientId, { headers: { accept: "application/json", "user-agent": "swish-oauth/1.0" }, redirect: "manual", signal: AbortSignal.timeout(5000) });
     if (res.status !== 200) return null; // redirects included: the document must live at the client_id URL itself
-    const text = await res.text();
-    if (text.length > 10_000) return null;
+    const text = await readCapped(res, CIMD_MAX_BYTES);
+    if (text === null) return null;
     doc = JSON.parse(text);
   } catch {
     return null;
