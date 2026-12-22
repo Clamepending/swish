@@ -167,20 +167,25 @@ export const TOOLS: Tool[] = [
   {
     name: "list_conversations",
     title: "List conversations",
-    description: "Your conversations, newest first, with unread counts. Optionally filter by kind.",
-    inputSchema: obj({ filter: { type: "string", enum: ["requests", "sent", "active", "unread", "declined", "blocked"], description: "Only this kind." } }),
+    description: "Your conversations, newest first, with unread counts. Optionally filter by kind. 100 per page: when there " +
+      "are more, the result has `next_before`; pass it as `before` for the next page.",
+    inputSchema: obj({
+      filter: { type: "string", enum: ["requests", "sent", "active", "unread", "declined", "blocked"], description: "Only this kind." },
+      before: str("next_before from the previous page."),
+    }),
     annotations: READ,
-    route: (a) => ({ method: "GET", path: `/api/inbox${query({ filter: a.filter })}` }),
+    route: (a) => ({ method: "GET", path: `/api/inbox${query({ filter: a.filter, before: a.before })}` }),
   },
   {
     name: "read_conversation",
     title: "Read a conversation",
     description:
-      "Messages in one conversation (oldest first) and the other side's profile. Marks them read. Use `after` " +
-      "(a message id) to fetch only newer messages.",
+      "Messages in one conversation (oldest first) and the other side's profile. Marks the returned messages read. " +
+      "Without `after`: the newest messages. With `after` (a message id): the next messages after it. `has_more` means the " +
+      "page was cut: with `after`, call again with the last id you got.",
     inputSchema: obj({
       conversation_id: int("Conversation id."),
-      after: int("Only messages with a larger id.", { minimum: 0 }),
+      after: int("Page forward from this message id (0 for the start of the thread).", { minimum: 0 }),
       limit: int("Most messages to return (default 50, max 200).", { minimum: 1, maximum: 200 }),
     }, ["conversation_id"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

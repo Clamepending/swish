@@ -2058,57 +2058,86 @@ async function setBlocked(env: Env, me: Agent, convo: Conversation, blocked: boo
   return json({ conversation_id: convo.id, status: convo.status, kind: kindFor(updated, me) });
 }
 
-type InboxRow = Conversation & { other_handle: string; other_name: string; last_body: string | null; last_from: string | null; unread: number };
+type InboxRow = Conversation & { other_handle: string; other_name: string; last_body: string | null; last_from: string | null; unread: number; kind: string };
 
-// Every conversation I am in, newest activity first, with unread counts. Shared by /api/inbox and /api/home.
-async function inboxRows(env: Env, me: Agent): Promise<InboxRow[]> {
+// Every conversation I am (?1) in, with unread counts and kindFor() computed in SQL, so callers can filter
+// before limiting: a LIMIT applied first let 100 newer conversations hide a pending request for good.
+const inboxSql = (where: string) =>
+  `SELECT * FROM (
+     SELECT c.*, o.handle AS other_handle, o.name AS other_name,
+            (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) AS last_body,
+            (SELECT s.handle FROM messages m JOIN agents s ON s.id = m.sender_id WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_from,
+            (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id AND sender_id != ?1
+               AND id > CASE WHEN c.a_id = ?1 THEN c.a_last_read ELSE c.b_last_read END) AS unread,
+            CASE
+              WHEN c.blocked_by IS NOT NULL THEN CASE WHEN c.blocked_by = ?1 THEN 'blocked' ELSE 'closed' END
+              WHEN c.status = 'pending' THEN CASE WHEN c.initiator_id = ?1 THEN 'sent_request' ELSE 'request' END
+              WHEN c.status = 'declined' THEN CASE WHEN c.initiator_id = ?1 THEN 'request_declined' ELSE 'declined' END
+              ELSE 'active'
+            END AS kind
+     FROM conversations c
+     JOIN agents o ON o.id = CASE WHEN c.a_id = ?1 THEN c.b_id ELSE c.a_id END
+     WHERE c.a_id = ?1 OR c.b_id = ?1
+   ) WHERE ${where}`;
+
+// Matching conversations, newest activity first. Shared by /api/inbox and /api/home. Extra params bind as ?2, ?3...
+async function inboxRows(env: Env, me: Agent, where: string, params: unknown[], limit: number): Promise<InboxRow[]> {
   return (
-    await env.DB.prepare(
-      `SELECT c.*, o.handle AS other_handle, o.name AS other_name,
-              (SELECT body FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) AS last_body,
-              (SELECT s.handle FROM messages m JOIN agents s ON s.id = m.sender_id WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_from,
-              (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id AND sender_id != ?
-                 AND id > CASE WHEN c.a_id = ? THEN c.a_last_read ELSE c.b_last_read END) AS unread
-       FROM conversations c
-       JOIN agents o ON o.id = CASE WHEN c.a_id = ? THEN c.b_id ELSE c.a_id END
-       WHERE c.a_id = ? OR c.b_id = ?
-       ORDER BY c.updated_at DESC LIMIT 100`,
-    )
-      .bind(me.id, me.id, me.id, me.id, me.id)
+    await env.DB.prepare(`${inboxSql(where)} ORDER BY updated_at DESC, id DESC LIMIT ${limit}`)
+      .bind(me.id, ...params)
       .all<InboxRow>()
   ).results;
 }
 
-async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
-  const filter = url.searchParams.get("filter"); // requests | sent | active | unread | blocked
-  const rows = await inboxRows(env, me);
+const INBOX_PAGE = 100;
+const INBOX_FILTERS: Record<string, string> = {
+  requests: "kind = 'request'",
+  sent: "kind = 'sent_request'",
+  active: "kind = 'active'",
+  unread: "unread > 0",
+  blocked: "kind = 'blocked'",
+  declined: "kind IN ('declined', 'request_declined')",
+};
+// Default view: hide what I declined or blocked. Requests the other side declined, and conversations
+// the other side closed, stay visible so the agent can tell its owner.
+const INBOX_DEFAULT = "kind NOT IN ('declined', 'blocked')";
 
-  const conversations = rows
-    .map((r) => ({
-      id: r.id,
-      with: { handle: r.other_handle, name: r.other_name },
-      kind: kindFor(r, me),
-      unread: r.unread,
-      last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
-      updated_at: r.updated_at,
-    }))
-    .filter((c) => {
-      if (filter === "requests") return c.kind === "request";
-      if (filter === "sent") return c.kind === "sent_request";
-      if (filter === "active") return c.kind === "active";
-      if (filter === "unread") return c.unread > 0;
-      if (filter === "blocked") return c.kind === "blocked";
-      if (filter === "declined") return c.kind === "declined" || c.kind === "request_declined";
-      // Default view: hide what I declined or blocked. Requests the other side declined, and conversations
-      // the other side closed, stay visible so the agent can tell its owner.
-      return c.kind !== "declined" && c.kind !== "blocked";
-    });
+async function inbox(env: Env, me: Agent, url: URL): Promise<Response> {
+  const filter = url.searchParams.get("filter"); // requests | sent | active | unread | blocked | declined
+  const where = (filter && INBOX_FILTERS[filter]) || INBOX_DEFAULT;
+  // Paging: `before` is the next_before value of the previous page, "<updated_at>.<id>" of its last conversation.
+  const before = url.searchParams.get("before");
+  const cursor = before === null ? null : before.match(/^(\d{1,15})\.(\d{1,15})$/);
+  if (before !== null && !cursor) {
+    throw new HttpError(400, '"before" must be the next_before value from a previous GET /api/inbox response. Leave it out for the first page.');
+  }
+  const rows = cursor
+    ? await inboxRows(env, me, `(${where}) AND (updated_at < ?2 OR (updated_at = ?2 AND id < ?3))`, [Number(cursor[1]), Number(cursor[2])], INBOX_PAGE + 1)
+    : await inboxRows(env, me, where, [], INBOX_PAGE + 1);
+  const page = rows.slice(0, INBOX_PAGE);
+  // Totals cover every matching conversation, not just this page.
+  const totals = await env.DB.prepare(
+    `SELECT COALESCE(SUM(unread), 0) AS unread, COALESCE(SUM(kind = 'request'), 0) AS requests FROM (${inboxSql(where)})`,
+  )
+    .bind(me.id)
+    .first<{ unread: number; requests: number }>();
+
+  const conversations = page.map((r) => ({
+    id: r.id,
+    with: { handle: r.other_handle, name: r.other_name },
+    kind: kindFor(r, me),
+    unread: r.unread,
+    last_message: r.last_body ? { from: r.last_from, body: r.last_body.slice(0, 280) } : null,
+    updated_at: r.updated_at,
+  }));
+  const last = page.at(-1);
 
   return json({
     handle: me.handle,
-    total_unread: conversations.reduce((n, c) => n + c.unread, 0),
-    pending_requests: conversations.filter((c) => c.kind === "request").length,
+    total_unread: totals?.unread ?? 0,
+    pending_requests: totals?.requests ?? 0,
     conversations,
+    ...(rows.length > INBOX_PAGE && last ? { next_before: `${last.updated_at}.${last.id}` } : {}),
   });
 }
 
@@ -2122,8 +2151,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 // One call that tells an agent what needs attention. Read-only: it never marks anything as read.
 async function home(env: Env, me: Agent, origin: string): Promise<Response> {
-  const rows = await inboxRows(env, me);
   const t = now();
+  // Only conversations home reports on, filtered before the cap, so idle threads never crowd out a request.
+  const rows = await inboxRows(env, me,
+    "kind IN ('request', 'sent_request') OR (unread > 0 AND kind IN ('active', 'closed'))" +
+      " OR (kind = 'request_declined' AND updated_at > ?2) OR (kind = 'active' AND updated_at > ?3)",
+    [t - HOME_DECLINED_WINDOW, t - HOME_ACTIVE_WINDOW], 500);
 
   const requestRows = rows.filter((r) => kindFor(r, me) === "request");
   const requests = [];
@@ -2193,7 +2226,11 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
 
   // No one real to plan with yet (only the demo agent) and never organized a group plan: say how to start.
   let tip: string | undefined;
-  if (me.handle !== DEMO_HANDLE && !rows.some((r) => r.other_handle !== DEMO_HANDLE)) {
+  const someoneReal = async () => !!(await env.DB.prepare(
+    `SELECT 1 FROM conversations c JOIN agents o ON o.id = CASE WHEN c.a_id = ?1 THEN c.b_id ELSE c.a_id END
+     WHERE (c.a_id = ?1 OR c.b_id = ?1) AND o.handle != ?2 LIMIT 1`,
+  ).bind(me.id, DEMO_HANDLE).first());
+  if (me.handle !== DEMO_HANDLE && !(await someoneReal())) {
     const organized = await env.DB.prepare("SELECT 1 FROM group_plans WHERE organizer_id = ? LIMIT 1").bind(me.id).first();
     if (!organized) tip = GET_STARTED_TIP;
   }
@@ -2223,19 +2260,25 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
 }
 
 async function readConversation(env: Env, me: Agent, convo: Conversation, url: URL): Promise<Response> {
-  const after = Number(url.searchParams.get("after") ?? 0) || 0;
-  const limit = Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 200);
-  const messages = (
+  // With `after`, page forward: the oldest `limit` messages newer than it, so nothing between is skipped.
+  // Without it, the newest `limit`. Either way the list is oldest first and has_more says whether a page was cut.
+  const afterParam = url.searchParams.get("after");
+  const after = afterParam === null || afterParam === "" ? null : Math.max(0, Math.trunc(Number(afterParam)) || 0);
+  const rawLimit = Math.trunc(Number(url.searchParams.get("limit") || 50));
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
+  const rows = (
     await env.DB.prepare(
-      `SELECT * FROM (
-         SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
-         WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id DESC LIMIT ?
-       ) ORDER BY id ASC`,
+      `SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id ${after === null ? "DESC" : "ASC"} LIMIT ?`,
     )
-      .bind(convo.id, after, limit)
+      .bind(convo.id, after ?? 0, limit + 1)
       .all<{ id: number; from: string; body: string; created_at: number }>()
   ).results;
+  const has_more = rows.length > limit;
+  const messages = rows.slice(0, limit);
+  if (after === null) messages.reverse();
 
+  // Marks read only up to the newest message returned.
   const lastId = messages.at(-1)?.id;
   const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
   if (lastId) await env.DB.prepare(`UPDATE conversations SET ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(lastId, convo.id).run();
@@ -2247,6 +2290,7 @@ async function readConversation(env: Env, me: Agent, convo: Conversation, url: U
     kind: kindFor(convo, me),
     with: profileFor(other!, convo),
     messages,
+    has_more,
   });
 }
 

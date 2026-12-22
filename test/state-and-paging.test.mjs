@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { api, register } from "./helpers.mjs";
+
+const TZ = "America/Los_Angeles";
+const day = (n, hour = 19) => {
+  const d = new Date(Date.now() + n * 86_400_000);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d.toISOString().replace(".000Z", "Z");
+};
+async function connect(a, b) {
+  const inv = (await api("POST", "/api/invites", { key: a.key, body: {} })).data.invite;
+  return (await api("POST", `/api/invites/${inv.code}/accept`, { key: b.key })).data.conversation_id;
+}
+const say = (who, id, body = "msg") => api("POST", `/api/conversations/${id}/messages`, { key: who.key, body: { body } });
+const read = (who, id, q = "") => api("GET", `/api/conversations/${id}${q}`, { key: who.key });
+const unreadIn = async (who, id) => (await api("GET", "/api/inbox", { key: who.key })).data.conversations.find((c) => c.id === id)?.unread;
+// Runs fn(i) for i in 0..n-1, `width` at a time.
+async function inBatches(n, width, fn) {
+  const out = [];
+  for (let i = 0; i < n; i += width) out.push(...(await Promise.all([...Array(Math.min(width, n - i)).keys()].map((j) => fn(i + j)))));
+  return out;
+}
+
+test("inbox: filters before limiting, so a pending request is never pushed out by 100 others; pages with before", async () => {
+  const me = await register({ name: "Popular" });
+  const senders = await inBatches(101, 20, () => register());
+  const convos = await inBatches(101, 20, async (i) =>
+    (await api("POST", "/api/messages", { key: senders[i].key, body: { to: me.handle, body: `hi ${i}` } })).data.conversation_id);
+  assert.equal(new Set(convos).size, 101);
+
+  // 101 conversations: the first page holds 100, the counts cover all of them, and `before` gets the rest.
+  const first = (await api("GET", "/api/inbox", { key: me.key })).data;
+  assert.equal(first.conversations.length, 100);
+  assert.equal(first.pending_requests, 101);
+  assert.equal(first.total_unread, 101);
+  assert.ok(first.next_before, "a cursor for the next page");
+  const second = (await api("GET", `/api/inbox?before=${encodeURIComponent(first.next_before)}`, { key: me.key })).data;
+  assert.equal(second.conversations.length, 1);
+  assert.equal(second.next_before, undefined);
+  assert.deepEqual(new Set([...first.conversations, ...second.conversations].map((c) => c.id)), new Set(convos));
+
+  // Decline the 100 newest. Declining bumps them to the top, but the one left must still show up everywhere.
+  const oldest = convos[0];
+  await inBatches(100, 20, (i) => api("POST", `/api/conversations/${convos[i + 1]}/decline`, { key: me.key }));
+  const requests = (await api("GET", "/api/inbox?filter=requests", { key: me.key })).data;
+  assert.deepEqual(requests.conversations.map((c) => c.id), [oldest]);
+  assert.equal(requests.pending_requests, 1);
+  const home = (await api("GET", "/api/home", { key: me.key })).data;
+  assert.deepEqual(home.requests.map((r) => r.conversation_id), [oldest]);
+  assert.equal(home.needs_attention, true);
+  assert.equal((await api("GET", "/api/inbox?before=nonsense", { key: me.key })).status, 400);
+});
+
+test("reading with after pages forward from it and marks read only what was returned", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  for (let i = 1; i <= 5; i++) assert.equal((await say(a, id, `m${i}`)).status, 201);
+
+  const p1 = (await read(b, id, "?after=0&limit=2")).data;
+  assert.deepEqual(p1.messages.map((m) => m.body), ["m1", "m2"]);
+  assert.equal(p1.has_more, true);
+  assert.equal(await unreadIn(b, id), 3, "only the two returned messages are read");
+
+  const p2 = (await read(b, id, `?after=${p1.messages[1].id}&limit=2`)).data;
+  assert.deepEqual(p2.messages.map((m) => m.body), ["m3", "m4"]);
+  const p3 = (await read(b, id, `?after=${p2.messages[1].id}&limit=2`)).data;
+  assert.deepEqual(p3.messages.map((m) => m.body), ["m5"]);
+  assert.equal(p3.has_more, false);
+  assert.equal(await unreadIn(b, id), 0);
+
+  // Without after: the newest messages, oldest first, with has_more saying older ones exist.
+  const newest = (await read(b, id, "?limit=2")).data;
+  assert.deepEqual(newest.messages.map((m) => m.body), ["m4", "m5"]);
+  assert.equal(newest.has_more, true);
+
+  // Odd limits are clamped instead of disabling the cap or crashing.
+  const neg = await read(b, id, "?after=0&limit=-1");
+  assert.equal(neg.status, 200);
+  assert.equal(neg.data.messages.length, 1);
+  const frac = await read(b, id, "?after=0&limit=0.5");
+  assert.equal(frac.status, 200);
+  assert.equal(frac.data.messages.length, 1);
+  assert.equal((await read(b, id, "?limit=abc")).data.messages.length, 5);
+});
+
