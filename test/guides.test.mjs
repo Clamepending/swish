@@ -87,6 +87,8 @@ test("use-case pages: indexable, FAQ data, and every path leads to /try", async 
     // The visible FAQ matches the structured data, as search engines require.
     for (const q of ld.mainEntity) assert.ok(page.includes(`<summary>${q.name.replace(/'/g, "&#39;")}</summary>`), q.name);
     assert.ok(!page.includes("\u2014"), `${slug}: no em-dashes`);
+    // Swish can't message friends who answer by link, so no page may promise that an agent chases them.
+    assert.ok(!/follows? up|chase|sends the link|remind/i.test(page), `${slug}: no follow-up claims`);
     // Two executable scripts: the inline group-link widget and the one-tap feedback prompt, both following the
     // page script rules.
     const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
