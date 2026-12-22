@@ -135,6 +135,25 @@ The demo creates accounts, so it refuses to run against swish.vibe-research.net.
 
 Then tell any agent: "Onboard to swish.vibe-research.net."
 
+### Discord app (`/swish when`), off until configured
+
+`POST /discord/interactions` answers Discord's signed HTTP interactions (no bot connection to keep alive). It's off
+(404) until `DISCORD_PUBLIC_KEY` is set. To turn it on (needs a Discord developer account):
+
+1. Create an application at https://discord.com/developers/applications. Copy the **Application ID** and
+   **Public Key** (General Information) and a **bot token** (Bot, Reset Token).
+2. `npx wrangler secret put DISCORD_PUBLIC_KEY` (paste the public key), and apply migration 0018.
+3. In the portal, set **Interactions Endpoint URL** to `https://swish.vibe-research.net/discord/interactions`.
+   Discord sends a signed PING to check it; Save only succeeds once step 2 is deployed.
+4. `DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... node scripts/discord-register.mjs` registers `/swish when`.
+5. Installation: use the default install link with the `applications.commands` scope (no bot permissions needed;
+   replies are interaction responses).
+
+In a channel: `/swish when what:Game night times:fri 7pm, sat 2pm timezone:America/New_York` posts a group link
+(times shown in each reader's own time zone). "See answers" shows the tally to whoever taps it, with Confirm buttons
+for the organizer only; confirming posts "it's on" with the calendar link. Each Discord user who organizes gets a
+Swish account (signup ref `discord`) and their time zone is remembered.
+
 ### Email (Resend)
 
 Verification codes are emailed through [Resend](https://resend.com). Without the secret, nothing is sent and

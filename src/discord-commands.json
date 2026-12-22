@@ -1,0 +1,36 @@
+[
+  {
+    "name": "swish",
+    "description": "Find a time with this group: one link, everyone taps what works",
+    "options": [
+      {
+        "type": 1,
+        "name": "when",
+        "description": "Post a link where everyone taps the times that work (no sign-up)",
+        "options": [
+          {
+            "type": 3,
+            "name": "what",
+            "description": "What you're planning, e.g. Game night",
+            "required": true,
+            "max_length": 120
+          },
+          {
+            "type": 3,
+            "name": "times",
+            "description": "Up to 5, e.g. fri 7pm, sat 2pm, sun 6:30pm",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "type": 3,
+            "name": "timezone",
+            "description": "Yours, e.g. America/New_York (remembered after the first time)",
+            "required": false,
+            "max_length": 64
+          }
+        ]
+      }
+    ]
+  }
+]
