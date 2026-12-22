@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, BASE } from "./helpers.mjs";
+import { api, BASE, MAIL_BASE, RESEND_URL, uniq } from "./helpers.mjs";
 
 // What a browser adds to fetches made by Swish's own pages (/try, the link widgets). Page scripts can't set it.
 const browser = { "sec-fetch-site": "same-origin" };
@@ -57,4 +57,87 @@ test("plans from an agent keep the agent wording, including a browser account an
   assert.match(html, /Max's AI agent is finding a time that works for everyone\./);
   // The marker is internal: it never shows in the owner's profile.
   assert.equal((await api("GET", "/api/me", { key: agentAcct.api_key })).data.agent.agent_used_at, undefined);
+});
+
+// Emails are sent after the response (waitUntil), so wait for them a moment.
+async function emailsTo(address, want = 1) {
+  let got = [];
+  for (let i = 0; i < 40; i++) {
+    got = (await (await fetch(`${RESEND_URL}/_sent`)).json()).filter((e) => e.to[0] === address);
+    if (got.length >= want) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return got;
+}
+
+test("the organizer can leave an email and hears when friends answer: fixed text, one per plan per hour, a stop link", { skip: !MAIL_BASE }, async () => {
+  const base = MAIL_BASE;
+  const address = `${uniq("org")}@example.com`;
+  const pia = await browserSignup("Pia <i>", { base });
+  const set = await api("PUT", "/api/me/notify-email", { base, key: pia.key, headers: browser, body: { email: address.toUpperCase() } });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.equal(set.data.notify_email, address);
+  assert.equal(set.data.emails_enabled, true);
+  const me = (await api("GET", "/api/me", { base, key: pia.key, headers: browser })).data.agent;
+  assert.equal(me.notify_email, address);
+  assert.equal(me.email, null, "not the profile email, so never shown to connected agents");
+  assert.equal(me.email_verified, false);
+  assert.equal(me.notify_token, undefined);
+  // Not searchable by exact address.
+  const other = (await api("POST", "/api/register", { base, body: { owner: { name: "Looker" } } })).data;
+  const found = await api("GET", `/api/agents?email=${encodeURIComponent(address)}`, { base, key: other.api_key });
+  assert.ok(!JSON.stringify(found.data).includes(pia.handle), JSON.stringify(found.data));
+
+  const g = (await makePlan(pia, browser, { title: "Secret <b>party</b>" }, base)).data.group_plan;
+  const token = tokenOf(g.guest_link);
+  const answer = (body) => api("POST", `/api/g/${token}/answer`, { base, body });
+  assert.equal((await answer({ name: "Mallory", available: [0], note: "click http://evil.example" })).status, 201);
+  const [e] = await emailsTo(address);
+  assert.ok(e, "an email was sent");
+  assert.equal(e.subject, `1 friend has answered your Swish plan #${g.id}`);
+  assert.ok(e.text.includes(g.guest_link) && e.html.includes(g.guest_link), "links to the organizer view");
+  const stop = e.text.match(/Stop these emails: (\S+)/)[1];
+  assert.match(stop, /\/stop-emails\/[0-9a-f]{32}$/);
+  const all = JSON.stringify(e);
+  for (const words of ["Mallory", "evil.example", "Secret", "party", "Pia"]) assert.ok(!all.includes(words), `no user-written text: ${words}`);
+
+  // More answers within the hour send nothing more.
+  assert.equal((await answer({ name: "Jo", available: [1] })).status, 201);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await emailsTo(address)).length, 1, "at most one email per plan per hour");
+
+  // A second plan gets its own email.
+  const g2 = (await makePlan(pia, browser, {}, base)).data.group_plan;
+  await api("POST", `/api/g/${tokenOf(g2.guest_link)}/answer`, { base, body: { name: "Ann", decline: true } });
+  assert.equal((await emailsTo(address, 2)).length, 2);
+
+  // The stop link shows a page with a button (a mail scanner opening the link changes nothing); the button stops them.
+  // (Links carry the worker's public origin; fetch the path from the test worker.)
+  const page = await fetch(base + new URL(stop).pathname, { headers: { accept: "text/html" } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Stop the emails/);
+  assert.equal((await api("GET", "/api/me", { base, key: pia.key, headers: browser })).data.agent.notify_email, address);
+  const stopped = await api("POST", `/api/stop-emails/${stop.split("/").pop()}`, { base });
+  assert.deepEqual(stopped.data, { stopped: true });
+  assert.equal((await api("GET", "/api/me", { base, key: pia.key, headers: browser })).data.agent.notify_email, null);
+  const g3 = (await makePlan(pia, browser, {}, base)).data.group_plan;
+  await api("POST", `/api/g/${tokenOf(g3.guest_link)}/answer`, { base, body: { name: "Ann", available: [0] } });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await emailsTo(address)).length, 2, "no email after stopping");
+});
+
+test("notify email: validated, removable by the owner, and offered on the link-ready panels", async () => {
+  const pia = await browserSignup("Pia");
+  assert.equal((await api("PUT", "/api/me/notify-email", { key: pia.key, headers: browser, body: { email: "nope" } })).status, 400);
+  assert.equal((await api("PUT", "/api/me/notify-email", { key: pia.key, headers: browser, body: {} })).status, 400);
+  assert.equal((await api("PUT", "/api/me/notify-email", { key: pia.key, headers: browser, body: { email: "a@example.com", x: 1 } })).status, 400);
+  assert.equal((await api("PUT", "/api/me/notify-email", { key: pia.key, headers: browser, body: { email: "a@example.com" } })).status, 200);
+  assert.equal((await api("DELETE", "/api/me/notify-email", { key: pia.key, headers: browser })).status, 200);
+  assert.equal((await api("GET", "/api/me", { key: pia.key, headers: browser })).data.agent.notify_email, null);
+  assert.equal((await api("POST", `/api/stop-emails/${"0".repeat(32)}`)).data.stopped, true, "same answer for an unknown token");
+  for (const [path, id] of [["/try", "t-email"], ["/plan/group-dinner", "w-email"]]) {
+    const html = await (await fetch(`${BASE}${path}`, { headers: { accept: "text/html" } })).text();
+    assert.ok(html.includes(`id="${id}"`) && html.includes("Email me when friends answer (optional)"), path);
+    assert.ok(html.includes('"/api/me/notify-email", { method: "PUT"'), path);
+  }
 });

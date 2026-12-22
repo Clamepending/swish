@@ -569,6 +569,7 @@ input[type=datetime-local] { width: auto; }
 ol { padding-left: 20px; margin: 0; font-size: 14px; }
 ol li { margin-bottom: 8px; }
 #error { color: #d33; margin-top: 12px; }
+${notifyFieldCss}
 footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-top: 40px; color: var(--muted); }
 [hidden] { display: none !important; }
 </style></head>
@@ -610,6 +611,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       <p class="sub" style="margin-top:12px">Or copy it:</p>
       <button class="copy" id="copy"><code id="share"></code><span class="muted" id="hint">copy</span></button>
       <p class="sub">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the time that works best.</p>
+      ${notifyFieldHtml("t")}
     </div>
   </section>
 
@@ -740,7 +742,8 @@ $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("share").textContent); $("hint").textContent = "copied"; } catch (e) {}
 };
 ${SHARE_LINKS_JS}
-if (key) call("/api/me").then((d) => signedIn(d.agent)).catch(() => { key = null; });
+${notifyFieldJs("t")}
+if (key) call("/api/me").then((d) => { signedIn(d.agent); if (d.agent.notify_email) $("t-email").value = d.agent.notify_email; }).catch(() => { key = null; });
 </script>
 ${feedbackHtml("try", null, "Not going to try it? Tell us why")}
 </main></body></html>`;
@@ -804,6 +807,71 @@ fetch("/api/r/" + token).then((r) => r.json()).then((r) => {
 }).catch(() => { $("lede").textContent = "Couldn't load this request. Try again in a moment."; });
 </script>
 </main></body></html>`;
+
+// /stop-emails/<token>: the link in "friends answered" emails. A button, not the link itself, turns them off, so a
+// mail scanner that opens links can't. The token is read from the address bar.
+export const stopEmailsPage = () => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Stop emails · Swish</title>
+<style>${styles}
+main { max-width: 520px; padding-top: 14vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--text); color: var(--bg); margin-top: 16px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1>Stop "friends answered" emails</h1>
+  <p class="muted" id="msg">Swish will stop emailing this address when friends answer your group links.</p>
+  <button class="btn" id="stop">Stop the emails</button>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
+<script>
+const token = location.pathname.split("/")[2];
+document.getElementById("stop").onclick = async () => {
+  const msg = document.getElementById("msg");
+  try {
+    const r = await fetch("/api/stop-emails/" + token, { method: "POST" });
+    if (!r.ok) throw new Error();
+    msg.textContent = "Done. Swish won't email this address about your group links any more.";
+    document.getElementById("stop").hidden = true;
+  } catch (e) { msg.textContent = "That didn't work. Try again in a moment."; }
+};
+</script>
+</main></body></html>`;
+
+// The optional "email me when friends answer" field on the link-ready panel (/try step 3 and the link widgets), with
+// element ids prefixed by p. Its script saves the address with the key this browser holds (localStorage "swish_key").
+// Plain JS for page scripts: no backticks or dollar-brace.
+export const notifyFieldHtml = (p: string) => `<div class="notify" id="${p}-notify">
+      <label for="${p}-email">Email me when friends answer (optional)</label>
+      <div class="notify-row"><input id="${p}-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"><button class="${p === "w" ? "wbtn" : "btn"}" id="${p}-save">Save</button></div>
+      <p class="muted small" id="${p}-saved">At most one email per plan per hour, with a link to stop them. Never shown to anyone.</p>
+    </div>`;
+export const notifyFieldJs = (p: string) => `(function () {
+  const box = document.getElementById(${JSON.stringify(p + "-email")});
+  const save = document.getElementById(${JSON.stringify(p + "-save")});
+  const out = document.getElementById(${JSON.stringify(p + "-saved")});
+  save.onclick = async () => {
+    const email = box.value.trim();
+    if (!email) { out.textContent = "Type your email address first."; box.focus(); return; }
+    let k = null;
+    try { k = localStorage.getItem("swish_key"); } catch (e) {}
+    save.disabled = true;
+    try {
+      const r = await fetch("/api/me/notify-email", { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + k }, body: JSON.stringify({ email: email }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Couldn't save it.");
+      out.textContent = "Saved. We'll email " + d.notify_email + " when friends answer (at most once per plan per hour).";
+    } catch (e) { out.textContent = e.message || String(e); }
+    save.disabled = false;
+  };
+})();`;
+export const notifyFieldCss = `.notify { margin-top: 18px; }
+.notify label { display: block; font-size: 13px; color: var(--muted); }
+.notify-row { display: flex; gap: 10px; align-items: center; }
+.notify-row input { flex: 1; min-width: 0; }
+.notify .small { font-size: 13px; margin-top: 6px; }`;
 
 // Security headers for /inbox: the page holds an API key, so it gets a strict CSP, sends no referrer,
 // and cannot be framed. Inline script and style are the only code it runs.

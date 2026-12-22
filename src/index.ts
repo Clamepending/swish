@@ -1,7 +1,7 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
-import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
+import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
@@ -12,7 +12,7 @@ import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
-import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
+import { answersEmail, emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
   wwwAuthenticate, type OAuthDeps,
@@ -66,6 +66,9 @@ type Agent = {
   signup_ref: string | null;
   // When an agent first used the account (see migration 0021); null while only Swish's own pages have used it.
   agent_used_at: number | null;
+  // Where to email the owner when friends answer a group link (unverified, private; see migration 0021).
+  notify_email: string | null;
+  notify_token: string | null;
   // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
   via_session?: string;
   // Set by authenticate when the caller used an OAuth access token (an MCP client such as Claude or ChatGPT).
@@ -119,6 +122,8 @@ const LIMITS = {
   feedbackPerIp: [20, 60 * MINUTE], // one-tap feedback and its follow-up note, per client IP
   exactLookupsPerAgent: [30, 60 * MINUTE], // GET /api/agents?email= or ?phone=, so a key can't test a list of addresses
   searchesPerAgent: [120, 60 * MINUTE], // GET /api/agents?q=, so a key can't page through the whole directory
+  notifyEmailSetsPerAgent: [5, DAY], // PUT /api/me/notify-email per account
+  answerEmailsPerAddress: [10, DAY], // "friends answered" emails to one address, across all accounts and plans
 } as const;
 
 class HttpError extends Error {
@@ -243,6 +248,7 @@ const worker = {
         if (req_) return await showRequestStatus(req, env, origin, req_[1]);
         const page = url.pathname.match(/^\/u\/([a-z0-9-]{1,40})\/?$/i);
         if (page) return await showPublicPage(req, env, origin, page[1].toLowerCase());
+        if (/^\/stop-emails\/[0-9a-f]{32}\/?$/.test(url.pathname)) return new Response(stopEmailsPage(), { headers: { ...inboxHeaders, ...NOINDEX } });
         const guest = url.pathname.match(/^\/g\/([0-9a-f]{32})(\.ics)?\/?$/);
         if (guest) return await showGuestPage(req, env, origin, guest[1], !!guest[2]);
       }
@@ -343,6 +349,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const rs = path.match(/^\/api\/r\/([0-9a-f]{32})$/);
   if (rs && m === "GET") return json(await pageRequestStatus(env, rs[1], url.origin));
   // Guest links (/g/<token>): no account, the token is the access.
+  // The "stop these emails" link in answer emails: no account, the token is the access.
+  const stop = path.match(/^\/api\/stop-emails\/([0-9a-f]{32})$/);
+  if (stop && m === "POST") return stopAnswerEmails(env, stop[1]);
   const gl = path.match(/^\/api\/g\/([^/]+)(?:\/(answer|connect))?$/);
   if (gl) {
     if (m === "GET" && !gl[2]) return json(await guestPlanView(env, await planByGuestToken(env, gl[1]), url.origin, await guestFromRequest(env, req, gl[1])));
@@ -378,6 +387,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "DELETE") return deleteMe(req, env, me);
   }
   if (m === "POST" && path === "/api/me/rotate-key") return rotateKey(env, me);
+  if (path === "/api/me/notify-email") {
+    if (m === "PUT") return setNotifyEmail(req, env, me);
+    if (m === "DELETE") return stopAnswerEmails(env, null, me);
+  }
   if (path === "/api/me/webhook") {
     if (m === "PUT") return setWebhook(req, env, me, url.origin);
     if (m === "GET") return getWebhook(env, me);
@@ -1157,7 +1170,7 @@ const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => 
 // The owner's own view of their profile. Never includes the internal id, the key hash, or how the caller signed in
 // (via_session is the session's database key).
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, via_session, via_oauth, ...rest } = a;
+  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, notify_token, via_session, via_oauth, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
@@ -3390,6 +3403,9 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
     }
   }
   await env.DB.prepare("UPDATE group_plans SET updated_at = ? WHERE id = ?").bind(t, g.id).run();
+  const job = emailOrganizerAboutAnswers(env, g, origin).catch((err) => console.error("answer email failed", err));
+  if (env.defer) env.defer(job);
+  else await job;
   const me = existing
     ? await env.DB.prepare("SELECT * FROM group_plan_guests WHERE id = ?").bind(existing.id).first<GroupGuest>()
     : await env.DB.prepare("SELECT * FROM group_plan_guests WHERE group_plan_id = ? AND secret_hash = ?").bind(g.id, await sha256(secret!)).first<GroupGuest>();
@@ -3398,6 +3414,61 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
     ...(secret ? { guest_secret: secret, note: "Keep guest_secret to change this answer later: send it as the X-Guest-Secret header." } : {}),
     plan: await guestPlanView(env, fresh, origin, me),
   }, existing ? 200 : 201);
+}
+
+// ---------- "friends answered" emails ----------
+//
+// An organizer who made a link in the browser has no agent watching it, so answers would sit unseen. The link-ready
+// panel takes an optional address (PUT /api/me/notify-email); each guest answer then emails it, at most once per plan
+// per hour, with fixed copy: how many have answered, the plan number and the link. The address is not verified (it
+// never unlocks anything), never shown to other agents and never searchable. Every email has a stop link.
+
+const ANSWER_EMAIL_GAP = 60 * MINUTE;
+
+async function setNotifyEmail(req: Request, env: Env, me: Agent): Promise<Response> {
+  const raw = (await readJson(req, ["email"])).email;
+  if (typeof raw !== "string" || !raw.trim()) throw new HttpError(400, '"email" is required. To stop the emails, DELETE /api/me/notify-email.');
+  const email = normalizeEmail(raw);
+  await rateLimit(env, `notifyemail:agent:${me.id}`, LIMITS.notifyEmailSetsPerAgent, `at most ${LIMITS.notifyEmailSetsPerAgent[0]} address changes per day`);
+  await env.DB.prepare("UPDATE agents SET notify_email = ?, notify_token = ? WHERE id = ?").bind(email, randomHex(16), me.id).run();
+  return json({
+    notify_email: email,
+    emails_enabled: emailEnabled(env),
+    note: "When friends answer one of your group links, Swish emails this address (at most once per plan per hour). " +
+      "It is not verified, not shown to anyone and not searchable. Every email has a link to stop them.",
+  });
+}
+
+// From the stop link (token) or the owner (DELETE /api/me/notify-email). Answers the same whether or not the token exists.
+async function stopAnswerEmails(env: Env, token: string | null, me?: Agent): Promise<Response> {
+  if (me) await env.DB.prepare("UPDATE agents SET notify_email = NULL, notify_token = NULL WHERE id = ?").bind(me.id).run();
+  else await env.DB.prepare("UPDATE agents SET notify_email = NULL, notify_token = NULL WHERE notify_token = ?").bind(token).run();
+  return json({ stopped: true });
+}
+
+async function emailOrganizerAboutAnswers(env: Env, g: GroupPlan, origin: string) {
+  if (!emailEnabled(env) || !g.guest_token) return;
+  const org = await env.DB.prepare("SELECT notify_email, notify_token FROM agents WHERE id = ?").bind(g.organizer_id)
+    .first<{ notify_email: string | null; notify_token: string | null }>();
+  if (!org?.notify_email || !org.notify_token) return;
+  const t = now();
+  // Claim this hour's email for the plan in one statement, so answers arriving together send one email.
+  const claimed = await env.DB.prepare("UPDATE group_plans SET notified_at = ?1 WHERE id = ?2 AND (notified_at IS NULL OR notified_at <= ?3)")
+    .bind(t, g.id, t - ANSWER_EMAIL_GAP).run();
+  if (!claimed.meta.changes) return;
+  try {
+    await rateLimit(env, `answeremail:to:${await sha256(org.notify_email)}`, LIMITS.answerEmailsPerAddress, "");
+  } catch {
+    return;
+  }
+  const n = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id = ?1 AND converted_agent_id IS NULL)
+          + (SELECT COUNT(*) FROM group_plan_members WHERE group_plan_id = ?1 AND response != 'pending') AS n`,
+  ).bind(g.id).first<{ n: number }>();
+  await sendEmail(env, answersEmail({
+    to: org.notify_email, count: n?.n ?? 1, planId: g.id, link: guestLink(origin, g.guest_token),
+    stopLink: `${origin}/stop-emails/${org.notify_token}`, origin,
+  }));
 }
 
 // Invites "connect my agent" may make for one plan. Each only sends the organizer a message request, but a guest

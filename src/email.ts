@@ -97,3 +97,27 @@ export function loginEmail(p: { to: string; link: string; handle: string; minute
     ], ignore),
   };
 }
+
+// To an organizer who left an address on the link-ready panel (/try or a link widget): friends answered their group
+// link. Only a count, the plan number and links: never the plan's title or anything a guest typed.
+export function answersEmail(p: { to: string; count: number; planId: number; link: string; stopLink: string; origin: string }): Email {
+  const host = new URL(p.origin).host;
+  const who = p.count === 1 ? "1 friend has" : `${p.count} friends have`;
+  const why = `You get this because this address was entered on ${host} to hear when friends answer a group link. ` +
+    "At most one email per plan per hour.";
+  return {
+    to: p.to,
+    subject: `${who} answered your Swish plan #${p.planId}`,
+    text:
+      `${who} answered plan #${p.planId} on ${host}.\n\n` +
+      `See the answers and confirm a time: ${p.link}\n` +
+      "(Open it in the browser where you made the link: that browser is signed in as the organizer.)\n\n" +
+      `${why}\nStop these emails: ${p.stopLink}\n`,
+    html: layout(`${who} answered plan #${p.planId}`, [
+      `<p>${esc(who)} answered your group plan #${p.planId} on ${esc(host)}.</p>`,
+      `<p style="margin:24px 0"><a href="${esc(p.link)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">See answers and confirm</a></p>`,
+      "<p>Open it in the browser where you made the link: that browser is signed in as the organizer.</p>",
+      `<p style="color:#8a8a8a;font-size:13px">Stop these emails: <a href="${esc(p.stopLink)}" style="color:#8a8a8a">${esc(p.stopLink)}</a></p>`,
+    ], why),
+  };
+}

@@ -1,7 +1,7 @@
 // Setup guides at /connect/<client>: plain, indexable pages that answer the searches people actually make
 // ("add an MCP server to ChatGPT", "Claude custom connector"), each ending in a working setup.
 // No scripts, no user data: everything here is constant text plus the origin.
-import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS } from "./pages";
+import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS, notifyFieldHtml, notifyFieldJs, notifyFieldCss } from "./pages";
 import { feedbackHtml } from "./feedback";
 
 type Guide = {
@@ -418,6 +418,7 @@ const widgetStyles = `
 .widget .wbtn:disabled { opacity: .5; }
 .widget .share { font-family: ui-monospace, monospace; font-size: 14px; background: var(--soft); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
 .widget .err { color: #c0392b; min-height: 1em; }
+${notifyFieldCss}
 `;
 
 function widget(u: UseCase): string {
@@ -444,6 +445,7 @@ function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "sat
       <div class="row"><button class="wbtn primary" id="w-native" hidden>Share…</button><a class="wbtn" id="w-wa" target="_blank" rel="noopener">WhatsApp</a><a class="wbtn" id="w-sms">Messages</a><button class="wbtn" id="w-copy">Copy</button></div>
       <div class="share" id="w-share"></div>
       <p class="muted">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the best time.</p>
+      ${notifyFieldHtml("w")}
     </div>
     <p class="err" id="w-error" role="alert"></p>
   </section>
@@ -477,7 +479,8 @@ async function call(path, body) {
   if (!r.ok) { const e = new Error(data.error || ("Something went wrong (" + r.status + ").")); e.status = r.status; throw e; }
   return data;
 }
-if (key) call("/api/me").then((d) => { $("w-name").value = d.agent.name; }).catch(() => { key = null; });
+if (key) call("/api/me").then((d) => { $("w-name").value = d.agent.name; if (d.agent.notify_email) $("w-email").value = d.agent.notify_email; }).catch(() => { key = null; });
+${notifyFieldJs("w")}
 $("w-make").onclick = async () => {
   const name = $("w-name").value.trim();
   const slots = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
