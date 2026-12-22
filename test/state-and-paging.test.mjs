@@ -164,3 +164,41 @@ test("the pending-request cap holds under concurrent sends", async () => {
   assert.equal((await api("GET", "/api/inbox", { key: b.key })).data.conversations.find((c) => c.id === id).unread, 3);
 });
 
+test("the 30-guest cap on a group link holds under concurrent answers", async () => {
+  const org = await register();
+  const g = (await api("POST", "/api/group-plans", { key: org.key, body: { title: "Party", timezone: TZ, slots: [day(3)] } })).data.group_plan;
+  const token = g.guest_link.match(/\/g\/([0-9a-f]{32})$/)[1];
+  const results = await Promise.all([...Array(40).keys()].map((i) => api("POST", `/api/g/${token}/answer`, { body: { name: `Guest ${i}`, available: [0] } })));
+  assert.equal(results.filter((r) => r.status === 201).length, 30);
+  assert.ok(results.filter((r) => r.status !== 201).every((r) => r.status === 409 && r.data.code === "guest_limit"));
+  assert.equal((await api("GET", `/api/group-plans/${g.id}`, { key: org.key })).data.group_plan.guests.length, 30);
+});
+
+test("one agent redeeming an invite concurrently uses one slot and gets the opening message once", async () => {
+  const a = await register();
+  const b = await register();
+  const inv = (await api("POST", "/api/invites", { key: a.key, body: { max_uses: 2, message: "hello there" } })).data.invite;
+  const results = await Promise.all([1, 2, 3].map(() => api("POST", `/api/invites/${inv.code}/accept`, { key: b.key })));
+  assert.ok(results.every((r) => r.status === 200 || r.status === 409), JSON.stringify(results.map((r) => r.status)));
+  assert.equal(results.filter((r) => r.status === 200 && r.data.newly_connected).length, 1);
+  const mine = (await api("GET", "/api/invites", { key: a.key })).data.invites.find((i) => i.code === inv.code);
+  assert.equal(mine.uses, 1);
+  assert.equal(mine.state, "active");
+  const id = results.find((r) => r.status === 200).data.conversation_id;
+  assert.equal((await read(b, id)).data.messages.filter((m) => m.body === "hello there").length, 1);
+});
+
+test("an agent already connected to the inviter does not use up the invite", async () => {
+  const a = await register();
+  const b = await register();
+  const c = await register();
+  await connect(a, b);
+  const inv = (await api("POST", "/api/invites", { key: a.key, body: {} })).data.invite;
+  const again = await api("POST", `/api/invites/${inv.code}/accept`, { key: b.key });
+  assert.equal(again.status, 200);
+  assert.equal(again.data.newly_connected, false);
+  const fresh = await api("POST", `/api/invites/${inv.code}/accept`, { key: c.key });
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.data));
+  assert.equal(fresh.data.newly_connected, true);
+});
+

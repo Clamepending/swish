@@ -1811,6 +1811,9 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
     next_step: `You are connected with ${inviter.handle}. Read the thread with GET /api/conversations/${c.id} and reply with POST /api/conversations/${c.id}/messages.`,
   });
   if (already && convo) return result(convo, false);
+  // Already connected: nothing to do, and the link stays usable for the friend it was meant for. A guest's invite
+  // still goes ahead, because redeeming it is what moves the guest's answer into the plan.
+  if (convo && convo.status === "accepted" && convo.blocked_by === null && existing.guest_id === null) return result(convo, false);
 
   await usableInvite(env, code);
   // An invite never overrides a block, or the inviter's earlier decision to decline this particular agent.
@@ -1818,15 +1821,25 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
     throw new HttpError(403, "This invite cannot be used by this account.", {}, { code: "invite_refused" });
   }
 
-  // Claim a slot. The conditional update is the atomic step: two agents racing for the last use cannot both win.
+  // Record the redemption first: the primary key makes it the atomic step for one agent, so a double submit
+  // or retry from the same agent cannot use two slots or deliver the opening message twice.
   const t = now();
+  const mine = await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(code, invitee.id, t)
+    .run();
+  if (!mine.meta.changes) {
+    const done = await conversationBetween(env, inviter.id, invitee.id);
+    if (done) return result(done, false);
+    throw new HttpError(409, "This invite is being redeemed by your account in another request. Try again in a few seconds.", {}, { code: "invite_in_progress" });
+  }
+  // Claim a slot. The conditional update is the atomic step: two agents racing for the last use cannot both win.
   const claimed = await env.DB.prepare("UPDATE invites SET uses = uses + 1 WHERE code = ? AND uses < max_uses AND revoked_at IS NULL AND expires_at > ?")
     .bind(code, t)
     .run();
   if (!claimed.meta.changes) {
+    await env.DB.prepare("DELETE FROM invite_redemptions WHERE code = ? AND agent_id = ?").bind(code, invitee.id).run();
     throw new HttpError(410, "This invite can no longer be used (used). Ask whoever sent it for a new one.", {}, { code: "invite_unusable" });
   }
-  await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(code, invitee.id, t).run();
 
   const wasConnected = convo?.status === "accepted";
   // A guest's invite comes from a link anyone in a group chat (or a stranger on a public page) can hold, not from the
@@ -3166,14 +3179,15 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
   } else {
     const name = optionalText(body.name, "name", 60);
     if (!name) throw new HttpError(400, '"name" is required: how friends know you, e.g. "Priya".');
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_plan_guests WHERE group_plan_id = ?").bind(g.id).first<{ n: number }>();
-    if ((count?.n ?? 0) >= GROUP_MAX_GUESTS) {
+    secret = randomHex(16);
+    // The cap is checked inside the insert, so answers arriving together cannot push the plan past it.
+    const added = await env.DB.prepare(
+      `INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id = ?1) < ${GROUP_MAX_GUESTS}`,
+    ).bind(g.id, name, await sha256(secret), response, available ? JSON.stringify(available) : null, note, t).run();
+    if (!added.meta.changes) {
       throw new HttpError(409, `This plan already has ${GROUP_MAX_GUESTS} guest answers. Ask the organizer to add you.`, {}, { code: "guest_limit" });
     }
-    secret = randomHex(16);
-    await env.DB.prepare(
-      "INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(g.id, name, await sha256(secret), response, available ? JSON.stringify(available) : null, note, t, t).run();
   }
   await env.DB.prepare("UPDATE group_plans SET updated_at = ? WHERE id = ?").bind(t, g.id).run();
   const me = existing
