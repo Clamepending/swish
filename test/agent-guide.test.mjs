@@ -94,6 +94,61 @@ test("unknown body fields are rejected with the closest known field", async () =
   assert.equal((await api("POST", "/api/invites", { key: a.key })).status, 201);
 });
 
+test("over MCP, the demo agent answers in the send_message result, in the owner's time zone", async () => {
+  const me = await register();
+  // The owner planned in Tokyo before: the demo proposes Tokyo evenings, even though an MCP call has no IP zone.
+  await api("POST", "/api/group-plans", { key: me.key, body: { title: "Lunch", timezone: "Asia/Tokyo", slots: [inDays(4)] } });
+  const r = await mcp("send_message", { to: "swish-demo", body: "Hi! Can we make a plan?" }, me.key);
+  assert.equal(r.isError, false);
+  const out = toolJson(r);
+  assert.equal(out.reply.from, "swish-demo");
+  assert.match(out.reply.body, /Plan #\d+ proposed/);
+  assert.equal(out.plan.status, "proposed");
+  assert.equal(out.plan.timezone, "Asia/Tokyo");
+  assert.match(out.plan.slots[0].local, /7:00\s?PM/);
+
+  // REST gets the same reply too.
+  const other = await register();
+  const sent = await api("POST", "/api/messages", { key: other.key, body: { to: "swish-demo", body: "hello" } });
+  assert.equal(sent.data.reply.from, "swish-demo");
+  assert.equal(sent.data.plan, undefined, "no plan unless asked");
+});
+
+test("get_calendar_file returns the .ics for 1:1 and group plans over MCP, and errors name tools, not REST routes", async () => {
+  const me = await register();
+  const sent = toolJson(await mcp("send_message", { to: "swish-demo", body: "plan dinner?" }, me.key));
+  const planId = sent.plan.id;
+
+  const early = await mcp("get_calendar_file", { plan_id: planId }, me.key);
+  assert.equal(early.isError, true);
+  assert.equal(toolJson(early).code, "plan_not_confirmed");
+
+  // The proposer can't accept its own plan; the hint names the tool to use instead.
+  const mine = toolJson(await mcp("propose_plan", { conversation_id: sent.conversation_id, title: "Tea", timezone: "UTC", slots: [inDays(5)] }, me.key));
+  const wrong = await mcp("respond_to_plan", { plan_id: mine.plan.id, action: "accept", slot: 0 }, me.key);
+  assert.equal(wrong.isError, true);
+  assert.match(toolJson(wrong).error, /the respond_to_plan \(plan_id \d+\) with action "cancel" tool/);
+  assert.doesNotMatch(toolJson(wrong).error, /\/api\//);
+
+  // The demo's plan was replaced by ours (now confirmed by the demo): fetch that one's calendar file.
+  const cal = await mcp("get_calendar_file", { plan_id: mine.plan.id }, me.key);
+  assert.equal(cal.isError, false);
+  assert.match(cal.content[0].text, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Tea/);
+  assert.equal(cal.content[1].type, "resource");
+  assert.equal(cal.content[1].resource.mimeType, "text/calendar");
+  assert.ok(cal.content[1].resource.uri.endsWith(`/api/plans/${mine.plan.id}.ics`));
+  assert.match(cal.content[1].resource.text, /^BEGIN:VCALENDAR/);
+
+  const g = (await api("POST", "/api/group-plans", { key: me.key, body: { title: "Picnic", timezone: "UTC", slots: [inDays(6)] } })).data.group_plan;
+  await api("POST", `/api/group-plans/${g.id}/confirm`, { key: me.key, body: { slot: 0 } });
+  const gcal = await mcp("get_calendar_file", { group_plan_id: g.id }, me.key);
+  assert.equal(gcal.isError, false);
+  assert.match(gcal.content[1].resource.text, /SUMMARY:Picnic/);
+
+  const both = await mcp("get_calendar_file", { plan_id: 1, group_plan_id: 1 }, me.key);
+  assert.equal(both.isError, true);
+});
+
 test("robots.txt lets user-initiated fetchers open invite and guest links, which stay out of search", async () => {
   const robots = (await api("GET", "/robots.txt")).data;
   assert.match(robots, /^Allow: \/i\/$/m);

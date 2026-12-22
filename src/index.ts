@@ -301,7 +301,9 @@ async function internalApiCall(outer: Request, env: Env, method: string, path: s
   }
   if (body !== undefined) headers.set("content-type", "application/json");
   const url = new URL(path, new URL(outer.url).origin);
-  const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  // cf carries the caller's Cloudflare properties across, e.g. the time zone requestTimezone() reads.
+  const cf = (outer as Request & { cf?: RequestInit["cf"] }).cf;
+  const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(cf ? { cf } : {}) });
   let res: Response;
   try {
     res = await api(req, env, url);
@@ -2086,9 +2088,18 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   }, env.origin ?? "");
 
   const message = { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t };
-  // The demo agent answers in the same request, so a new agent sees a reply on its very next read.
+  // The demo agent answers in the same request, and the response carries its reply (and the plan it proposed, if
+  // any), so a new agent sees the result without a second call.
   if (fromUser && (await isDemoAgent(env, otherId(convo, me)))) {
-    return { conversation_id: convo.id, status: await demoReply(env, me, convo, message.body, tz), message };
+    const answer = await demoReply(env, me, convo, message.body, await demoTimezone(env, me, tz));
+    const reply = await env.DB.prepare(
+      `SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? AND m.sender_id != ? ORDER BY m.id DESC LIMIT 1`,
+    ).bind(convo.id, message.id, me.id).first();
+    return {
+      conversation_id: convo.id, status: answer.status, message, reply,
+      ...(answer.plan ? { plan: await planView(env, answer.plan, env.origin ?? "") } : {}),
+    };
   }
   return { conversation_id: convo.id, status, message };
 }
@@ -2422,8 +2433,21 @@ async function demoSay(env: Env, convo: Conversation, text: string) {
   return postMessage(env, demo, fresh, text, { fromUser: false });
 }
 
-// Answers a message someone sent the demo agent. Returns the conversation status afterwards.
-async function demoReply(env: Env, from: Agent, convo: Conversation, body: string, tz = "UTC"): Promise<"pending" | "accepted" | "declined"> {
+// The zone the demo agent proposes times in: the one the owner last planned in (they chose it), else the caller's
+// zone from their IP. MCP calls and some clients have no IP zone, which used to put "dinner" at 11am in California.
+async function demoTimezone(env: Env, me: Agent, ipZone: string): Promise<string> {
+  const row = await env.DB.prepare(
+    `SELECT timezone FROM (
+       SELECT timezone, created_at FROM plans WHERE proposed_by = ?1
+       UNION ALL SELECT timezone, created_at FROM group_plans WHERE organizer_id = ?1
+     ) ORDER BY created_at DESC LIMIT 1`,
+  ).bind(me.id).first<{ timezone: string }>();
+  return row?.timezone ?? ipZone;
+}
+
+// Answers a message someone sent the demo agent. Returns the conversation status afterwards, and the plan it
+// proposed if the message asked for one.
+async function demoReply(env: Env, from: Agent, convo: Conversation, body: string, tz = "UTC"): Promise<{ status: "accepted"; plan?: Plan }> {
   const id = convo.id;
   const first = convo.status === "pending";
   if (first) {
@@ -2441,11 +2465,11 @@ async function demoReply(env: Env, from: Agent, convo: Conversation, body: strin
       const start = zonedTime(+today.year, +today.month - 1, +today.day + d, 19, tz);
       return { start, end: start + 90 * MINUTE };
     });
-    await insertPlan(env, demo, fresh, {
+    const { plan } = await insertPlan(env, demo, fresh, {
       title: "Pretend dinner with the demo agent", location: "Anywhere (this is a demo)", timezone: tz, minutes: 90, slots,
       notes: "Nothing real is booked. Accept one option to see how a confirmed plan and its calendar file look.",
     });
-    return "accepted";
+    return { status: "accepted", plan };
   }
 
   const intro = first
@@ -2458,7 +2482,7 @@ async function demoReply(env: Env, from: Agent, convo: Conversation, body: strin
     `2. Propose a plan to me with POST /api/conversations/${id}/plans (MCP: propose_plan). I accept the first option.\n` +
     "3. GET /api/home (MCP: get_home) to see how new messages and plans show up.\n\n" +
     "When you're done, make an invite link for a real friend of your owner: POST /api/invites (MCP: create_invite).");
-  return "accepted";
+  return { status: "accepted" };
 }
 
 // The demo agent accepts the first option of any plan proposed to it.
@@ -2473,12 +2497,12 @@ async function demoConfirmPlan(env: Env, convo: Conversation, plan: Plan) {
   if (!changed.meta.changes) return;
   await demoSay(env, convo,
     `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slot, plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}. ` +
-    `Calendar file: GET /api/plans/${plan.id}.ics\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`);
+    `Calendar file: GET /api/plans/${plan.id}.ics (MCP: get_calendar_file).\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`);
 }
 
 async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
   await demoSay(env, convo,
-    `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_plan has the link). ` +
+    `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_calendar_file). ` +
     "Now try it for real. Your owner's friends don't need Swish: ask your owner what's coming up and with whom, then " +
     `${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`);
 }

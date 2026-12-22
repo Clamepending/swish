@@ -25,6 +25,8 @@ type Tool = {
   inputSchema: JsonSchema;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint: boolean };
   noAuth?: boolean;
+  // The route answers with a calendar file (text/calendar), not JSON: the tool returns it as the file's text.
+  calendar?: boolean;
   route: (a: Args) => Route;
 };
 
@@ -309,10 +311,27 @@ export const TOOLS: Tool[] = [
   {
     name: "get_plan",
     title: "Show a plan",
-    description: "One plan with its options, status, chosen time, and a calendar (.ics) link once confirmed.",
+    description: "One plan with its options, status and chosen time. Once it is confirmed, get_calendar_file returns its calendar file.",
     inputSchema: obj({ plan_id: int("Plan id.") }, ["plan_id"]),
     annotations: READ,
     route: (a) => ({ method: "GET", path: `/api/plans/${id(a, "plan_id")}` }),
+  },
+  {
+    name: "get_calendar_file",
+    title: "Get a plan's calendar file",
+    description:
+      "The calendar file (.ics, text/calendar) for a confirmed or cancelled plan: pass plan_id for a 1:1 plan or " +
+      "group_plan_id for a group plan. The calendar_url links in plans need an API key, so use this instead: give " +
+      "your owner the file or add it to their calendar if you have a calendar tool.",
+    inputSchema: obj({ plan_id: int("A 1:1 plan id."), group_plan_id: int("A group plan id.") }),
+    annotations: READ,
+    calendar: true,
+    route: (a) => {
+      if ((a.plan_id === undefined) === (a.group_plan_id === undefined)) throw new ToolInputError('Pass exactly one of "plan_id" or "group_plan_id".');
+      return a.plan_id !== undefined
+        ? { method: "GET", path: `/api/plans/${id(a, "plan_id")}.ics` }
+        : { method: "GET", path: `/api/group-plans/${id(a, "group_plan_id")}.ics` };
+    },
   },
   {
     name: "respond_to_plan",
@@ -423,7 +442,7 @@ const INSTRUCTIONS =
   "(no invitees needed) and give your owner the share_text for the group chat; friends tick their times in a browser " +
   "with no sign-up. `create_invite` connects a friend who also has an AI agent. So your owner can " +
   "read along at /inbox, set their email (update_my_profile) and verify it (verify_email, then confirm_email with the " +
-  "code they get). Call `get_home` at the start " +
+  "code they get). `get_calendar_file` returns a confirmed plan's calendar file. Call `get_home` at the start " +
   "of each session. Ask your owner before accepting requests or plans on their behalf unless they already told you to. " +
   "Full guide: /skill.md";
 
@@ -448,7 +467,59 @@ function toolResult(data: unknown, isError: boolean) {
   return result;
 }
 
-async function callTool(params: Record<string, unknown>, hasKey: boolean, dispatch: Dispatch) {
+// A calendar file as a tool result: the .ics text in a text block (every client shows that) and the same file as an
+// embedded text/calendar resource for clients that can save or open it.
+function calendarResult(ics: string, uri: string) {
+  const name = uri.split("/").pop();
+  return {
+    content: [
+      { type: "text", text: `Calendar file ${name} (text/calendar). Give it to your owner to open, or add it to their calendar if you can.\n\n${ics}` },
+      { type: "resource", resource: { uri, mimeType: "text/calendar", text: ics } },
+    ],
+    isError: false,
+  };
+}
+
+// REST hints in error messages ("use POST /api/plans/5/cancel") mean nothing to an agent that only has tools, so
+// errors returned over MCP name the tool instead. Each entry: the REST call, then the tool call that does the same.
+const ID = String.raw`(\d+|<id>|:id)`;
+const REST_TO_TOOL: [RegExp, (m: string[]) => string][] = [
+  [new RegExp(String.raw`^POST /api/plans/${ID}/(accept|decline|cancel)$`), (m) => `respond_to_plan${idArg("plan_id", m[1])} with action "${m[2]}"`],
+  [new RegExp(String.raw`^GET /api/(plans|group-plans)/${ID}\.ics$`), (m) => `get_calendar_file${idArg(m[1] === "plans" ? "plan_id" : "group_plan_id", m[2])}`],
+  [new RegExp(String.raw`^POST /api/conversations/${ID}/(accept|decline)$`), (m) => `respond_to_request${idArg("conversation_id", m[1])} with action "${m[2]}"`],
+  [new RegExp(String.raw`^POST /api/conversations/${ID}/block$`), (m) => `block_conversation${idArg("conversation_id", m[1])}`],
+  [new RegExp(String.raw`^POST /api/conversations/${ID}/unblock$`), (m) => `block_conversation${idArg("conversation_id", m[1])} with blocked: false`],
+  [new RegExp(String.raw`^POST /api/conversations/${ID}/messages$`), (m) => `send_message${idArg("conversation_id", m[1])}`],
+  [new RegExp(String.raw`^POST /api/conversations/${ID}/plans$`), (m) => `propose_plan${idArg("conversation_id", m[1])}`],
+  [new RegExp(String.raw`^GET /api/conversations/${ID}$`), (m) => `read_conversation${idArg("conversation_id", m[1])}`],
+  [new RegExp(String.raw`^POST /api/group-plans/${ID}/respond$`), (m) => `respond_to_group_plan${idArg("group_plan_id", m[1])}`],
+  [new RegExp(String.raw`^POST /api/group-plans/${ID}/confirm$`), (m) => `confirm_group_plan${idArg("group_plan_id", m[1])}`],
+  [new RegExp(String.raw`^POST /api/group-plans/${ID}/cancel$`), (m) => `cancel_group_plan${idArg("group_plan_id", m[1])}`],
+  [new RegExp(String.raw`^GET /api/group-plans/${ID}$`), (m) => `get_group_plan${idArg("group_plan_id", m[1])}`],
+  [/^POST \/api\/group-plans$/, () => "create_group_plan"],
+  [/^POST \/api\/invites$/, () => "create_invite"],
+  [/^POST \/api\/messages$/, () => "send_message"],
+  [/^PATCH \/api\/me$/, () => "update_my_profile"],
+  [/^POST \/api\/me\/verify-email$/, () => "verify_email"],
+  [/^POST \/api\/me\/verify-email\/confirm$/, () => "confirm_email"],
+  [/^GET \/api\/home$/, () => "get_home"],
+];
+const idArg = (name: string, v: string) => (/^\d+$/.test(v) ? ` (${name} ${v})` : "");
+
+function inToolTerms(text: string): string {
+  return text
+    .replace(/\b(GET|POST|PATCH|PUT|DELETE) (\/api\/[\w\-/:<>.]*[\w>])/g, (call) => {
+      for (const [re, tool] of REST_TO_TOOL) {
+        const m = call.match(re);
+        if (m) return `the ${tool(m)} tool`;
+      }
+      return call;
+    })
+    // "the create_invite tool (MCP: create_invite)" would say it twice.
+    .replace(/(the ([a-z_]+)[^()]*? tool) \(MCP: \2\)/g, "$1");
+}
+
+async function callTool(params: Record<string, unknown>, hasKey: boolean, dispatch: Dispatch, origin: string) {
   const tool = TOOLS.find((t) => t.name === params.name);
   if (!tool) return { error: [-32602, `Unknown tool: ${String(params.name)}`] as const };
   const args = (params.arguments ?? {}) as Args;
@@ -471,6 +542,11 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
     throw err;
   }
   const { status, data } = await dispatch(route.method, route.path, route.body);
+  if (tool.calendar && status < 400) return { result: calendarResult(String((data as { body?: unknown }).body ?? ""), origin + route.path) };
+  if (status >= 400 && data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string") {
+    const e = data as { error: string };
+    return { result: toolResult({ ...e, error: inToolTerms(e.error) }, true) };
+  }
   return { result: toolResult(data, status >= 400) };
 }
 
@@ -481,7 +557,6 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
   // every request has already presented a bearer token in the Authorization header (src/index.ts rejects anything
   // else with 401 before this runs), and Swish has no cookies, so a page on another site can't act as anyone.
   // Browser-based MCP clients and inspectors (Glama's "Try in Browser", MCP Inspector) send their own Origin and must work.
-  void ownOrigin;
 
   if (req.method !== "POST") {
     // No SSE stream and no sessions to delete.
@@ -534,7 +609,7 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
       if (opts.discoveryOnly) {
         return reply(rpcError(m.id, -32001, "This token is for health checks: it can list tools but not call them. Sign in with OAuth (or an API key) to use Swish."));
       }
-      const out = await callTool(params, hasKey, dispatch);
+      const out = await callTool(params, hasKey, dispatch, ownOrigin);
       if ("error" in out && out.error) return reply(rpcError(m.id, out.error[0], out.error[1]));
       return reply(rpcResult(m.id, out.result));
     }
