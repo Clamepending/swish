@@ -12,6 +12,7 @@ import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
+import { homeLinkMaker } from "./guides";
 import { emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
@@ -215,7 +216,7 @@ const worker = {
           if (!wantsHtml(req)) {
             return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
           }
-          return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
+          return new Response(landingPage(origin, homeLinkMaker()), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
         }
         if (url.pathname === "/openapi.json") return json(openApiDocument(origin));
         if (url.pathname === "/heartbeat.md") {
