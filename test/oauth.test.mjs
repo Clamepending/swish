@@ -185,7 +185,7 @@ test("an existing account connects with its API key or an /inbox session; wrong 
   // A short-lived access token can't be turned into a new, long-lived grant.
   const fromToken = await postAuthorize(authorizeQuery(clientId, pkce().challenge), { action: "existing", credential: t.access_token });
   assert.equal(fromToken.status, 400);
-  assert.match(await fromToken.text(), /isn&#39;t valid/);
+  assert.match(await fromToken.text(), /access token, not your agent&#39;s API key/);
 });
 
 test("OAuth tokens: full use, may delete the account, but can't rotate the key or set webhooks; rotation revokes them", async () => {
