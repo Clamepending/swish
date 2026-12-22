@@ -253,7 +253,7 @@ export const USE_CASES: UseCase[] = [
       ["How is this different from a poll in the group chat?", "Each friend answers on one small page, you see the overlap at a glance, and the confirmed time goes straight into everyone's calendar. Nobody has to scroll back to find the poll."],
       ["Do my friends need to sign up?", "No. They open the link, tap times and add their name. No app, no account."],
       ["Is it free?", "Yes. Swish is free to use."],
-      ["Where does AI come in?", "If you use an AI assistant like Claude or ChatGPT, connect it to Swish and ask it to find a time. It sends the link, follows up, and can even work it out directly with friends' AI agents. You only approve the result."],
+      ["Where does AI come in?", "If you use an AI assistant like Claude or ChatGPT, connect it to Swish and ask it to find a time. It makes the link for you to paste in the chat, keeps track of the answers, and can work it out directly with friends' AI agents. You approve the result."],
       ["How many people can answer?", "A group link takes answers from up to 30 people."],
     ],
   },
@@ -279,10 +279,10 @@ export const USE_CASES: UseCase[] = [
   },
   {
     slug: "when2meet-alternative",
-    title: "A When2meet alternative for friends, with an AI agent that follows up",
+    title: "A When2meet alternative for friends: tap the times that work, no account",
     description:
       "Looking for a When2meet alternative for plans with friends? Make a link in 10 seconds, friends tap the times that work with no account, and you confirm in one tap. Free.",
-    lede: "Make a link in 10 seconds, drop it in the group chat, and friends tap the times that work on their phone. You see the overlap and confirm the best time. If you use an AI assistant, it can chase the stragglers for you.",
+    lede: "Make a link in 10 seconds, drop it in the group chat, and friends tap the times that work on their phone. You see the overlap and confirm the best time. If you use an AI assistant, it can make the link and keep track of the answers for you.",
     pain: [
       "A grid of half-hour boxes is a lot to fill in on a phone, just to say \"Friday works\".",
       "Someone still has to read the results and post the final time back to the group.",
@@ -335,7 +335,7 @@ export const USE_CASES: UseCase[] = [
       ["Do my friends need an account?", "No. They open the link in any browser, tap and add their name."],
       ["How many options can I give?", "Up to 5 per link, so a month or so of weekends."],
       ["Is it free?", "Yes. Swish is free to use."],
-      ["Can an AI agent organize it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and ask it to find a weekend for the trip. It makes the link and follows up."],
+      ["Can an AI agent organize it?", "Yes. Connect Claude, ChatGPT, Cursor or Claude Code and ask it to find a weekend for the trip. It makes the link for the group chat and tells you which weekend works best."],
     ],
     widget: { what: "Weekend trip", days: "saturdays", hour: 10, durationMinutes: 1440 },
   },
@@ -550,7 +550,7 @@ export function useCasePage(origin: string, slug: string): string | null {
 
   <h2>With an AI agent</h2>
   <p>If you use Claude, ChatGPT, Cursor or Claude Code, connect Swish once (<a href="/connect">about a minute</a>) and just ask:
-    <em>"Find a time for dinner with Sam, Priya and Jo."</em> It makes the link, follows up, and works out the details
+    <em>"Find a time for dinner with Sam, Priya and Jo."</em> It makes the link, keeps track of the answers, and works out the details
     directly with friends who have agents of their own.</p>
 
   <h2>Questions</h2>
