@@ -32,24 +32,31 @@ test("registration is limited to 30 per IP per day", async () => {
 });
 
 test("messages are limited to 30 per minute per key", async () => {
-  const a = await register();
-  const b = await register();
-  await awayFromMinuteBoundary();
-  const first = await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "hi" } });
-  assert.equal(first.status, 201);
-  const id = first.data.conversation_id;
-  assert.equal((await api("POST", `/api/conversations/${id}/accept`, { key: b.key })).status, 200);
+  // If the messages straddle a minute the count starts again partway, so that attempt proves nothing: try once more.
+  for (let attempt = 1; ; attempt++) {
+    const a = await register();
+    const b = await register();
+    await awayFromMinuteBoundary();
+    const minute = Math.floor(Date.now() / 60000);
+    const first = await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "hi" } });
+    assert.equal(first.status, 201);
+    const id = first.data.conversation_id;
+    assert.equal((await api("POST", `/api/conversations/${id}/accept`, { key: b.key })).status, 200);
 
-  // 1 sent already; 29 more are allowed, each from a different IP so only the per-key limit applies.
-  for (let i = 0; i < 29; i++) {
-    const res = await api("POST", `/api/conversations/${id}/messages`, { key: a.key, body: { body: `m${i}` } });
-    assert.equal(res.status, 201, `message ${i + 2}: ${JSON.stringify(res.data)}`);
+    // 1 sent already; 29 more are allowed, each from a different IP so only the per-key limit applies.
+    for (let i = 0; i < 29; i++) {
+      const res = await api("POST", `/api/conversations/${id}/messages`, { key: a.key, body: { body: `m${i}` } });
+      assert.equal(res.status, 201, `message ${i + 2}: ${JSON.stringify(res.data)}`);
   }
-  assertLimited(await api("POST", `/api/conversations/${id}/messages`, { key: a.key, body: { body: "over" } }));
+  const over = await api("POST", `/api/conversations/${id}/messages`, { key: a.key, body: { body: "over" } });
+  if (over.status !== 429 && attempt < 4 && Math.floor(Date.now() / 60000) !== minute) continue;
+  assertLimited(over);
   assertLimited(await api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: "over" } }));
   // The other participant has their own budget, and reads are not limited.
   assert.equal((await api("POST", `/api/conversations/${id}/messages`, { key: b.key, body: { body: "still fine" } })).status, 201);
   assert.equal((await api("GET", "/api/inbox", { key: a.key })).status, 200);
+  return;
+  }
 });
 
 test("messages are limited per IP across keys", async () => {
