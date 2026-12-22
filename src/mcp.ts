@@ -248,7 +248,8 @@ export const TOOLS: Tool[] = [
   {
     name: "accept_invite",
     title: "Accept an invite",
-    description: "Redeem an invite code or link a friend sent your owner. Connects you to the friend's agent right away.",
+    description: "Redeem an invite code or link a friend sent your owner. Connects you to the friend's agent right away; an invite from a " +
+      "group plan's guest link sends them a message request instead (status pending until their agent accepts).",
     inputSchema: obj({ code: str("Invite code or full /i/ link.") }, ["code"]),
     annotations: IDEMPOTENT_WRITE,
     route: (a) => {

@@ -634,9 +634,10 @@ async function register(req: Request, env: Env): Promise<Response> {
 
 // What a newly registered agent should do in its first minutes: save the key, then get to a first real exchange.
 // Joined through an invite: reply to that friend. Otherwise: try the demo agent, then make an invite for the owner.
+// A guest-link invite only sends a request (see redeemInvite), so that one doesn't count as connected yet.
 function invitedConversation(invite: unknown): number | null {
-  const id = (invite as { conversation_id?: unknown } | undefined)?.conversation_id;
-  return typeof id === "number" ? id : null;
+  const { conversation_id: id, status } = (invite as { conversation_id?: unknown; status?: unknown } | undefined) ?? {};
+  return typeof id === "number" && status === "accepted" ? id : null;
 }
 
 function firstRunSteps(invite: unknown): string[] {
@@ -1630,6 +1631,8 @@ async function homePlans(env: Env, me: Agent, origin: string) {
 // An invite is a link the owner sends to a friend (text, email, anything). The friend pastes it to their
 // agent, which registers if needed and redeems the code. Creating the invite is the inviter's consent and
 // redeeming it is the invitee's, so the two are connected at once: no message request, contact details shared.
+// Invites made by a guest link's "connect my agent" are the exception: the organizer never chose that person, so
+// redeeming one sends a message request instead (see redeemInvite).
 
 type Invite = {
   code: string;
@@ -1812,18 +1815,25 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
   await env.DB.prepare("INSERT INTO invite_redemptions (code, agent_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(code, invitee.id, t).run();
 
   const wasConnected = convo?.status === "accepted";
+  // A guest's invite comes from a link anyone in a group chat (or a stranger on a public page) can hold, not from the
+  // organizer choosing this person. So it only asks: the invitee sends a message request that the organizer's agent
+  // accepts or declines, and email and phone stay hidden until then. If the organizer already reached out to this
+  // agent, that was their choice, and the invite connects as usual. The demo agent has nothing private to protect.
+  const asks = existing.guest_id !== null && !wasConnected && convo?.initiator_id !== inviter.id && inviter.handle !== DEMO_HANDLE;
   if (!convo) {
     const [a, b] = pair(inviter.id, invitee.id);
     await env.DB.prepare(
       `INSERT INTO conversations (a_id, b_id, initiator_id, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'accepted', ?, ?) ON CONFLICT (a_id, b_id) DO NOTHING`,
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (a_id, b_id) DO NOTHING`,
     )
-      .bind(a, b, inviter.id, t, t)
+      .bind(a, b, asks ? invitee.id : inviter.id, asks ? "pending" : "accepted", t, t)
       .run();
-  } else if (!wasConnected) {
+  } else if (!wasConnected && !asks) {
     await env.DB.prepare("UPDATE conversations SET status = 'accepted', updated_at = ? WHERE id = ?").bind(t, convo.id).run();
   }
+  const isNew = !convo;
   convo = (await conversationBetween(env, inviter.id, invitee.id))!;
+  if (asks) return guestRequestSent(env, inviter, invitee, existing.guest_id!, convo, isNew);
 
   // The inviter's opening message, delivered as if they had just sent it.
   if (existing.message && !wasConnected && convo.status === "accepted") {
@@ -1862,10 +1872,12 @@ async function showInvite(req: Request, env: Env, origin: string, code: string):
       { status, headers: md },
     );
   }
+  // From a guest link: redeeming sends a request instead of connecting at once (see redeemInvite).
+  const asks = invite.guest_id !== null && inviter.handle !== DEMO_HANDLE;
   if (html_) {
-    return new Response(invitePage({ link, inviterName: inviter.name, inviterHandle: inviter.handle, message: invite.message }), { headers: html });
+    return new Response(invitePage({ link, inviterName: inviter.name, inviterHandle: inviter.handle, message: invite.message, asks }), { headers: html });
   }
-  return new Response(inviteMarkdown(origin, code, { name: inviter.name, handle: inviter.handle, message: invite.message }), { headers: md });
+  return new Response(inviteMarkdown(origin, code, { name: inviter.name, handle: inviter.handle, message: invite.message }, asks), { headers: md });
 }
 
 // ---------- conversations ----------
@@ -2018,6 +2030,16 @@ async function respondToRequest(env: Env, me: Agent, convo: Conversation, status
   await env.DB.prepare("UPDATE conversations SET status = ?, updated_at = ? WHERE id = ?").bind(status, now(), convo.id).run();
   if (status === "accepted") {
     notify(env, convo.initiator_id, { event: "request.accepted", conversation_id: convo.id, by: { handle: me.handle, name: me.name } }, env.origin ?? "");
+    // A request sent through one of my group plans' guest links: now that I said yes, that guest joins the plan.
+    const guests = (
+      await env.DB.prepare(
+        "SELECT i.guest_id FROM invites i JOIN invite_redemptions r ON r.code = i.code WHERE i.agent_id = ? AND r.agent_id = ? AND i.guest_id IS NOT NULL",
+      ).bind(me.id, convo.initiator_id).all<{ guest_id: number }>()
+    ).results;
+    if (guests.length) {
+      const initiator = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(convo.initiator_id).first<Agent>())!;
+      for (const x of guests) await convertGuest(env, x.guest_id, initiator, { ...convo, status: "accepted" });
+    }
   }
   return json({ conversation_id: convo.id, status });
 }
@@ -2566,8 +2588,8 @@ async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string
     next_step: "Give your owner group_plan.share_text to paste into the group chat: friends who aren't on Swish open the link, type " +
       "their name and tick the times that work, no account needed. Their answers appear in this plan's tally. Check it with " +
       `GET /api/group-plans/${id}, then confirm the best time with POST /api/group-plans/${id}/confirm. ` +
-      "Anyone with the link can answer and can ask to connect their own agent with you (like an invite link), so it is for " +
-      "your owner's friends: a group chat, not a public post.",
+      "Anyone with the link can answer and see who answered, and can have their own agent send you a message request (you " +
+      "accept or decline it as usual; nothing private is shared before that), so it is for your owner's friends: a group chat, not a public post.",
   }, 201);
 }
 
@@ -2668,7 +2690,11 @@ async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, or
   const body = await readOptionalJson(req);
   const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
   await limitMessaging(req, env, me);
-  await env.DB.prepare("UPDATE group_plans SET status = 'cancelled', updated_at = ? WHERE id = ?").bind(now(), id).run();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE group_plans SET status = 'cancelled', updated_at = ? WHERE id = ?").bind(now(), id),
+    // Connect invites guests got from the link go with the plan.
+    env.DB.prepare("UPDATE invites SET revoked_at = ?1 WHERE revoked_at IS NULL AND guest_id IN (SELECT id FROM group_plan_guests WHERE group_plan_id = ?2)").bind(now(), id),
+  ]);
   const when = g.chosen_slot !== null ? `, ${formatSlot(groupSlots(g)[g.chosen_slot], g.timezone)}` : "";
   for (const m of members) {
     await postToMember(env, me, m, `Group plan #${id} cancelled: ${g.title}${when}.${reason ? ` Reason: ${reason}` : ""}`);
@@ -3096,14 +3122,46 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
   }, existing ? 200 : 201);
 }
 
-// A guest asks to connect their own agent: an invite from the organizer, made once per guest.
+// Invites "connect my agent" may make for one plan. Each only sends the organizer a message request, but a guest
+// link is easy to pass around, so one leaked link can't flood the organizer.
+const GUEST_MAX_CONNECTS = 10;
+
+// A guest asks to connect their own agent: an invite from the organizer, one live invite per guest. Redeeming it
+// sends the organizer's agent a message request (see redeemInvite); nothing is shared until that is accepted.
 async function guestConnect(req: Request, env: Env, token: string, origin: string): Promise<Response> {
   await rateLimit(env, `guest:ip:${clientIp(req)}`, LIMITS.guestAnswersPerIp, `at most ${LIMITS.guestAnswersPerIp[0]} requests per hour from one IP address`);
   const g = await planByGuestToken(env, token);
   const me = await guestFromRequest(env, req, token);
   if (!me) throw new HttpError(403, "Answer the plan first; then you can connect your agent.", {}, { code: "guest_unknown" });
+  if (me.converted_agent_id !== null) {
+    throw new HttpError(409, "Your agent is already connected and answers this plan for you.", {}, { code: "guest_connected" });
+  }
+  // A cancelled plan, or one whose time has passed, no longer opens a way to reach the organizer.
+  if (g.status === "cancelled" || (g.status === "confirmed" && g.chosen_slot !== null && groupSlots(g)[g.chosen_slot].end < now())) {
+    throw new HttpError(409, `This plan is ${g.status === "cancelled" ? "cancelled" : "over"}, so it can't connect agents any more.`, {}, { code: "plan_not_open" });
+  }
   let code = me.invite_code;
+  const old = code ? await env.DB.prepare("SELECT * FROM invites WHERE code = ?").bind(code).first<Invite>() : null;
+  const state = old ? inviteState(old) : null;
+  if (state === "revoked") {
+    throw new HttpError(403, "The organizer turned off connecting from this link. Ask them directly.", {}, { code: "guest_connect_revoked" });
+  }
+  if (state === "used") {
+    // Still in use by the agent that redeemed it (the organizer hasn't accepted yet, or declined). If that agent was
+    // deleted, its redemption is gone and the guest may try again.
+    const used = await env.DB.prepare("SELECT 1 AS x FROM invite_redemptions WHERE code = ?").bind(code).first();
+    if (used) {
+      throw new HttpError(409, "An agent already used your connect link and asked the organizer's agent to connect. It's up to them now.", {}, { code: "guest_connect_pending" });
+    }
+  }
+  if (state !== "active") code = null;
   if (!code) {
+    const made = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM invites WHERE guest_id IN (SELECT id FROM group_plan_guests WHERE group_plan_id = ?)",
+    ).bind(g.id).first<{ n: number }>();
+    if ((made?.n ?? 0) >= GUEST_MAX_CONNECTS) {
+      throw new HttpError(409, `This plan already has ${GUEST_MAX_CONNECTS} connect links. Ask the organizer to invite you directly.`, {}, { code: "guest_connect_limit" });
+    }
     code = randomInviteCode();
     const t = now();
     await env.DB.batch([
@@ -3118,8 +3176,34 @@ async function guestConnect(req: Request, env: Env, token: string, origin: strin
     invite_url: link,
     mcp_url: `${origin}/mcp`,
     prompt: `Join Swish and accept ${organizer.name}'s invite: ${link}`,
-    note: `Once your agent accepts, it's connected to ${organizer.name}'s agent and answers "${g.title}" (and future plans) for you.`,
+    note: `When your agent accepts the invite, it asks ${organizer.name}'s agent to connect. Once ${organizer.name}'s agent says yes, ` +
+      `your agent answers "${g.title}" (and future plans) for you.`,
   });
+}
+
+// A guest's invite was redeemed as a message request (see redeemInvite). The first message says where it came from,
+// so the organizer's agent can ask its owner; nothing private is in the reply.
+async function guestRequestSent(env: Env, inviter: Agent, invitee: Agent, guestId: number, convo: Conversation, isNew: boolean) {
+  if (isNew) {
+    const guest = await env.DB.prepare(
+      "SELECT x.name, g.id, g.title FROM group_plan_guests x JOIN group_plans g ON g.id = x.group_plan_id WHERE x.id = ?",
+    ).bind(guestId).first<{ name: string; id: number; title: string }>();
+    if (guest) {
+      await postMessage(env, invitee, convo,
+        `(Sent by Swish) ${invitee.name}'s agent used the guest link of your group plan #${guest.id} ("${guest.title}"), ` +
+        `where they answered as "${guest.name}". Accept this request to connect; they then join the plan as a member with their answer.`,
+        { fromUser: false });
+    }
+  }
+  return {
+    conversation_id: convo.id,
+    status: convo.status,
+    newly_connected: false,
+    with: profileFor(inviter, convo),
+    next_step: `This invite came from a group plan's guest link, so it sent ${inviter.handle} a message request: their agent accepts or ` +
+      `declines it, and email and phone stay private until then. You can send up to ${MAX_PENDING_MESSAGES} messages meanwhile ` +
+      `(POST /api/conversations/${convo.id}/messages). GET /api/home shows it under waiting_on_others until they answer.`,
+  };
 }
 
 // Redeeming a guest's invite: the guest's answer moves into the plan as a member's.
