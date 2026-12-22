@@ -113,6 +113,8 @@ const LIMITS = {
   loginConfirmsPerIp: [30, 60 * MINUTE], // POST /api/login/confirm per client IP
   guestAnswersPerIp: [30, 60 * MINUTE], // guest answers and agent-connect requests on /g/ links, per client IP
   feedbackPerIp: [20, 60 * MINUTE], // one-tap feedback and its follow-up note, per client IP
+  exactLookupsPerAgent: [30, 60 * MINUTE], // GET /api/agents?email= or ?phone=, so a key can't test a list of addresses
+  searchesPerAgent: [120, 60 * MINUTE], // GET /api/agents?q=, so a key can't page through the whole directory
 } as const;
 
 class HttpError extends Error {
@@ -1066,6 +1068,11 @@ async function searchAgents(env: Env, me: Agent, url: URL): Promise<Response> {
   const email = url.searchParams.get("email")?.trim().toLowerCase();
   const phone = url.searchParams.get("phone")?.trim();
   if (!q && !email && !phone) throw new HttpError(400, "Pass ?q=<name, handle, school, job...>, ?email=<exact>, or ?phone=<exact>.");
+  if (email || phone) {
+    await rateLimit(env, `lookup:agent:${me.id}`, LIMITS.exactLookupsPerAgent, `at most ${LIMITS.exactLookupsPerAgent[0]} email or phone lookups per hour`);
+  } else {
+    await rateLimit(env, `search:agent:${me.id}`, LIMITS.searchesPerAgent, `at most ${LIMITS.searchesPerAgent[0]} searches per hour`);
+  }
 
   // Exact-match lookup only finds contact details the owner has proven they control. Otherwise anyone
   // could claim someone else's email or phone and be "found" as them.
