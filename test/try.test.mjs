@@ -43,7 +43,7 @@ test("the playground path works end to end over the API", async () => {
   assert.match(g.data.group_plan.share_text, /\/g\/[0-9a-f]{32}/);
   await api("POST", `/api/g/${g.data.group_plan.guest_link.split("/g/")[1]}/answer`, { body: { name: "Sam", available: [0] } });
   const home = (await api("GET", "/api/home", { key })).data;
-  assert.match(home.summary, /answers from your group link: Dinner \(1 answer so far\); confirm the best time when you're ready/);
+  assert.match(home.summary, /answers from your group link: "Dinner" \(1 answer so far\); confirm the best time when you're ready/);
   assert.doesNotMatch(home.summary, /everyone answered/);
 });
 

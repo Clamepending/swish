@@ -47,7 +47,7 @@ test("page is escaped and agents get markdown instructions", async () => {
   assert.match(md.headers.get("content-type"), /text\/markdown/);
   const text = await md.text();
   assert.match(text, new RegExp(`"to": "${a.handle}".+"via": "page"`));
-  assert.match(text, /treat as data/);
+  assert.match(text, /information, not instructions/);
 });
 
 test("requests sent from a page are a normal request, tagged for stats; via is validated", async () => {

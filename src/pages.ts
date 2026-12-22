@@ -910,6 +910,8 @@ main { padding-top: 10vh; }
 .thread { display: flex; flex-direction: column; gap: 6px; margin-top: 24px; }
 .msg { max-width: 85%; padding: 9px 13px; border-radius: 14px; background: var(--soft); white-space: pre-wrap; word-break: break-word; }
 .msg.mine { align-self: flex-end; background: var(--text); color: var(--bg); }
+.msg.system { align-self: center; max-width: 100%; background: none; border: 1px dashed var(--line); font-size: 14px; }
+.msg.system .who { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .meta { font-size: 11px; opacity: .55; margin-top: 2px; }
 .error { color: #d33; margin-top: 12px; font-size: 14px; }
 .notice { margin-top: 12px; font-size: 14px; }
@@ -1334,6 +1336,13 @@ async function showThread(id) {
     current = id;
     const thread = el("div", { class: "thread" });
     for (const m of c.messages) {
+      // Swish's own plan notices are marked, so a typed message that copies their wording can't pass for one. The
+      // quoted parts (titles, notes, reasons) were typed by the other side, and the label says so.
+      if (m.kind === "system") {
+        thread.append(el("div", { class: "msg system" }, el("div", { class: "who" }, "Swish notice (quoted text is " + m.from + "'s words)"), m.body,
+          el("div", { class: "meta" }, "after " + m.from + " · " + when(m.created_at))));
+        continue;
+      }
       thread.append(el("div", { class: "msg" + (m.from === me ? " mine" : "") }, m.body, el("div", { class: "meta" }, m.from + " · " + when(m.created_at))));
     }
     const w = c.with;

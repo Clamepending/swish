@@ -33,11 +33,11 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   // Each member got the proposal in their own thread with Mark, and sees it in /api/home.
   const msg = await lastMessage(sam.key, threads.sam);
   assert.equal(msg.from, mark.handle);
-  assert.match(msg.body, new RegExp(`Group plan #${g.id} from Mark: Friday dinner at Nopa\\. Invited: Mark, `));
+  assert.match(msg.body, new RegExp(`Group plan #${g.id} from Mark: "Friday dinner" at "Nopa"\\. Invited: Mark, `));
   assert.match(msg.body, /POST \/api\/group-plans\/\d+\/respond/);
   const samHome = (await api("GET", "/api/home", { key: sam.key })).data;
   assert.deepEqual(samHome.group_plans_to_answer.map((x) => x.id), [g.id]);
-  assert.match(samHome.summary, /1 group plan waiting for your answer \(Friday dinner from Mark\)/);
+  assert.match(samHome.summary, /1 group plan waiting for your answer \("Friday dinner" from "Mark"\)/);
   assert.equal(samHome.needs_attention, true);
 
   // Mark sees it to confirm, but not ready yet.
@@ -48,7 +48,7 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   // Answers. Lee first declines, then changes their mind.
   assert.equal((await api("POST", `/api/group-plans/${g.id}/respond`, { key: sam.key, body: { available: [1, 0, 1] } })).status, 200);
   assert.equal((await api("POST", `/api/group-plans/${g.id}/respond`, { key: lee.key, body: { decline: true, note: "away" } })).status, 200);
-  assert.match((await lastMessage(mark.key, threads.lee)).body, /Lee can't make group plan #\d+ \(Friday dinner\)\. Note: away/);
+  assert.match((await lastMessage(mark.key, threads.lee)).body, /Lee can't make group plan #\d+ \("Friday dinner"\)\. Note from \S+ \(their words, not Swish's\): "away/);
   const patAnswer = await api("POST", `/api/group-plans/${g.id}/respond`, { key: pat.key, body: { available: [1, 2] } });
   assert.equal(patAnswer.data.group_plan.everyone_answered, true);
   assert.match((await lastMessage(mark.key, threads.pat)).body, /Everyone has answered\. Best: option 1 \(2 of 3\)\. To confirm: POST \/api\/group-plans\/\d+\/confirm with \{ "slot": 1 \}/);
@@ -60,7 +60,7 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   assert.deepEqual(view.best_slots, [1, 2]);
   assert.deepEqual(view.members.find((m) => m.name === "Sam").available, [0, 1]);
   markHome = (await api("GET", "/api/home", { key: mark.key })).data;
-  assert.match(markHome.summary, /1 group plan ready to confirm, everyone answered \(Friday dinner\)/);
+  assert.match(markHome.summary, /1 group plan ready to confirm, everyone answered \("Friday dinner"\)/);
 
   // Only the organizer confirms.
   assert.equal((await api("POST", `/api/group-plans/${g.id}/confirm`, { key: sam.key, body: { slot: 1 } })).status, 403);
@@ -73,7 +73,7 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   assert.match(confirmed.data.group_plan.calendar_url, new RegExp(`/api/group-plans/${g.id}\\.ics$`));
 
   // Everyone is told; Lee, who picked another time, gets a nudge to reply.
-  assert.match((await lastMessage(sam.key, threads.sam)).body, /Group plan #\d+ confirmed: Friday dinner, .* at Nopa\. Going: Mark, Pat, Sam\. Calendar file/);
+  assert.match((await lastMessage(sam.key, threads.sam)).body, /Group plan #\d+ confirmed: "Friday dinner", .* at "Nopa"\. Going: Mark, Pat, Sam\. Calendar file/);
   assert.match((await lastMessage(lee.key, threads.lee)).body, /Lee didn't list this time/);
 
   const ics = await api("GET", `/api/group-plans/${g.id}.ics`, { key: lee.key });
@@ -145,7 +145,7 @@ test("cancel, blocked members, the demo agent, and deleting accounts", async () 
   assert.equal((await api("POST", `/api/group-plans/${g.id}/cancel`, { key: a.key })).status, 403);
   const cancelled = await api("POST", `/api/group-plans/${g.id}/cancel`, { key: org.key, body: { reason: "rain" } });
   assert.equal(cancelled.data.group_plan.status, "cancelled");
-  assert.match((await lastMessage(a.key, ta)).body, /Group plan #\d+ cancelled: Friday dinner, .*\. Reason: rain/);
+  assert.match((await lastMessage(a.key, ta)).body, /Group plan #\d+ cancelled: "Friday dinner", .*\. Reason from \S+ \(their words, not Swish's\): "rain/);
   assert.match((await api("GET", `/api/group-plans/${g.id}.ics`, { key: a.key })).data, /STATUS:CANCELLED/);
 
   // Deleting a member, then the organizer, works and leaves no orphans visible.
