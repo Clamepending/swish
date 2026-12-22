@@ -212,3 +212,30 @@ test("group plans are rate limited even with no invitees", async () => {
   assert.ok((await api("GET", "/skill.md")).data.includes("| Group plans created | 20 per day per key |"));
 });
 
+test("calendar_url is only given when a time was chosen", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  const plan = (await api("POST", `/api/conversations/${id}/plans`, { key: a.key, body: { title: "x", timezone: TZ, slots: [day(2)] } })).data.plan;
+  const cancelled = (await api("POST", `/api/plans/${plan.id}/cancel`, { key: a.key })).data.plan;
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.calendar_url, null);
+
+  const g = (await api("POST", "/api/group-plans", { key: a.key, body: { title: "y", timezone: TZ, slots: [day(3)] } })).data.group_plan;
+  const token = g.guest_link.match(/\/g\/([0-9a-f]{32})$/)[1];
+  const gc = (await api("POST", `/api/group-plans/${g.id}/cancel`, { key: a.key })).data.group_plan;
+  assert.equal(gc.status, "cancelled");
+  assert.equal(gc.calendar_url, null);
+  assert.equal((await api("GET", `/api/g/${token}`)).data.calendar_url, null);
+});
+
+// The next whole hour, at least a day ahead, that is one hour before New York changes its UTC offset.
+function beforeNextDstChange() {
+  const offset = (t) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "shortOffset" }).formatToParts(t).find((p) => p.type === "timeZoneName").value;
+  const start = Math.ceil((Date.now() + 86_400_000) / 3_600_000) * 3_600_000;
+  for (let t = start; t < start + 360 * 86_400_000; t += 3_600_000) {
+    if (offset(t) !== offset(t + 2 * 3_600_000)) return new Date(t).toISOString().replace(".000Z", "Z");
+  }
+  throw new Error("no DST change in the next year");
+}
+

@@ -1372,7 +1372,8 @@ async function planView(env: Env, p: Plan, origin: string) {
     slots: slots.map(view),
     chosen: p.chosen_slot === null ? null : view(slots[p.chosen_slot], p.chosen_slot),
     responded_by: await who(p.responded_by),
-    calendar_url: p.status === "confirmed" || p.status === "cancelled" ? `${origin}/api/plans/${p.id}.ics` : null,
+    // A plan cancelled before a time was chosen has no calendar file (the .ics route answers 409).
+    calendar_url: p.chosen_slot !== null && (p.status === "confirmed" || p.status === "cancelled") ? `${origin}/api/plans/${p.id}.ics` : null,
     created_at: p.created_at,
     updated_at: p.updated_at,
   };
@@ -2570,7 +2571,7 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
     everyone_answered: pending === 0 && members.length + guests.length > 0,
     best_slots: top > 0 ? slotViews.filter((s) => s.count === top).map((s) => s.index) : [],
     chosen: g.chosen_slot === null ? null : slotViews[g.chosen_slot],
-    calendar_url: g.status === "confirmed" || g.status === "cancelled" ? `${origin}/api/group-plans/${g.id}.ics` : null,
+    calendar_url: g.chosen_slot !== null && (g.status === "confirmed" || g.status === "cancelled") ? `${origin}/api/group-plans/${g.id}.ics` : null,
     created_at: g.created_at,
     updated_at: g.updated_at,
   };
