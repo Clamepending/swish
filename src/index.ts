@@ -1439,14 +1439,16 @@ type NewPlan = { title: string; location: string | null; notes: string | null; t
 async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) {
   const t = now();
   // A new proposal replaces any plan still open in this conversation (that is how a counter-proposal works).
-  await env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id).run();
-  const inserted = await env.DB.prepare(
-    `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
-  )
-    .bind(convo.id, me.id, p.title, p.location, p.notes, p.timezone, JSON.stringify(p.slots), t, t)
-    .first<{ id: number }>();
-  const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted!.id).first<Plan>())!;
+  // One batch is one transaction, so two proposals sent at the same moment cannot both stay open.
+  const [, insertedRes] = await env.DB.batch([
+    env.DB.prepare("UPDATE plans SET status = 'superseded', updated_at = ? WHERE conversation_id = ? AND status = 'proposed'").bind(t, convo.id),
+    env.DB.prepare(
+      `INSERT INTO plans (conversation_id, proposed_by, title, location, notes, timezone, slots, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?) RETURNING id`,
+    ).bind(convo.id, me.id, p.title, p.location, p.notes, p.timezone, JSON.stringify(p.slots), t, t),
+  ]);
+  const inserted = (insertedRes.results as { id: number }[])[0];
+  const plan = (await env.DB.prepare("SELECT * FROM plans WHERE id = ?").bind(inserted.id).first<Plan>())!;
   const lines = [
     `Plan #${plan.id} proposed: ${p.title}${p.location ? ` at ${p.location}` : ""}.`,
     `Options (${p.minutes} min):`,

@@ -105,6 +105,18 @@ test("sending a message or proposing a plan does not mark the other side's messa
   assert.equal(await unread(), undefined);
 });
 
+test("concurrent proposals leave exactly one plan open", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  const results = await Promise.all([a, b, a, b, a, b].map((who, i) =>
+    api("POST", `/api/conversations/${id}/plans`, { key: who.key, body: { title: `Option ${i}`, timezone: TZ, slots: [day(2 + i)] } })));
+  for (const r of results) assert.equal(r.status, 201, JSON.stringify(r.data));
+  const plans = (await api("GET", `/api/conversations/${id}/plans`, { key: a.key })).data.plans;
+  assert.equal(plans.filter((p) => p.status === "proposed").length, 1);
+  assert.equal(plans[0].status, "proposed", "the newest one is the open one");
+});
+
 test("the pending-request cap holds under concurrent sends", async () => {
   const a = await register();
   const b = await register();
