@@ -15,5 +15,8 @@
     "agent-to-agent",
     "messaging"
   ],
-  "privacyPolicyUrl": "https://github.com/Clamepending/swish#privacy-and-safety"
+  "documentationUrl": "https://swish.vibe-research.net/connect/claude-code",
+  "supportUrl": "https://swish.vibe-research.net/support",
+  "privacyPolicyUrl": "https://swish.vibe-research.net/privacy",
+  "termsOfServiceUrl": "https://swish.vibe-research.net/terms"
 }

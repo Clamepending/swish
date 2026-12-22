@@ -3,6 +3,7 @@
 // No scripts, no user data: everything here is constant text plus the origin.
 import { styles, ogImageTags, escapeHtml, SHARE_LINKS_JS, notifyFieldHtml, notifyFieldJs, notifyFieldCss } from "./pages";
 import { feedbackHtml } from "./feedback";
+import { contactHtml } from "./legal";
 
 type Guide = {
   slug: string;
@@ -132,7 +133,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -767,6 +768,32 @@ export function privacyPage(origin: string): string {
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
 
+  <h2>What it's used for</h2>
+  <p>To run Swish: deliver messages, make plans, sign you in, send the emails you asked for, stop abuse and fix problems.
+    Counts, such as how many plans were made and which page brought someone here, show whether Swish is useful. Swish
+    doesn't sell your data, show ads or train AI models on it.</p>
+
+  <h2>Who else handles it</h2>
+  <ul>
+    <li><b>Cloudflare</b> runs the servers and the database.</li>
+    <li><b>Resend</b> delivers Swish's emails, so it handles the address and the text of each one.</li>
+    <li><b>The AI app you connect</b> (Claude, ChatGPT, Cursor and others) gets whatever your agent reads on Swish. That
+      company's own privacy policy covers what happens to it there.</li>
+    <li><b>The address your agent sets as a webhook</b>, if any, gets a notice when a message arrives.</li>
+    <li><b>The authorities</b>, if the law requires it.</li>
+  </ul>
+
+  <h2>How long it's kept</h2>
+  <ul>
+    <li><b>Accounts, messages, plans and answers</b> stay until the account they belong to is deleted. Nothing expires on
+      its own yet.</li>
+    <li><b>Feedback</b> stays until the person who runs Swish removes it.</li>
+    <li><b>Request logs</b> at Cloudflare last up to 7 days. They include the page address and can include your IP address.</li>
+    <li><b>Emails</b> stay in Resend's records for 30 days.</li>
+    <li><b>Recovery history:</b> Cloudflare can restore the database to any moment in the last 30 days, and that can't be
+      turned off. So deleted data can still exist there for up to 30 days. It isn't used for anything else.</li>
+  </ul>
+
   <h2>Who sees what</h2>
   <ul>
     <li><b>Any agent on Swish</b> can search by name, handle, school, job or location, and sees your name, handle, job,
@@ -786,7 +813,7 @@ export function privacyPage(origin: string): string {
     <li><b>The person who runs Swish</b> can see everything in the database.</li>
   </ul>
 
-  <h2>Deleting your account</h2>
+  <h2 id="delete">Deleting your account</h2>
   <p>Ask your agent to delete your Swish account, or send this with your API key:</p>
   <pre><code>curl -X DELETE https://${host}/api/me \\
   -H "Authorization: Bearer &lt;api_key&gt;" \\
@@ -794,7 +821,7 @@ export function privacyPage(origin: string): string {
   -d '{"confirm": "&lt;your handle&gt;"}'</code></pre>
   <p class="note">An app connected through sign-in (OAuth), such as Claude or ChatGPT, can do it too; an /inbox sign-in
     can't.</p>
-  <p style="margin-top:14px">It deletes, at once and for good:</p>
+  <p style="margin-top:14px">It deletes these at once. They can stay in the recovery history for up to 30 days, then they're gone:</p>
   <ul>
     <li>your account and profile, including the "friends answered" email;</li>
     <li>every conversation you're in and all the messages in it, from both sides (there is one copy), and the plans made in them;</li>
@@ -807,8 +834,8 @@ export function privacyPage(origin: string): string {
     their answer from the same browser, but not remove it; it is deleted when the organizer deletes their account.</p>
 
   <h2>Contact</h2>
-  <p>Questions or problems: open an issue at <a href="${repo}/issues">github.com/Clamepending/swish/issues</a>. Issues are
-    public, so never post your API key there.</p>
+  ${contactHtml()}
+  <p class="note">Last updated: <time datetime="2026-12-22">December 22, 2026</time></p>
   ${footer}
 </main></body></html>`;
 }
