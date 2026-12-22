@@ -89,13 +89,35 @@ test("the organizer can leave an email and hears when friends answer: fixed text
   const found = await api("GET", `/api/agents?email=${encodeURIComponent(address)}`, { base, key: other.api_key });
   assert.ok(!JSON.stringify(found.data).includes(pia.handle), JSON.stringify(found.data));
 
+  // The first email only asks to confirm: fixed text, no plan link.
+  assert.equal(set.data.confirmed, false);
+  const [c] = await emailsTo(address);
+  assert.ok(c, "a confirmation email was sent");
+  assert.equal(c.subject, "Turn on Swish emails when friends answer");
+  const confirm = c.text.match(/turn the emails on here: (\S+)/)[1];
+  assert.match(confirm, /\/confirm-emails\/[0-9a-f]{32}$/);
+  assert.ok(!c.text.includes("/g/") && !c.html.includes("/g/"), "no plan link before confirming");
+
   const g = (await makePlan(pia, browser, { title: "Secret <b>party</b>" }, base)).data.group_plan;
   const token = tokenOf(g.guest_link);
   const answer = (body) => api("POST", `/api/g/${token}/answer`, { base, body });
+  // Until the address's owner confirms, answers send nothing.
+  assert.equal((await answer({ name: "Early", available: [0] })).status, 201);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await emailsTo(address)).length, 1, "nothing but the confirmation before confirming");
+
+  // The link shows a page with a button (a mail scanner opening it confirms nothing); the button confirms.
+  const cpage = await fetch(base + new URL(confirm).pathname, { headers: { accept: "text/html" } });
+  assert.equal(cpage.status, 200);
+  assert.match(await cpage.text(), /Yes, email me/);
+  assert.deepEqual((await api("POST", `/api/confirm-emails/${confirm.split("/").pop()}`, { base })).data, { confirmed: true });
+  // Saving the same confirmed address again sends nothing new.
+  assert.equal((await api("PUT", "/api/me/notify-email", { base, key: pia.key, headers: browser, body: { email: address } })).data.confirmed, true);
+
   assert.equal((await answer({ name: "Mallory", available: [0], note: "click http://evil.example" })).status, 201);
-  const [e] = await emailsTo(address);
+  const [, e] = await emailsTo(address, 2);
   assert.ok(e, "an email was sent");
-  assert.equal(e.subject, `1 friend has answered your Swish plan #${g.id}`);
+  assert.equal(e.subject, `2 friends have answered your Swish plan #${g.id}`);
   assert.ok(e.text.includes(g.guest_link) && e.html.includes(g.guest_link), "links to the organizer view");
   const stop = e.text.match(/Stop these emails: (\S+)/)[1];
   assert.match(stop, /\/stop-emails\/[0-9a-f]{32}$/);
@@ -105,12 +127,12 @@ test("the organizer can leave an email and hears when friends answer: fixed text
   // More answers within the hour send nothing more.
   assert.equal((await answer({ name: "Jo", available: [1] })).status, 201);
   await new Promise((r) => setTimeout(r, 500));
-  assert.equal((await emailsTo(address)).length, 1, "at most one email per plan per hour");
+  assert.equal((await emailsTo(address)).length, 2, "at most one email per plan per hour");
 
   // A second plan gets its own email.
   const g2 = (await makePlan(pia, browser, {}, base)).data.group_plan;
   await api("POST", `/api/g/${tokenOf(g2.guest_link)}/answer`, { base, body: { name: "Ann", decline: true } });
-  assert.equal((await emailsTo(address, 2)).length, 2);
+  assert.equal((await emailsTo(address, 3)).length, 3);
 
   // The stop link shows a page with a button (a mail scanner opening the link changes nothing); the button stops them.
   // (Links carry the worker's public origin; fetch the path from the test worker.)
@@ -124,7 +146,19 @@ test("the organizer can leave an email and hears when friends answer: fixed text
   const g3 = (await makePlan(pia, browser, {}, base)).data.group_plan;
   await api("POST", `/api/g/${tokenOf(g3.guest_link)}/answer`, { base, body: { name: "Ann", available: [0] } });
   await new Promise((r) => setTimeout(r, 500));
-  assert.equal((await emailsTo(address)).length, 2, "no email after stopping");
+  assert.equal((await emailsTo(address)).length, 3, "no email after stopping");
+});
+
+test("notify email: plus-tag and dot variants of one inbox share the confirmation limit", { skip: !MAIL_BASE }, async () => {
+  const base = MAIL_BASE;
+  const user = uniq("victim").replace(/[^a-z0-9]/gi, "");
+  const variants = [`${user}@gmail.com`, `${user}+a@gmail.com`, `${user.slice(0, 2)}.${user.slice(2)}+b@googlemail.com`, `${user}+c@gmail.com`];
+  const results = [];
+  for (const email of variants) {
+    const acct = await browserSignup("Sender", { base });
+    results.push((await api("PUT", "/api/me/notify-email", { base, key: acct.key, headers: browser, body: { email } })).status);
+  }
+  assert.deepEqual(results, [200, 200, 200, 429], "three confirmation emails a day to one inbox, however it is spelled");
 });
 
 test("notify email: validated, removable by the owner, and offered on the link-ready panels", async () => {

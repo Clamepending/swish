@@ -98,6 +98,25 @@ export function loginEmail(p: { to: string; link: string; handle: string; minute
   };
 }
 
+// The one email sent when an address is left on the link-ready panel: it asks the address's owner to turn on
+// "friends answered" emails. Fixed copy only, and no link to any plan, so it can't carry someone else's words.
+export function notifyConfirmEmail(p: { to: string; confirmLink: string; origin: string }): Email {
+  const host = new URL(p.origin).host;
+  const ignore = "If you didn't ask for this, ignore this email: nothing more will be sent to this address unless you click the button.";
+  return {
+    to: p.to,
+    subject: "Turn on Swish emails when friends answer",
+    text:
+      `Someone made a group plan link on ${host} and asked to be emailed at this address when friends answer it.\n\n` +
+      `If that was you, turn the emails on here: ${p.confirmLink}\n\n${ignore}\n`,
+    html: layout("Turn on \"friends answered\" emails", [
+      `<p>Someone made a group plan link on ${esc(host)} and asked to be emailed at this address when friends answer it.</p>`,
+      `<p style="margin:24px 0"><a href="${esc(p.confirmLink)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Yes, that was me</a></p>`,
+      `<p style="color:#8a8a8a;font-size:13px;word-break:break-all">Or paste this into your browser: ${esc(p.confirmLink)}</p>`,
+    ], ignore),
+  };
+}
+
 // To an organizer who left an address on the link-ready panel (/try or a link widget): friends answered their group
 // link. Only a count, the plan number and links: never the plan's title or anything a guest typed.
 export function answersEmail(p: { to: string; count: number; planId: number; link: string; stopLink: string; origin: string }): Email {

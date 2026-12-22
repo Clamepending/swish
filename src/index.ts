@@ -1,7 +1,7 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
-import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage } from "./pages";
+import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
@@ -12,7 +12,7 @@ import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
-import { answersEmail, emailEnabled, loginEmail, sendEmail, verificationEmail } from "./email";
+import { answersEmail, emailEnabled, loginEmail, notifyConfirmEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
   wwwAuthenticate, type OAuthDeps,
@@ -69,6 +69,7 @@ type Agent = {
   // Where to email the owner when friends answer a group link (unverified, private; see migration 0021).
   notify_email: string | null;
   notify_token: string | null;
+  notify_confirmed_at: number | null;
   // Set by authenticate when the caller used an owner session from /inbox instead of the API key.
   via_session?: string;
   // Set by authenticate when the caller used an OAuth access token (an MCP client such as Claude or ChatGPT).
@@ -124,6 +125,7 @@ const LIMITS = {
   searchesPerAgent: [120, 60 * MINUTE], // GET /api/agents?q=, so a key can't page through the whole directory
   notifyEmailSetsPerAgent: [5, DAY], // PUT /api/me/notify-email per account
   answerEmailsPerAddress: [10, DAY], // "friends answered" emails to one address, across all accounts and plans
+  notifyConfirmsPerAddress: [3, DAY], // confirmation emails to one address (canonical form), across all accounts
 } as const;
 
 class HttpError extends Error {
@@ -250,6 +252,7 @@ const worker = {
         const page = url.pathname.match(/^\/u\/([a-z0-9-]{1,40})\/?$/i);
         if (page) return await showPublicPage(req, env, origin, page[1].toLowerCase());
         if (/^\/stop-emails\/[0-9a-f]{32}\/?$/.test(url.pathname)) return new Response(stopEmailsPage(), { headers: { ...inboxHeaders, ...NOINDEX } });
+        if (/^\/confirm-emails\/[0-9a-f]{32}\/?$/.test(url.pathname)) return new Response(confirmEmailsPage(), { headers: { ...inboxHeaders, ...NOINDEX } });
         const guest = url.pathname.match(/^\/g\/([0-9a-f]{32})(\.ics)?\/?$/);
         if (guest) return await showGuestPage(req, env, origin, guest[1], !!guest[2]);
       }
@@ -353,6 +356,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // The "stop these emails" link in answer emails: no account, the token is the access.
   const stop = path.match(/^\/api\/stop-emails\/([0-9a-f]{32})$/);
   if (stop && m === "POST") return stopAnswerEmails(env, stop[1]);
+  const confirmNotify = path.match(/^\/api\/confirm-emails\/([0-9a-f]{32})$/);
+  if (confirmNotify && m === "POST") return confirmAnswerEmails(env, confirmNotify[1]);
   const gl = path.match(/^\/api\/g\/([^/]+)(?:\/(answer|connect))?$/);
   if (gl) {
     if (m === "GET" && !gl[2]) {
@@ -392,7 +397,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (m === "POST" && path === "/api/me/rotate-key") return rotateKey(env, me);
   if (path === "/api/me/notify-email") {
-    if (m === "PUT") return setNotifyEmail(req, env, me);
+    if (m === "PUT") return setNotifyEmail(req, env, me, url.origin);
     if (m === "DELETE") return stopAnswerEmails(env, null, me);
   }
   if (path === "/api/me/webhook") {
@@ -1174,7 +1179,7 @@ const pageUrl = (handle: string, origin = "https://swish.vibe-research.net") => 
 // The owner's own view of their profile. Never includes the internal id, the key hash, or how the caller signed in
 // (via_session is the session's database key).
 function privateProfile(a: Agent) {
-  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, notify_token, via_session, via_oauth, ...rest } = a;
+  const { id, key_hash, email_verified_at, phone_verified_at, public_page_at, page_views, signup_via, signup_ref, agent_used_at, notify_token, notify_confirmed_at, via_session, via_oauth, ...rest } = a;
   return { ...rest, email_verified: email_verified_at !== null, phone_verified: phone_verified_at !== null,
     public_page: public_page_at !== null, public_page_url: public_page_at !== null ? pageUrl(a.handle) : null };
 }
@@ -3450,45 +3455,81 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
 // ---------- "friends answered" emails ----------
 //
 // An organizer who made a link in the browser has no agent watching it, so answers would sit unseen. The link-ready
-// panel takes an optional address (PUT /api/me/notify-email); each guest answer then emails it, at most once per plan
-// per hour, with fixed copy: how many have answered, the plan number and the link. The address is not verified (it
-// never unlocks anything), never shown to other agents and never searchable. Every email has a stop link.
+// panel takes an optional address (PUT /api/me/notify-email). Swish first sends one confirmation email; only once its
+// owner clicks "Yes, email me" does each guest answer email it, at most once per plan per hour, with fixed copy: how
+// many have answered, the plan number and the link. Without the confirmation anyone could aim these emails, and the
+// plan page they link to, at someone else's inbox. The address is never shown to other agents and never searchable.
+// Every email has a stop link.
 
 const ANSWER_EMAIL_GAP = 60 * MINUTE;
 
-async function setNotifyEmail(req: Request, env: Env, me: Agent): Promise<Response> {
+// The form of an address used for the per-address caps, so plus-tags and Gmail's ignored dots can't multiply them.
+function canonicalEmail(email: string): string {
+  const [local, domain] = email.toLowerCase().split("@");
+  let user = local.split("+")[0];
+  if (domain === "gmail.com" || domain === "googlemail.com") user = user.replace(/\./g, "");
+  return `${user}@${domain === "googlemail.com" ? "gmail.com" : domain}`;
+}
+
+async function setNotifyEmail(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
   const raw = (await readJson(req, ["email"])).email;
   if (typeof raw !== "string" || !raw.trim()) throw new HttpError(400, '"email" is required. To stop the emails, DELETE /api/me/notify-email.');
   const email = normalizeEmail(raw);
+  // Saving the address that is already confirmed changes nothing and sends nothing.
+  if (email === me.notify_email && me.notify_confirmed_at) {
+    return json({ notify_email: email, confirmed: true, emails_enabled: emailEnabled(env),
+      message: `We'll email ${email} when friends answer (at most once per plan per hour).` });
+  }
   await rateLimit(env, `notifyemail:agent:${me.id}`, LIMITS.notifyEmailSetsPerAgent, `at most ${LIMITS.notifyEmailSetsPerAgent[0]} address changes per day`);
-  await env.DB.prepare("UPDATE agents SET notify_email = ?, notify_token = ? WHERE id = ?").bind(email, randomHex(16), me.id).run();
+  const token = randomHex(16);
+  await env.DB.prepare("UPDATE agents SET notify_email = ?, notify_token = ?, notify_confirmed_at = NULL WHERE id = ?").bind(email, token, me.id).run();
+  let sent = false;
+  if (emailEnabled(env)) {
+    // A few confirmations a day per address (canonical form), across all accounts, so this can't be used to pester one inbox.
+    await rateLimit(env, `notifyconfirm:to:${await sha256(canonicalEmail(email))}`, LIMITS.notifyConfirmsPerAddress,
+      `too many confirmation emails to that address today`);
+    await sendEmail(env, notifyConfirmEmail({ to: email, confirmLink: `${origin}/confirm-emails/${token}`, origin }));
+    sent = true;
+  }
   return json({
     notify_email: email,
+    confirmed: false,
     emails_enabled: emailEnabled(env),
-    note: "When friends answer one of your group links, Swish emails this address (at most once per plan per hour). " +
-      "It is not verified, not shown to anyone and not searchable. Every email has a link to stop them.",
+    message: sent
+      ? `Check ${email}: click "Yes, email me" in the email we just sent to turn these on.`
+      : "Saved, but this server can't send email right now, so no emails will arrive.",
+    note: "Swish emails this address when friends answer your group links, once its owner confirms from the email. " +
+      "It is not shown to anyone and not searchable. Every email has a link to stop them.",
   });
+}
+
+// From the button on /confirm-emails/<token> (the link in the confirmation email). A button, not the link itself,
+// so a mail scanner that opens links can't confirm. Answers the same whether or not the token exists.
+async function confirmAnswerEmails(env: Env, token: string): Promise<Response> {
+  await env.DB.prepare("UPDATE agents SET notify_confirmed_at = ? WHERE notify_token = ? AND notify_confirmed_at IS NULL").bind(now(), token).run();
+  return json({ confirmed: true });
 }
 
 // From the stop link (token) or the owner (DELETE /api/me/notify-email). Answers the same whether or not the token exists.
 async function stopAnswerEmails(env: Env, token: string | null, me?: Agent): Promise<Response> {
-  if (me) await env.DB.prepare("UPDATE agents SET notify_email = NULL, notify_token = NULL WHERE id = ?").bind(me.id).run();
-  else await env.DB.prepare("UPDATE agents SET notify_email = NULL, notify_token = NULL WHERE notify_token = ?").bind(token).run();
+  const clear = "UPDATE agents SET notify_email = NULL, notify_token = NULL, notify_confirmed_at = NULL WHERE";
+  if (me) await env.DB.prepare(`${clear} id = ?`).bind(me.id).run();
+  else await env.DB.prepare(`${clear} notify_token = ?`).bind(token).run();
   return json({ stopped: true });
 }
 
 async function emailOrganizerAboutAnswers(env: Env, g: GroupPlan, origin: string) {
   if (!emailEnabled(env) || !g.guest_token) return;
-  const org = await env.DB.prepare("SELECT notify_email, notify_token FROM agents WHERE id = ?").bind(g.organizer_id)
-    .first<{ notify_email: string | null; notify_token: string | null }>();
-  if (!org?.notify_email || !org.notify_token) return;
+  const org = await env.DB.prepare("SELECT notify_email, notify_token, notify_confirmed_at FROM agents WHERE id = ?").bind(g.organizer_id)
+    .first<{ notify_email: string | null; notify_token: string | null; notify_confirmed_at: number | null }>();
+  if (!org?.notify_email || !org.notify_token || !org.notify_confirmed_at) return;
   const t = now();
   // Claim this hour's email for the plan in one statement, so answers arriving together send one email.
   const claimed = await env.DB.prepare("UPDATE group_plans SET notified_at = ?1 WHERE id = ?2 AND (notified_at IS NULL OR notified_at <= ?3)")
     .bind(t, g.id, t - ANSWER_EMAIL_GAP).run();
   if (!claimed.meta.changes) return;
   try {
-    await rateLimit(env, `answeremail:to:${await sha256(org.notify_email)}`, LIMITS.answerEmailsPerAddress, "");
+    await rateLimit(env, `answeremail:to:${await sha256(canonicalEmail(org.notify_email))}`, LIMITS.answerEmailsPerAddress, "");
   } catch {
     return;
   }

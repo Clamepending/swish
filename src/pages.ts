@@ -909,13 +909,45 @@ document.getElementById("stop").onclick = async () => {
 </script>
 </main></body></html>`;
 
+// /confirm-emails/<token>: the link in the confirmation email. A button, not the link itself, turns the emails on, so
+// a mail scanner that opens links can't. The token is read from the address bar.
+export const confirmEmailsPage = () => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Turn on emails · Swish</title>
+<style>${styles}
+main { max-width: 520px; padding-top: 14vh; }
+.brand { font-size: 15px; font-weight: 600; margin: 0 0 24px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--text); color: var(--bg); margin-top: 16px; }
+footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var(--muted); }
+</style></head>
+<body><main>
+  <p class="brand">Swish</p>
+  <h1>Email me when friends answer</h1>
+  <p class="muted" id="msg">Swish will email this address when friends answer your group links: at most once per plan per hour, with a link to stop.</p>
+  <button class="btn" id="yes">Yes, email me</button>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
+<script>
+const token = location.pathname.split("/")[2];
+document.getElementById("yes").onclick = async () => {
+  const msg = document.getElementById("msg");
+  try {
+    const r = await fetch("/api/confirm-emails/" + token, { method: "POST" });
+    if (!r.ok) throw new Error();
+    msg.textContent = "Done. You'll get an email when friends answer.";
+    document.getElementById("yes").hidden = true;
+  } catch (e) { msg.textContent = "That didn't work. Try again in a moment."; }
+};
+</script>
+</main></body></html>`;
+
 // The optional "email me when friends answer" field on the link-ready panel (/try step 3 and the link widgets), with
 // element ids prefixed by p. Its script saves the address with the key this browser holds (localStorage "swish_key").
 // Plain JS for page scripts: no backticks or dollar-brace.
 export const notifyFieldHtml = (p: string) => `<div class="notify" id="${p}-notify">
       <label for="${p}-email">Email me when friends answer (optional)</label>
       <div class="notify-row"><input id="${p}-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"><button class="${p === "w" ? "wbtn" : "btn"}" id="${p}-save">Save</button></div>
-      <p class="muted small" id="${p}-saved">At most one email per plan per hour, with a link to stop them. Never shown to anyone.</p>
+      <p class="muted small" id="${p}-saved">We'll send one email to confirm it's you. Then at most one email per plan per hour, with a link to stop. Never shown to anyone.</p>
     </div>`;
 export const notifyFieldJs = (p: string) => `(function () {
   const box = document.getElementById(${JSON.stringify(p + "-email")});
@@ -931,7 +963,7 @@ export const notifyFieldJs = (p: string) => `(function () {
       const r = await fetch("/api/me/notify-email", { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + k }, body: JSON.stringify({ email: email }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Couldn't save it.");
-      out.textContent = "Saved. We'll email " + d.notify_email + " when friends answer (at most once per plan per hour).";
+      out.textContent = d.message || "Saved.";
     } catch (e) { out.textContent = e.message || String(e); }
     save.disabled = false;
   };

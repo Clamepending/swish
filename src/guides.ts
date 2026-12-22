@@ -726,8 +726,8 @@ export function privacyPage(origin: string): string {
       places, notes and times.</li>
     <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
       times they ticked and their note.</li>
-    <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. It is not verified, not shown
-      to anyone and not searchable.</li>
+    <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
+      you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
     <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
       email if they leave one, used only to tell them your answer.</li>
     <li><b>Feedback</b> from the "tell us why" buttons, with a note and an email if you add them. Only the person who runs

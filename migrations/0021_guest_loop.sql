@@ -9,5 +9,8 @@ ALTER TABLE agents ADD COLUMN agent_used_at INTEGER;
 ALTER TABLE agents ADD COLUMN notify_email TEXT;
 ALTER TABLE agents ADD COLUMN notify_token TEXT;
 CREATE UNIQUE INDEX agents_notify_token ON agents(notify_token) WHERE notify_token IS NOT NULL;
+-- When the address's owner clicked "Yes, email me" in the confirmation email. Answer emails go only to confirmed
+-- addresses, so nobody can point them (and the page they link to) at someone else's inbox.
+ALTER TABLE agents ADD COLUMN notify_confirmed_at INTEGER;
 -- When the organizer was last emailed about answers to this plan (at most one email per plan per hour).
 ALTER TABLE group_plans ADD COLUMN notified_at INTEGER;
