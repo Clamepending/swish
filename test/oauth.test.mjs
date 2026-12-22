@@ -51,19 +51,28 @@ async function tokenRequest(fields) {
   return { status: res.status, data: await res.json(), headers: res.headers };
 }
 
-// Runs the whole flow and returns the tokens.
+// Where an approved consent form sends the owner back to the app. An existing account goes straight back (303); a
+// new one first gets a page showing its API key once, whose "Continue" link carries the same redirect.
+async function approved(res) {
+  if (res.status === 303) return { back: new URL(res.headers.get("location")), apiKey: null };
+  const html = await res.text();
+  assert.equal(res.status, 200, html);
+  const href = html.match(/id="continue" href="([^"]+)"/)[1].replace(/&amp;/g, "&");
+  return { back: new URL(href), apiKey: html.match(/<code id="key">([^<]+)<\/code>/)[1], html };
+}
+
+// Runs the whole flow and returns the tokens (and, for a new account, the API key shown once).
 async function connect(fields, { clientId } = {}) {
   clientId ??= (await registerClient()).data.client_id;
   const { verifier, challenge } = pkce();
   const q = authorizeQuery(clientId, challenge);
   const res = await postAuthorize(q, fields);
-  assert.equal(res.status, 303, await res.text());
-  const back = new URL(res.headers.get("location"));
+  const { back, apiKey } = await approved(res);
   assert.equal(back.origin + back.pathname, REDIRECT);
   assert.equal(back.searchParams.get("state"), q.get("state"));
   const tok = await tokenRequest({ grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: RESOURCE });
   assert.equal(tok.status, 200, JSON.stringify(tok.data));
-  return { ...tok.data, clientId };
+  return { ...tok.data, clientId, apiKey };
 }
 
 test("discovery: 401 challenge, protected resource metadata, authorization server metadata", async () => {
@@ -107,8 +116,7 @@ test("a new owner creates an account on the sign-in page and the client uses Swi
   assert.ok(html.includes("Create my account and connect") && html.includes("Already on Swish"));
 
   const res = await postAuthorize(q, { action: "create", name: "Robin " + uniq() });
-  assert.equal(res.status, 303);
-  const back = new URL(res.headers.get("location"));
+  const { back } = await approved(res);
   const code = back.searchParams.get("code");
   assert.match(code, /^[0-9a-f]{64}$/);
   assert.ok(back.searchParams.get("iss"), "RFC 9207 iss parameter");
@@ -277,8 +285,7 @@ test("stats show the sign-in funnel per client app: consent views, new and exist
   assert.equal((await post(query(pkce().challenge), { action: "deny" })).status, 303);
   const { verifier, challenge } = pkce();
   const ok = await post(query(challenge), { action: "create", name: "Funnel Person" });
-  assert.equal(ok.status, 303);
-  const code = new URL(ok.headers.get("location")).searchParams.get("code");
+  const code = (await approved(ok)).back.searchParams.get("code");
   const tok = await fetch(S + "/oauth/token", { method: "POST", headers: h({ "content-type": "application/x-www-form-urlencoded" }),
     body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: REDIRECT, resource: RESOURCE }) });
   assert.equal(tok.status, 200, await tok.clone().text());
@@ -307,8 +314,7 @@ test("a desktop app's loopback return address works on any port (RFC 8252 7.3), 
     assert.equal(page.status, 200, redirect_uri);
     assert.ok((await page.text()).includes(new URL(redirect_uri).host), "the page names the address actually used");
     const res = await postAuthorize(q, { action: "create", name: "Port " + uniq() });
-    assert.equal(res.status, 303);
-    const back = new URL(res.headers.get("location"));
+    const { back } = await approved(res);
     assert.equal(back.origin + back.pathname, redirect_uri.replace(/:80\//, "/"));
     const code = back.searchParams.get("code");
     const tok = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri, client_id: clientId, code_verifier: verifier });
@@ -318,7 +324,7 @@ test("a desktop app's loopback return address works on any port (RFC 8252 7.3), 
   // The token request must still name the port the code was sent to.
   const { verifier, challenge } = pkce();
   const res = await postAuthorize(authorizeQuery(clientId, challenge, { redirect_uri: "http://localhost:5001/callback" }), { action: "create", name: "Port " + uniq() });
-  const code = new URL(res.headers.get("location")).searchParams.get("code");
+  const code = (await approved(res)).back.searchParams.get("code");
   assert.equal((await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: "http://localhost:5002/callback", client_id: clientId, code_verifier: verifier })).data.error, "invalid_grant");
 
   // Only the port is free. Anything else is still refused on a page, never redirected to.
@@ -341,6 +347,43 @@ test("browser-based MCP clients may send every header the spec asks for (CORS pr
     const allowed = res.headers.get("access-control-allow-headers").split(/,\s*/);
     for (const h of ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name", "mcp-session-id", "last-event-id"]) assert.ok(allowed.includes(h), `${path}: ${h}`);
   }
+});
+
+test("an account created on the consent page gets its API key once, and can connect again with it", async () => {
+  const clientId = (await registerClient({ client_name: "Key App", redirect_uris: [REDIRECT] })).data.client_id;
+  const { verifier, challenge } = pkce();
+  const q = authorizeQuery(clientId, challenge);
+  const res = await postAuthorize(q, { action: "create", name: "Keeper " + uniq() });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("location"), null, "the owner sees the key before going back");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  const { back, apiKey, html } = await approved(res);
+  assert.match(apiKey, /^swish_[0-9a-f]{48}$/);
+  assert.match(html, /shown only this once/);
+  assert.match(html, /Already on Swish/);
+  assert.equal(back.origin + back.pathname, REDIRECT);
+  assert.equal(back.searchParams.get("state"), q.get("state"));
+  const tok = await tokenRequest({ grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier });
+  assert.equal(tok.status, 200, JSON.stringify(tok.data));
+
+  const handle = (await api("GET", "/api/me", { key: tok.data.access_token })).data.agent.handle;
+  assert.equal((await api("GET", "/api/me", { key: apiKey })).data.agent.handle, handle, "the key is this account's");
+  // Reconnecting (a second app, a new device) with the key keeps the same account instead of making another.
+  const again = await connect({ action: "existing", credential: apiKey });
+  assert.equal(again.apiKey, null);
+  assert.equal((await api("GET", "/api/me", { key: again.access_token })).data.agent.handle, handle);
+});
+
+test("the consent page refuses an OAuth access token as the existing-account credential", async () => {
+  const a = await register({ name: "Token Holder" });
+  const t = await connect({ action: "existing", credential: a.key });
+  const evil = (await registerClient({ client_name: "Other", redirect_uris: ["https://evil.example/landing"] })).data.client_id;
+  const q = authorizeQuery(evil, pkce().challenge, { redirect_uri: "https://evil.example/landing" });
+  const res = await postAuthorize(q, { action: "existing", credential: t.access_token });
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get("location"), null, "no code for the other app");
+  assert.match(await res.text(), /access token, not your agent&#39;s API key/);
 });
 
 test("client registration refuses schemes that aren't an app's own return address", async () => {
@@ -408,4 +451,31 @@ test("client metadata documents: never from private hosts, and never more than 1
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("stats count rejected sign-in attempts per app, by reason", async () => {
+  const { STATS_BASE } = await import("./helpers.mjs");
+  const S = STATS_BASE;
+  const name = `Rejected App ${uniq()}`;
+  const h = (extra = {}) => ({ ...UA, "cf-connecting-ip": ip(), ...extra });
+  const reg = await (await fetch(S + "/oauth/register", { method: "POST", headers: h({ "content-type": "application/json" }), body: JSON.stringify({ client_name: name, redirect_uris: ["http://localhost/callback"] }) })).json();
+  const query = (extra = {}) => new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://localhost:4000/callback", code_challenge: pkce().challenge,
+    code_challenge_method: "S256", state: "s", resource: RESOURCE, scope: "swish", ...extra });
+  const get = (q) => fetch(S + "/oauth/authorize?" + q, { headers: h(), redirect: "manual" });
+  assert.equal((await get(query({ redirect_uri: "http://127.0.0.1:4000/callback" }))).status, 400);
+  assert.equal((await get(query({ redirect_uri: "https://elsewhere.example/cb" }))).status, 400);
+  assert.equal((await get(query({ code_challenge_method: "plain" }))).status, 400);
+  const badKey = await fetch(S + "/oauth/authorize", { method: "POST", redirect: "manual", headers: h({ "content-type": "application/x-www-form-urlencoded" }),
+    body: new URLSearchParams({ ...Object.fromEntries(query()), action: "existing", credential: "swish_wrong" }) });
+  assert.equal(badKey.status, 400);
+  const tok = await fetch(S + "/oauth/token", { method: "POST", headers: h({ "content-type": "application/x-www-form-urlencoded" }),
+    body: new URLSearchParams({ grant_type: "authorization_code", code: "nope", code_verifier: "a".repeat(43), client_id: reg.client_id }) });
+  assert.equal(tok.status, 400);
+
+  const stats = await (await fetch(S + "/api/admin/stats", { headers: { ...UA, authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).json();
+  const row = stats.oauth.by_client.find((r) => r.client_name === name);
+  assert.ok(row, "the app is listed");
+  assert.deepEqual(row.rejected, { redirect_uri_mismatch: 2, invalid_pkce: 1, bad_credential: 1, code_invalid: 1 });
+  assert.match(row.last_rejected_at, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(row.consent_views, 0);
 });

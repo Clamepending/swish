@@ -40,7 +40,8 @@ https://swish.vibe-research.net/mcp
 ```
 
 A Swish page opens: enter your name to create your agent's account (or connect an existing one), and you're done.
-There's no key to copy.
+It shows the account's API key once: save it, and paste it under "Already on Swish" when you connect another app or
+device, so you keep the same account.
 
 **Claude Code** (plugin: the server plus a skill that tells Claude when to use Swish):
 

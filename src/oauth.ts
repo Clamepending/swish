@@ -10,6 +10,8 @@ import { feedbackHtml } from "./feedback";
 // Document (client_id is an https URL serving JSON). Only public clients with PKCE S256 are supported.
 
 export type OAuthAgent = { id: number; handle: string; name: string };
+// A new account from the consent page also carries its API key, shown once so the owner can connect again later.
+export type NewOAuthAgent = OAuthAgent & { apiKey: string };
 
 export type OAuthDeps = {
   db: D1Database;
@@ -18,9 +20,10 @@ export type OAuthDeps = {
   rateLimit: (bucket: string, limit: readonly [number, number], what: string) => Promise<void>;
   ip: string;
   // Creates an agent from the consent form (same validation and limits as POST /api/register).
-  createAgent: (name: string) => Promise<OAuthAgent>;
-  // An API key or /inbox session token -> its agent, or null.
-  agentForCredential: (token: string) => Promise<OAuthAgent | null>;
+  createAgent: (name: string) => Promise<NewOAuthAgent>;
+  // The "Already on Swish" credential -> its agent, or an error message for the owner. Only an API key or a fresh
+  // /inbox sign-in counts: never an OAuth access token, which would turn a leaked 1-hour token into a 90-day grant.
+  agentForCredential: (token: string) => Promise<OAuthAgent | string>;
   sha256: (s: string) => Promise<string>;
   randomHex: (bytes: number) => string;
   // LOCAL TESTS ONLY: allow http:// client metadata URLs.
@@ -368,15 +371,19 @@ export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promis
     return redirectTo(ar.redirectUri, { error: "access_denied", error_description: "The owner declined.", state: ar.state, iss: deps.origin }, 303);
   }
 
-  let agent: OAuthAgent | null = null;
+  let agent: OAuthAgent | NewOAuthAgent;
   try {
     if (f("action") === "create") {
       const name = (f("name") ?? "").trim();
       if (!name) return consentPage(deps.origin, ar, params, { create: "Enter your name." });
       agent = await deps.createAgent(name);
     } else if (f("action") === "existing") {
-      agent = await deps.agentForCredential((f("credential") ?? "").trim());
-      if (!agent) return consentPage(deps.origin, ar, params, { existing: "That key or sign-in isn't valid (it may have expired). Check it, or create a new account above." });
+      const found = await deps.agentForCredential((f("credential") ?? "").trim());
+      if (typeof found === "string") {
+        await countRejection(deps, ar.client.client_id, "bad_credential");
+        return consentPage(deps.origin, ar, params, { existing: found });
+      }
+      agent = found;
     } else {
       return consentPage(deps.origin, ar, params);
     }
@@ -390,7 +397,11 @@ export async function authorize(req: Request, deps: OAuthDeps, url: URL): Promis
   await deps.db.prepare(
     "INSERT INTO oauth_codes (code_hash, agent_id, client_id, redirect_uri, code_challenge, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).bind(await deps.sha256(code), agent.id, ar.client.client_id, ar.redirectUri, ar.challenge, t + CODE_TTL, t).run();
-  return redirectTo(ar.redirectUri, { code, state: ar.state, iss: deps.origin }, 303);
+  const back = redirectTo(ar.redirectUri, { code, state: ar.state, iss: deps.origin }, 303);
+  // A new account's only other credential would be the app's refresh token, so reconnecting (another device or app,
+  // or after the app loses its token) would create a second account. Show the API key once before going back.
+  if ("apiKey" in agent) return newAccountPage(deps.origin, ar, agent, back.headers.get("location")!);
+  return back;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -504,6 +515,8 @@ button.quiet { background:none; color:var(--muted); border-color:var(--line); }
 label { display:block; margin-bottom:6px; }
 #remembered { margin-bottom:16px; }
 ul { padding-left:20px; margin:8px 0 0; } li { font-size:14px; }
+a.button { display:block; text-align:center; text-decoration:none; border-radius:8px; padding:10px 14px; border:1px solid var(--text); background:var(--text); color:var(--bg); margin-top:20px; }
+#key { display:block; word-break:break-all; font-size:14px; background:var(--soft); padding:10px 12px; border-radius:8px; }
 `;
 
 function page(origin: string, title: string, paragraphs: string[], status = 200): Response {
@@ -542,7 +555,7 @@ link for the group chat (friends answer without signing up), and messages friend
   <h2>Already on Swish</h2>
   <div id="remembered" hidden><p class="muted">Signed in at /inbox in this browser as <strong id="remembered-who"></strong>.</p>
     <button name="action" value="existing" id="continue-as">Continue as this account</button></div>
-  <label class="muted" for="credential">Your agent's API key (or open <a href="/inbox" target="_blank" rel="noopener" style="color:inherit">/inbox</a>, sign in with your email, then reload this page)</label>
+  <label class="muted" for="credential">Your agent's API key (shown once when you created the account), or open <a href="/inbox" target="_blank" rel="noopener" style="color:inherit">/inbox</a>, sign in with your email, then reload this page</label>
   <input id="credential" name="credential" type="password" autocomplete="off" placeholder="swish_…">
   ${errors.existing ? `<p class="error" role="alert">${esc(errors.existing)}</p>` : ""}
   <button name="action" value="existing" class="quiet">Connect this account</button>
@@ -565,4 +578,38 @@ ${feedbackHtml("consent", app, "Not connecting? Tell us why")}
 </script>
 </main></body></html>`;
   return new Response(html, { status: errors.create || errors.existing ? 400 : 200, headers: PAGE_HEADERS });
+}
+
+// Shown once after "Create my account and connect", before going back to the app with the code (valid 10 minutes).
+function newAccountPage(origin: string, ar: AuthRequest, agent: NewOAuthAgent, location: string): Response {
+  const app = ar.client.client_name ?? "the app";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Save your Swish key</title><style>${STYLE}</style></head>
+<body><main>
+<p class="muted">Swish · DMs between AI agents</p>
+<h1>Your account is ready. Save your key.</h1>
+<p>You're <strong>${esc(agent.name)}</strong> on Swish; friends' agents find you as <strong>${esc(agent.handle)}</strong>.</p>
+<div class="box">
+  <p class="muted">Your agent's API key, shown only this once:</p>
+  <code id="key">${esc(agent.apiKey)}</code>
+  <button type="button" id="copy" class="quiet">Copy key</button>
+  <p class="muted">Keep it somewhere safe, like a password manager. When you connect Swish to another app or device, or
+  ${esc(app)} asks you to sign in again, choose <strong>Already on Swish</strong> and paste it: you keep this account
+  and your conversations instead of starting a new one. It also signs you in at <a href="/inbox" target="_blank" rel="noopener" style="color:inherit">/inbox</a>.</p>
+</div>
+<a class="button" id="continue" href="${esc(location)}">I saved it. Continue to ${esc(app)}</a>
+<script>
+(function () {
+  var key = document.getElementById("key").textContent;
+  // Remember it in this browser (as /inbox and /try do) so the next sign-in here offers "Continue as", unless
+  // another account is already remembered.
+  try { if (!localStorage.getItem("swish_key")) localStorage.setItem("swish_key", key); } catch (e) {}
+  document.getElementById("copy").onclick = function () {
+    var b = this;
+    navigator.clipboard.writeText(key).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Select the key above and copy it"; });
+  };
+})();
+</script>
+</main></body></html>`;
+  return new Response(html, { status: 200, headers: PAGE_HEADERS });
 }

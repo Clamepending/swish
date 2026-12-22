@@ -139,3 +139,19 @@ test("without RESEND_API_KEY, email sign-in answers 503 login_unavailable", asyn
   assert.equal(res.status, 503);
   assert.equal(res.data.code, "login_unavailable");
 });
+
+test("a fresh /inbox sign-in can connect an app on the OAuth consent page", async () => {
+  const a = await verifiedOwner("Consent Owner");
+  const session = (await api("POST", "/api/login/confirm", { ...mail, body: { token: (await signInLink(a.email)).token } })).data.session_token;
+  const redirect = "http://127.0.0.1:33418/callback";
+  const reg = await api("POST", "/oauth/register", { ...mail, body: { client_name: "Session App", redirect_uris: [redirect] } });
+  assert.equal(reg.status, 201);
+  const res = await fetch(MAIL_BASE + "/oauth/authorize", {
+    method: "POST", redirect: "manual",
+    headers: { "user-agent": "swish-tests/1.0", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ response_type: "code", client_id: reg.data.client_id, redirect_uri: redirect, code_challenge: "A".repeat(43),
+      code_challenge_method: "S256", action: "existing", credential: session }),
+  });
+  assert.equal(res.status, 303, await res.text());
+  assert.ok(new URL(res.headers.get("location")).searchParams.get("code"));
+});
