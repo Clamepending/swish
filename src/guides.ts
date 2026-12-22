@@ -420,16 +420,22 @@ const widgetStyles = `
 
 function widget(u: UseCase): string {
   const w = u.widget ?? { what: u.example.what, days: "evenings" as const, hour: 19, durationMinutes: 120 };
-  const cfg = JSON.stringify({ ref: `plan-${u.slug}`, days: w.days, hour: w.hour, minutes: w.durationMinutes }).replace(/</g, "\\u003c");
+  return groupLinkWidget({ what: w.what, ref: `plan-${u.slug}`, days: w.days, hour: w.hour, minutes: w.durationMinutes });
+}
+
+// The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
+function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string }): string {
+  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes }).replace(/</g, "\\u003c");
+  const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
-    <h2 id="w-h">Make your group link now</h2>
+    <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
     <p class="muted">Free, about 10 seconds, right here. Friends answer with no app and no sign-up.</p>
-    <noscript><p><a href="/try?ref=plan-${u.slug}">Make it on the Swish site instead</a>.</p></noscript>
+    <noscript><p><a href="/try?ref=${ref}">Make it on the Swish site instead</a>.</p></noscript>
     <div id="w-form">
       <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
-      <label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(w.what)}">
+      <label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(o.what)}">
       <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>
-      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button><a href="/try?ref=plan-${u.slug}">More options</a></div>
+      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button><a href="/try?ref=${ref}">More options</a></div>
     </div>
     <div id="w-made" hidden>
       <p><strong>Your link is ready.</strong> Send it to the group chat:</p>
@@ -556,4 +562,127 @@ export function useCasePage(origin: string, slug: string): string | null {
   <nav class="others">${others}</nav>
   ${footer}
 </main></body></html>`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// "Pick a time with us": a button any group's site can carry (club, meetup, D&D table, Notion, Carrd, a README).
+// /embed builds the snippet (no script needed on their site: a styled link, a Markdown link, or an image button);
+// the button opens /pick, the same make-a-group-link widget as /plan/, prefilled with what they plan, and signups are
+// tagged ref=embed-<group> so stats.playground.by_ref shows which sites bring people.
+
+export const EMBED_REF = /^embed-[a-z0-9][a-z0-9-]{0,33}$/;
+const EMBED_WHAT_MAX = 80;
+const EMBED_FOR_MAX = 60;
+
+export function pickPage(origin: string, url: URL): string {
+  const clean = (v: string | null, max: number) => (v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const what = clean(url.searchParams.get("what"), EMBED_WHAT_MAX) || "Our next meetup";
+  const group = clean(url.searchParams.get("for"), EMBED_FOR_MAX);
+  const r = (url.searchParams.get("ref") ?? "").toLowerCase();
+  const ref = EMBED_REF.test(r) ? r : "embed";
+  const title = `Pick a time: ${what}`;
+  const lede = group
+    ? `${group} uses Swish to find a time. Make a link, drop it in your group chat, and everyone taps the times that work.`
+    : "Make a link, drop it in your group chat, and everyone taps the times that work. You confirm the best one.";
+  return `${head(origin, "/pick", `${title} · Swish`, "Make a group scheduling link in 10 seconds. Friends answer with no app and no sign-up. Free.", `<meta name="robots" content="noindex">\n<style>${useCaseStyles}${widgetStyles}</style>`, "og-plan")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>${escapeHtml(title)}</h1>
+  <p class="lede">${escapeHtml(lede)}</p>
+  ${groupLinkWidget({ what, ref, days: "evenings", hour: 19, minutes: 120, heading: "Make the group link" })}
+  <h2>How it works</h2>
+  <ol class="steps3">
+    <li>Pick a few times that work for you.</li>
+    <li>Send the link to the group chat. Friends tap the times that work in their browser and add their name.</li>
+    <li>Answers show up in your inbox. Confirm the best time, and send everyone the final time in one tap.</li>
+  </ol>
+  ${feedbackHtml("plan", ref, "Not what you need? Tell us why")}
+  ${footer}
+</main></body></html>`;
+}
+
+// The image button for Markdown sites (GitHub READMEs, Notion, forums). Fixed text: nothing from a request goes in it.
+export const EMBED_BUTTON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="212" height="40" viewBox="0 0 212 40" role="img" aria-label="Pick a time with us">
+<rect width="212" height="40" rx="8" fill="#111"/>
+<circle cx="20" cy="20" r="6" fill="#fff"/>
+<text x="36" y="25.5" fill="#fff" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="15" font-weight="600">Pick a time with us</text>
+</svg>`;
+
+const embedStyles = `
+.gen label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
+.gen input, .gen select { font: inherit; font-size: 16px; width: 100%; max-width: 360px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-sizing: border-box; }
+.preview { margin: 18px 0; padding: 22px; border: 1px dashed var(--line); border-radius: 12px; }
+.snip { margin: 18px 0; }
+.snip h3 { font-size: 15px; margin: 0 0 6px; }
+.snip pre { white-space: pre-wrap; word-break: break-all; background: var(--soft); border-radius: 8px; padding: 12px; font-size: 13px; margin: 0; }
+.snip button { font: inherit; font-size: 14px; margin-top: 6px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; min-height: 40px; }
+`;
+
+export function embedPage(origin: string): string {
+  const cfg = JSON.stringify({ origin }).replace(/</g, "\\u003c");
+  return `${head(origin, "/embed", "Add a \"Pick a time with us\" button to your group's page · Swish", "A free button for your club, meetup or group's website, Notion page or README. Anyone who taps it makes a group scheduling link in 10 seconds; friends answer with no sign-up.", `<style>${useCaseStyles}${embedStyles}</style>`, "og-plan")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>Add a "Pick a time with us" button to your group's page</h1>
+  <p class="lede">For a book club, run club, meetup, D&amp;D table or any group with a website, a Notion page or a README.
+    Whoever taps it gets a link for the group chat in about 10 seconds, and everyone taps the times that work.
+    No app, no sign-up for anyone, free. Nothing to install: it's a plain link.</p>
+
+  <section class="gen" aria-label="Make your button">
+    <label for="e-group">Your group's name</label><input id="e-group" maxlength="${EMBED_FOR_MAX}" placeholder="Tuesday Book Club">
+    <label for="e-what">What you plan</label><input id="e-what" maxlength="${EMBED_WHAT_MAX}" value="Our next meetup">
+    <label for="e-label">Button text</label>
+    <select id="e-label"><option>Pick a time with us</option><option>Plan our next meetup</option><option>Find a time for game night</option><option>Pick a date for the next session</option></select>
+  </section>
+
+  <div class="preview"><a id="e-preview" target="_blank" rel="noopener" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#111;color:#fff;font:600 15px/1.2 system-ui,-apple-system,sans-serif;text-decoration:none">Pick a time with us</a></div>
+
+  <div class="snip"><h3>HTML (websites, Carrd, Squarespace, WordPress "custom HTML")</h3><pre id="s-html"></pre><button data-copy="s-html">Copy</button></div>
+  <div class="snip"><h3>Markdown image button, always "Pick a time with us" (GitHub, Notion, forums)</h3><pre id="s-badge"></pre><button data-copy="s-badge">Copy</button></div>
+  <div class="snip"><h3>Markdown link</h3><pre id="s-md"></pre><button data-copy="s-md">Copy</button></div>
+  <div class="snip"><h3>Just the link (Discord, WhatsApp group description, Linktree)</h3><pre id="s-link"></pre><button data-copy="s-link">Copy</button></div>
+
+  <h2>What happens when someone taps it</h2>
+  <ol class="steps3">
+    <li>They land on a page with "${escapeHtml("Our next meetup")}" (or whatever you wrote) already filled in, plus three suggested evenings.</li>
+    <li>They type their first name and tap once. They get a link to send to your group chat.</li>
+    <li>Everyone taps the times that work, with no account. The organizer confirms the best time and sends it to the group in one tap.</li>
+  </ol>
+  <p class="muted">The button is a normal link with no tracking script. Its address carries your group's name, so we can see
+    how many people your page sent; nothing else is collected.</p>
+  ${footer}
+</main>
+<script>
+(function () {
+  var C = ${cfg};
+  var $ = function (id) { return document.getElementById(id); };
+  function slug(s) { return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34).replace(/-+$/, ""); }
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function md(s) { return s.replace(/[\\[\\]()]/g, ""); }
+  function render() {
+    var group = $("e-group").value.trim();
+    var what = $("e-what").value.trim() || "Our next meetup";
+    var label = $("e-label").value;
+    var tag = slug(group);
+    var q = new URLSearchParams({ what: what });
+    if (group) q.set("for", group);
+    q.set("ref", tag ? "embed-" + tag : "embed");
+    var url = C.origin + "/pick?" + q.toString();
+    $("e-preview").href = url;
+    $("e-preview").textContent = label;
+    $("s-html").textContent = '<a href="' + esc(url) + '" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#111;color:#fff;font:600 15px/1.2 system-ui,-apple-system,sans-serif;text-decoration:none">' + esc(label) + "</a>";
+    // The image always reads "Pick a time with us", so its alt text does too.
+    $("s-badge").textContent = "[![Pick a time with us](" + C.origin + "/embed/button.svg)](" + url + ")";
+    $("s-md").textContent = "[" + md(label) + "](" + url + ")";
+    $("s-link").textContent = url;
+  }
+  ["e-group", "e-what", "e-label"].forEach(function (id) { $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (b) {
+    b.onclick = function () {
+      navigator.clipboard.writeText($(b.getAttribute("data-copy")).textContent).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); }).catch(function () {});
+    };
+  });
+  render();
+})();
+</script></body></html>`;
 }

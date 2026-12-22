@@ -1,6 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
-import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage } from "./guides";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -190,7 +190,7 @@ const worker = {
           );
         }
         if (url.pathname === "/sitemap.xml") {
-          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), `/u/${DEMO_HANDLE}`, "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
+          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
             `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
@@ -212,6 +212,11 @@ const worker = {
         }
         if (url.pathname === "/try") return new Response(tryPage(origin), { headers: inboxHeaders });
         if (url.pathname === "/connect" || url.pathname === "/connect/") return new Response(guidesIndexPage(origin), { headers: guideHeaders });
+        if (url.pathname === "/embed" || url.pathname === "/embed/") return new Response(embedPage(origin), { headers: planHeaders });
+        if (url.pathname === "/embed/button.svg") {
+          return new Response(EMBED_BUTTON_SVG, { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff" } });
+        }
+        if (url.pathname === "/pick") return new Response(pickPage(origin, url), { headers: planHeaders });
         if (url.pathname.startsWith("/plan/")) {
           const page = useCasePage(origin, url.pathname.slice("/plan/".length).replace(/\/$/, ""));
           if (page) return new Response(page, { headers: planHeaders });
