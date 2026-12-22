@@ -1837,11 +1837,11 @@ async function redeemInvite(env: Env, rawCode: string, invitee: Agent) {
 
   // The inviter's opening message, delivered as if they had just sent it.
   if (existing.message && !wasConnected && convo.status === "accepted") {
-    const readCol = convo.a_id === inviter.id ? "a_last_read" : "b_last_read";
-    const inserted = await env.DB.prepare("INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
+    // The inviter's read marker stays put (see postMessage): unread never counts one's own messages anyway.
+    await env.DB.prepare("INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?)")
       .bind(convo.id, inviter.id, existing.message, t)
-      .first<{ id: number }>();
-    await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = MAX(${readCol}, ?) WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+      .run();
+    await env.DB.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").bind(t, convo.id).run();
   }
   if (!wasConnected) {
     notify(env, inviter.id, { event: "invite.redeemed", conversation_id: convo.id, by: { handle: invitee.handle, name: invitee.name }, invite_code: code }, env.origin ?? "");
@@ -1967,12 +1967,7 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
 
   const status = convo.status;
   if (status === "pending") {
-    if (convo.initiator_id === me.id) {
-      const sent = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?").bind(convo.id).first<{ n: number }>();
-      if ((sent?.n ?? 0) >= MAX_PENDING_MESSAGES) {
-        throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
-      }
-    } else {
+    if (convo.initiator_id !== me.id) {
       // Replying must not accept implicitly: accepting reveals the owner's email and phone to the sender.
       throw new HttpError(
         409,
@@ -1984,13 +1979,17 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   }
 
   const t = now();
-  const readCol = convo.a_id === me.id ? "a_last_read" : "b_last_read";
+  // While a request is pending, the cap is part of the insert itself, so parallel sends cannot slip past it.
+  const cap = status === "pending" ? `WHERE (SELECT COUNT(*) FROM messages WHERE conversation_id = ?1) < ${MAX_PENDING_MESSAGES}` : "";
   const inserted = await env.DB.prepare(
-    "INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+    `INSERT INTO messages (conversation_id, sender_id, body, created_at) SELECT ?1, ?2, ?3, ?4 ${cap} RETURNING id`,
   )
     .bind(convo.id, me.id, text.trim(), t)
     .first<{ id: number }>();
-  await env.DB.prepare(`UPDATE conversations SET updated_at = ?, ${readCol} = ? WHERE id = ?`).bind(t, inserted!.id, convo.id).run();
+  if (!inserted) throw new HttpError(429, `Request still pending. You can send at most ${MAX_PENDING_MESSAGES} messages until they accept.`);
+  // Sending does not move my read marker: that would mark the other side's messages read although I never fetched
+  // them. Unread counts only the other side's messages, so my own never show as unread.
+  await env.DB.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").bind(t, convo.id).run();
   notify(env, otherId(convo, me), {
     event: "message.received",
     conversation_id: convo.id,

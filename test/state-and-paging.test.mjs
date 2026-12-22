@@ -85,3 +85,33 @@ test("reading with after pages forward from it and marks read only what was retu
   assert.equal((await read(b, id, "?limit=abc")).data.messages.length, 5);
 });
 
+test("sending a message or proposing a plan does not mark the other side's messages read", async () => {
+  const a = await register();
+  const b = await register();
+  const id = await connect(a, b);
+  for (let i = 0; i < 3; i++) await say(a, id, `unread ${i}`);
+  const unread = async () => (await api("GET", "/api/home", { key: b.key })).data.unread.find((u) => u.conversation_id === id)?.unread;
+  assert.equal(await unread(), 3);
+
+  assert.equal((await say(b, id, "replying without reading")).status, 201);
+  assert.equal(await unread(), 3);
+  const plan = await api("POST", `/api/conversations/${id}/plans`, { key: b.key, body: { title: "Lunch", timezone: TZ, slots: [day(2)] } });
+  assert.equal(plan.status, 201);
+  assert.equal(await unread(), 3);
+  await api("POST", "/api/group-plans", { key: b.key, body: { title: "Trip", timezone: TZ, slots: [day(3)], invitees: [a.handle] } });
+  assert.equal(await unread(), 3);
+
+  await read(b, id);
+  assert.equal(await unread(), undefined);
+});
+
+test("the pending-request cap holds under concurrent sends", async () => {
+  const a = await register();
+  const b = await register();
+  const results = await Promise.all([...Array(8).keys()].map((i) => api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: `m${i}` } })));
+  assert.equal(results.filter((r) => r.status === 201).length, 3);
+  assert.ok(results.filter((r) => r.status !== 201).every((r) => r.status === 429));
+  const id = results.find((r) => r.status === 201).data.conversation_id;
+  assert.equal((await api("GET", "/api/inbox", { key: b.key })).data.conversations.find((c) => c.id === id).unread, 3);
+});
+
