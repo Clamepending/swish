@@ -112,6 +112,20 @@ export function validRedirectUri(raw: unknown): raw is string {
   return !BAD_SCHEMES.has(u.protocol) && /^[a-z][a-z0-9+.-]*:$/.test(u.protocol);
 }
 
+// Is this one of the client's registered return addresses? Exactly equal, except that a loopback address may use any
+// port (RFC 8252 section 7.3): apps on the owner's computer listen on whatever port is free. Claude Code registers
+// http://localhost/callback and comes back on http://localhost:<random>/callback. Host, path and query still must match.
+export function redirectUriRegistered(registered: string[], asked: string): boolean {
+  if (registered.includes(asked)) return true;
+  if (!validRedirectUri(asked)) return false;
+  const a = new URL(asked);
+  if (a.protocol !== "http:") return false; // http is only ever valid for loopback
+  return registered.some((r) => {
+    const u = new URL(r);
+    return u.protocol === "http:" && u.hostname === a.hostname && u.pathname === a.pathname && u.search === a.search;
+  });
+}
+
 // The client's resource indicator (RFC 8707) must name this server's MCP endpoint (or the server itself).
 function validResource(raw: string | null): boolean {
   if (raw === null || raw === "") return true;
@@ -213,7 +227,7 @@ async function validateAuthRequest(deps: OAuthDeps, p: (k: string) => string | n
   if (!client) return page(deps.origin, "Unknown app", [`This app isn't registered with Swish, or its registration couldn't be read. Go back and try connecting again.`], 400);
   let redirectUri = p("redirect_uri");
   if (!redirectUri && client.redirect_uris.length === 1) redirectUri = client.redirect_uris[0];
-  if (!redirectUri || !client.redirect_uris.includes(redirectUri)) {
+  if (!redirectUri || !redirectUriRegistered(client.redirect_uris, redirectUri)) {
     return page(deps.origin, "Wrong return address", ["The app asked to be sent back to an address it didn't register, so Swish stopped here."], 400);
   }
   const state = p("state");
