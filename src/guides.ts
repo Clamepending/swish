@@ -510,6 +510,15 @@ $("w-make").onclick = async () => {
 </script>`;
 }
 
+// The same widget on the homepage, for people who came with something to plan. Passed into landingPage() by index.ts
+// (pages.ts can't import this file: this file imports pages.ts). Signups are tagged "home-maker".
+export const homeLinkMaker = () => `<style>${widgetStyles}
+.landing .widget { margin: 24px 0 12px; }
+.landing .widget h2 { font-size: 17px; margin-bottom: 4px; }
+.landing .widget p { font-size: 14px; }
+</style>
+${groupLinkWidget({ what: "Dinner", ref: "home-maker", days: "evenings", hour: 19, minutes: 120, heading: "Planning something with friends? Get a link for the group chat" })}`;
+
 export function useCasePage(origin: string, slug: string): string | null {
   const u = USE_CASES.find((x) => x.slug === slug);
   if (!u) return null;

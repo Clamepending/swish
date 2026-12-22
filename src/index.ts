@@ -1,6 +1,6 @@
 import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
-import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
+import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, homeLinkMaker } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage } from "./pages";
 import { handleMcp, serverCard } from "./mcp";
 import { openApiDocument } from "./openapi";
@@ -201,7 +201,7 @@ const worker = {
           if (!wantsHtml(req)) {
             return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
           }
-          return new Response(landingPage(origin), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
+          return new Response(landingPage(origin, homeLinkMaker()), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
         }
         if (url.pathname === "/openapi.json") return json(openApiDocument(origin));
         if (url.pathname === "/heartbeat.md") {
