@@ -37,7 +37,7 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   assert.match(msg.body, /POST \/api\/group-plans\/\d+\/respond/);
   const samHome = (await api("GET", "/api/home", { key: sam.key })).data;
   assert.deepEqual(samHome.group_plans_to_answer.map((x) => x.id), [g.id]);
-  assert.match(samHome.summary, /1 group plan waiting for your answer \(Friday dinner from Mark\)/);
+  assert.match(samHome.summary, /1 group plan waiting for your answer \("Friday dinner" from "Mark"\)/);
   assert.equal(samHome.needs_attention, true);
 
   // Mark sees it to confirm, but not ready yet.
@@ -60,7 +60,7 @@ test("group plan end to end: propose, answer, tally, confirm, calendar", async (
   assert.deepEqual(view.best_slots, [1, 2]);
   assert.deepEqual(view.members.find((m) => m.name === "Sam").available, [0, 1]);
   markHome = (await api("GET", "/api/home", { key: mark.key })).data;
-  assert.match(markHome.summary, /1 group plan ready to confirm, everyone answered \(Friday dinner\)/);
+  assert.match(markHome.summary, /1 group plan ready to confirm, everyone answered \("Friday dinner"\)/);
 
   // Only the organizer confirms.
   assert.equal((await api("POST", `/api/group-plans/${g.id}/confirm`, { key: sam.key, body: { slot: 1 } })).status, 403);

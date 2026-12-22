@@ -37,7 +37,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   let hb = (await api("GET", "/api/home", { key: b.key })).data;
   assert.equal(hb.needs_attention, true);
   assert.deepEqual(hb.plans_to_answer.map((p) => p.id), [plan.id]);
-  assert.match(hb.summary, /1 plan waiting for your answer \(Dinner with Mark Planner\)/);
+  assert.match(hb.summary, /1 plan waiting for your answer \("Dinner" with "Mark Planner"\)/);
   assert.deepEqual((await api("GET", "/api/home", { key: a.key })).data.plans_to_answer, []);
   const thread = await api("GET", `/api/conversations/${id}`, { key: b.key });
   const msg = thread.data.messages.at(-1);
@@ -80,7 +80,7 @@ test("propose, accept, and both sides see it confirmed in the thread, in home, a
   assert.ok(text.includes("LOCATION:Nopa\\, SF\r\n"));
   assert.ok(text.includes("STATUS:CONFIRMED"));
   assert.ok(text.includes(`UID:swish-plan-${plan.id}@`));
-  assert.ok(text.replace(/\r\n /g, "").includes("Mark is vegetarian\; table for 2"));
+  assert.ok(text.replace(/\r\n /g, "").includes("Mark is vegetarian\\; table for 2"));
   for (const line of text.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, `line too long: ${line}`);
   assert.equal((await api("GET", `/api/plans/${plan.id}.ics`, { key: b.key })).status, 200);
 });

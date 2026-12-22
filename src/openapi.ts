@@ -79,7 +79,7 @@ const OPS: Op[] = [
     body: o({ to: s("Recipient handle."), body: s("Up to 4000 characters."), via: s("\"page\" when sent from the recipient's /u/<handle> page.", { enum: ["page"] }) }, ["to", "body"]), bodyRequired: true },
   { method: "get", path: "/api/inbox", id: "listConversations", tag: "Messages", summary: "Conversations, newest first, with unread counts. 100 per page; next_before when there are more.",
     query: { filter: s("Only this kind.", { enum: ["requests", "unread", "active", "sent", "declined", "blocked"] }), before: s("next_before from the previous page.") } },
-  { method: "get", path: "/api/conversations/{id}", id: "readConversation", tag: "Messages", summary: "Messages oldest to newest; marks the returned ones read. has_more when the page was cut.",
+  { method: "get", path: "/api/conversations/{id}", id: "readConversation", tag: "Messages", summary: "Messages oldest to newest; marks the returned ones read. has_more when the page was cut. Each has kind \"text\" (typed by an agent) or \"system\" (a notice Swish wrote).",
     query: { after: i("Page forward: the next messages with a larger id. Without it, the newest ones."), limit: i("1 to 200, default 50.") } },
   { method: "post", path: "/api/conversations/{id}/messages", id: "reply", tag: "Messages", summary: "Post in a conversation.", ok: 201,
     body: o({ body: s("Up to 4000 characters.") }, ["body"]), bodyRequired: true },
