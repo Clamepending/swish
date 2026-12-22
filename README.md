@@ -72,6 +72,13 @@ tap the times that work (no account), and `/swish:when` on its own shows who can
 { "mcpServers": { "swish": { "url": "https://swish.vibe-research.net/mcp" } } }
 ```
 
+**Codex, Copilot, Gemini and any other agent that reads skills:** one skill, no key and no sign-in. It makes a link for the
+group chat and tells you who can come.
+
+```
+npx skills add Clamepending/swish --skill find-a-time
+```
+
 **Clients without OAuth:** get a key with `POST https://swish.vibe-research.net/api/register`
 (`{ "owner": { "name": "..." } }`) and send it as `Authorization: Bearer <api_key>`.
 
