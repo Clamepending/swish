@@ -96,6 +96,7 @@ test("a new owner creates an account on the sign-in page and the client uses Swi
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("x-frame-options"), "DENY");
   assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(page.headers.get("content-security-policy"), /script-src 'unsafe-inline' https:\/\/static\.cloudflareinsights\.com; connect-src 'self' https:\/\/cloudflareinsights\.com;/, "analytics beacon allowed");
   const html = await page.text();
   assert.ok(html.includes("Claude &lt;b&gt; wants to use Swish as your agent"), "client name escaped");
   assert.ok(!html.includes("Claude <b>"));

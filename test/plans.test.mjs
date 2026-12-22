@@ -123,7 +123,6 @@ test("proposals are validated", async () => {
     [{ slots: ["2026-12-18 19:00"] }, /offset/],
     [{ slots: ["2026-12-18T19:00:00"] }, /offset/],
     [{ slots: ["next thursday"] }, /offset/],
-    [{ slots: [day(-2)] }, /past/],
     [{ slots: [day(400)] }, /year/],
     [{ slots: [day(1), day(1)] }, /twice/],
     [{ slots: [day(1)], timezone: "Mars/Olympus" }, /time zone/],
@@ -136,6 +135,10 @@ test("proposals are validated", async () => {
     assert.equal(res.status, 400, `${JSON.stringify(body).slice(0, 80)} -> ${res.status} ${JSON.stringify(res.data)}`);
     assert.match(res.data.error, re);
   }
+  // A time in the past is a conflict with the clock, the same code as answering a plan whose time has passed.
+  const past = await propose(a, id, { slots: [day(-2)] });
+  assert.equal(past.status, 409);
+  assert.equal(past.data.code, "slot_in_past");
   assert.equal((await propose(a, id, { slots: [day(1)] })).status, 201);
 });
 

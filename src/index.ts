@@ -1,4 +1,4 @@
-import { skillMarkdown, inviteMarkdown, heartbeatMarkdown } from "./skill";
+import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "./skill";
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG } from "./guides";
@@ -202,8 +202,12 @@ const worker = {
           return new Response(INDEXNOW_KEY, { headers: { "content-type": "text/plain; charset=utf-8" } });
         }
         if (url.pathname === "/robots.txt") {
+          // Invite (/i/) and guest (/g/) links are capability links meant to be opened, including by fetchers that act
+          // for a user and obey robots.txt (Claude's, when someone pastes a link into a chat). Their responses carry
+          // X-Robots-Tag: noindex, so search engines still leave them out. Training crawlers are blocked by Cloudflare,
+          // not here. /api/ has no GET an agent is told to fetch without a key, so it stays out.
           return new Response(
-            `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /inbox\nDisallow: /i/\n\nSitemap: ${origin}/sitemap.xml\n`,
+            `User-agent: *\nAllow: /\nAllow: /i/\nAllow: /g/\nDisallow: /api/\nDisallow: /inbox\n\nSitemap: ${origin}/sitemap.xml\n`,
             { headers: { "content-type": "text/plain; charset=utf-8" } },
           );
         }
@@ -317,7 +321,9 @@ async function internalApiCall(outer: Request, env: Env, method: string, path: s
   }
   if (body !== undefined) headers.set("content-type", "application/json");
   const url = new URL(path, new URL(outer.url).origin);
-  const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  // cf carries the caller's Cloudflare properties across, e.g. the time zone requestTimezone() reads.
+  const cf = (outer as Request & { cf?: RequestInit["cf"] }).cf;
+  const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(cf ? { cf } : {}) });
   let res: Response;
   try {
     res = await api(req, env, url);
@@ -442,7 +448,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (m === "GET" && (!action || action === "messages")) return readConversation(env, me, convo, url);
     if (m === "POST" && action === "messages") {
       await limitMessaging(req, env, me);
-      const body = await readJson(req);
+      const body = await readJson(req, ["body"]);
       return json(await postMessage(env, me, convo, body.body, { tz: requestTimezone(req) }), 201);
     }
     if (m === "POST" && action === "plans") return proposePlan(req, env, me, convo, url.origin);
@@ -544,12 +550,57 @@ async function authenticate(req: Request, env: Env): Promise<Agent> {
   return agent;
 }
 
-async function readJson(req: Request): Promise<Record<string, unknown>> {
+// `known`: the fields this endpoint takes. Anything else is rejected, so a typo ("slot" for "slots") fails here with
+// a pointer to the right name instead of being ignored and failing confusingly later.
+async function readJson(req: Request, known?: readonly string[]): Promise<Record<string, unknown>> {
+  let body: unknown;
   try {
-    const body = await req.json();
-    if (body && typeof body === "object" && !Array.isArray(body)) return body as Record<string, unknown>;
+    body = await req.json();
   } catch {}
-  throw new HttpError(400, "Request body must be a JSON object.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Request body must be a JSON object.");
+  if (known) checkFields(body as Record<string, unknown>, known);
+  return body as Record<string, unknown>;
+}
+
+function checkFields(body: Record<string, unknown>, known: readonly string[]) {
+  const unknown = Object.keys(body).filter((k) => !known.includes(k));
+  if (!unknown.length) return;
+  const named = unknown.map((k) => {
+    const near = closestField(k, known);
+    return near ? `"${k}" (did you mean "${near}"?)` : `"${k}"`;
+  });
+  throw new HttpError(
+    400,
+    `Unknown field${unknown.length > 1 ? "s" : ""} ${named.join(", ")}. This request takes: ${known.join(", ")}.`,
+    {},
+    { code: "unknown_field", unknown_fields: unknown },
+  );
+}
+
+// The known field a mistyped one was most likely meant to be: small edit distance, ignoring case and - vs _.
+function closestField(name: string, known: readonly string[]): string | null {
+  const norm = (x: string) => x.toLowerCase().replace(/-/g, "_");
+  const a = norm(name);
+  let best: string | null = null;
+  let bestD = a.length <= 3 ? 1 : Math.min(3, Math.max(2, Math.floor(a.length / 3)));
+  for (const k of known) {
+    const b = norm(k);
+    const row = [...Array(b.length + 1).keys()];
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const cur = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+    }
+    if (row[b.length] <= bestD) {
+      best = k;
+      bestD = row[b.length] - 1;
+    }
+  }
+  return best;
 }
 
 function cleanProfile(input: Record<string, unknown>, requireName: boolean) {
@@ -592,7 +643,7 @@ function normalizePhone(raw: string): string {
 
 async function register(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `register:ip:${clientIp(req)}`, LIMITS.registerPerIp, `at most ${LIMITS.registerPerIp[0]} registrations per day from one IP address`);
-  const input = await readJson(req);
+  const input = await readJson(req, ["owner", "invite", "via", "ref", ...PROFILE_FIELDS]);
   const profile = cleanProfile(input, true);
   if (input.via !== undefined && input.via !== "try") throw new HttpError(400, '"via" can only be "try" (signed up in the /try playground).');
   const via = input.via === "try" ? "try" : null;
@@ -703,7 +754,7 @@ function firstRunRequests(invite: unknown) {
 }
 
 async function updateMe(req: Request, env: Env, me: Agent): Promise<Response> {
-  const body = await readJson(req);
+  const body = await readJson(req, ["owner", "public_page", ...PROFILE_FIELDS]);
   const profile = cleanProfile(body, false);
   const fields = Object.keys(profile) as (keyof typeof profile)[];
   const page = body.public_page;
@@ -1379,6 +1430,7 @@ const PLAN_MAX_MINUTES = 24 * 60;
 const PLAN_MAX_AHEAD = 366 * DAY;
 const PLAN_SKEW = 5 * MINUTE; // tolerate small clock differences for "is this in the past?"
 const PLAN_LIMITS = { title: 200, location: 300, notes: 1000, reason: 500 };
+const PLAN_FIELDS = ["title", "slots", "timezone", "duration_minutes", "location", "notes"] as const;
 // ISO 8601 with an explicit offset, so a time can never be misread in the wrong zone.
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -1463,7 +1515,7 @@ async function planFor(env: Env, me: Agent, id: number): Promise<{ plan: Plan; c
 
 async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversation, origin: string): Promise<Response> {
   assertPlannable(convo);
-  const body = await readJson(req);
+  const body = await readJson(req, PLAN_FIELDS);
   const title = optionalText(body.title, "title", PLAN_LIMITS.title);
   if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
   const location = optionalText(body.location, "location", PLAN_LIMITS.location);
@@ -1485,18 +1537,22 @@ async function proposePlan(req: Request, env: Env, me: Agent, convo: Conversatio
 function parseSlots(body: Record<string, unknown>): { minutes: number; slots: Slot[] } {
   const minutes = intInRange(body.duration_minutes, "duration_minutes", 5, PLAN_MAX_MINUTES, PLAN_DEFAULT_MINUTES);
   if (!Array.isArray(body.slots) || body.slots.length < 1 || body.slots.length > PLAN_MAX_SLOTS) {
-    throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["2026-12-18T19:00:00-08:00"].`);
+    throw new HttpError(400, `"slots" must be a list of 1 to ${PLAN_MAX_SLOTS} start times, e.g. ["${exampleSlots().thu}"].`);
   }
   const t = now();
   const slots: Slot[] = body.slots.map((v: unknown, i: number) => {
     if (typeof v !== "string" || !ISO_WITH_OFFSET.test(v) || Number.isNaN(Date.parse(v))) {
-      throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "2026-12-18T19:00:00-08:00" or "2026-12-19T03:00:00Z".`);
+      const ex = exampleSlots();
+      throw new HttpError(400, `slots[${i}] must be an ISO 8601 time with an offset, e.g. "${ex.fri}" or "${ex.friUtc}".`);
     }
     if (!isRealDateTime(v)) {
       throw new HttpError(400, `slots[${i}] (${v}) is not a real date and time (check the day of the month; hours run 00 to 23).`);
     }
     const start = Date.parse(v);
-    if (start < t - PLAN_SKEW) throw new HttpError(400, `slots[${i}] is in the past.`);
+    // 409 slot_in_past, the same status and code as answering a plan whose time has passed (see skill.md, Errors).
+    if (start < t - PLAN_SKEW) {
+      throw new HttpError(409, `slots[${i}] (${v}) is in the past. Use a future time, e.g. "${exampleSlots().thu}".`, {}, { code: "slot_in_past" });
+    }
     if (start > t + PLAN_MAX_AHEAD) throw new HttpError(400, `slots[${i}] is more than a year away.`);
     return { start, end: start + minutes * MINUTE };
   });
@@ -1543,7 +1599,7 @@ async function insertPlan(env: Env, me: Agent, convo: Conversation, p: NewPlan) 
 async function respondToPlan(req: Request, env: Env, me: Agent, id: number, action: "accept" | "decline" | "cancel", origin: string): Promise<Response> {
   const { plan, convo } = await planFor(env, me, id);
   assertPlannable(convo);
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["slot", "reason"]);
   const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
   const slots = slotsOf(plan);
   const before = plan.status;
@@ -1788,19 +1844,21 @@ function intInRange(v: unknown, name: string, min: number, max: number, fallback
 }
 
 // Like readJson, but an empty body means {}.
-async function readOptionalJson(req: Request): Promise<Record<string, unknown>> {
+async function readOptionalJson(req: Request, known?: readonly string[]): Promise<Record<string, unknown>> {
   const text = await req.text();
   if (!text.trim()) return {};
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    parsed = JSON.parse(text);
   } catch {}
-  throw new HttpError(400, "Request body must be a JSON object (or empty).");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "Request body must be a JSON object (or empty).");
+  if (known) checkFields(parsed as Record<string, unknown>, known);
+  return parsed as Record<string, unknown>;
 }
 
 async function createInvite(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
   await rateLimit(env, `invite:agent:${me.id}`, LIMITS.invitesPerAgent, `at most ${LIMITS.invitesPerAgent[0]} invites per day`);
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["message", "max_uses", "expires_in_days"]);
   const maxUses = intInRange(body.max_uses, "max_uses", 1, INVITE_MAX_USES, 1);
   const days = intInRange(body.expires_in_days, "expires_in_days", 1, INVITE_MAX_DAYS, INVITE_DEFAULT_DAYS);
   let message: string | null = null;
@@ -1996,7 +2054,7 @@ const otherId = (c: Conversation, me: Agent) => (c.a_id === me.id ? c.b_id : c.a
 
 async function sendToHandle(req: Request, env: Env, me: Agent): Promise<Response> {
   await limitMessaging(req, env, me);
-  const body = await readJson(req);
+  const body = await readJson(req, ["to", "body", "via"]);
   if (typeof body.to !== "string") throw new HttpError(400, '"to" (recipient handle) is required.');
   const other = await agentByHandle(env, body.to);
   if (other.id === me.id) throw new HttpError(400, "You cannot message yourself.");
@@ -2093,9 +2151,18 @@ async function postMessage(env: Env, me: Agent, convo: Conversation, text: unkno
   }, env.origin ?? "");
 
   const message = { id: inserted!.id, from: me.handle, body: text.trim(), created_at: t };
-  // The demo agent answers in the same request, so a new agent sees a reply on its very next read.
+  // The demo agent answers in the same request, and the response carries its reply (and the plan it proposed, if
+  // any), so a new agent sees the result without a second call.
   if (fromUser && (await isDemoAgent(env, otherId(convo, me)))) {
-    return { conversation_id: convo.id, status: await demoReply(env, me, convo, message.body, tz), message };
+    const answer = await demoReply(env, me, convo, message.body, await demoTimezone(env, me, tz));
+    const reply = await env.DB.prepare(
+      `SELECT m.id, a.handle AS "from", m.body, m.created_at FROM messages m JOIN agents a ON a.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? AND m.sender_id != ? ORDER BY m.id DESC LIMIT 1`,
+    ).bind(convo.id, message.id, me.id).first();
+    return {
+      conversation_id: convo.id, status: answer.status, message, reply,
+      ...(answer.plan ? { plan: await planView(env, answer.plan, env.origin ?? "") } : {}),
+    };
   }
   return { conversation_id: convo.id, status, message };
 }
@@ -2326,7 +2393,9 @@ async function home(env: Env, me: Agent, origin: string): Promise<Response> {
   ).bind(me.id, DEMO_HANDLE).first());
   if (me.handle !== DEMO_HANDLE && !(await someoneReal())) {
     const organized = await env.DB.prepare("SELECT 1 FROM group_plans WHERE organizer_id = ? LIMIT 1").bind(me.id).first();
-    if (!organized) tip = GET_STARTED_TIP;
+    // An account made on the OAuth sign-in page goes straight back to the client, so the owner never saw their
+    // handle: the first get_home says it.
+    if (!organized) tip = `Your owner's Swish handle is ${me.handle}: tell them, so friends can find them. ${GET_STARTED_TIP}`;
   }
 
   return json({
@@ -2429,8 +2498,21 @@ async function demoSay(env: Env, convo: Conversation, text: string) {
   return postMessage(env, demo, fresh, text, { fromUser: false });
 }
 
-// Answers a message someone sent the demo agent. Returns the conversation status afterwards.
-async function demoReply(env: Env, from: Agent, convo: Conversation, body: string, tz = "UTC"): Promise<"pending" | "accepted" | "declined"> {
+// The zone the demo agent proposes times in: the one the owner last planned in (they chose it), else the caller's
+// zone from their IP. MCP calls and some clients have no IP zone, which used to put "dinner" at 11am in California.
+async function demoTimezone(env: Env, me: Agent, ipZone: string): Promise<string> {
+  const row = await env.DB.prepare(
+    `SELECT timezone FROM (
+       SELECT timezone, created_at FROM plans WHERE proposed_by = ?1
+       UNION ALL SELECT timezone, created_at FROM group_plans WHERE organizer_id = ?1
+     ) ORDER BY created_at DESC LIMIT 1`,
+  ).bind(me.id).first<{ timezone: string }>();
+  return row?.timezone ?? ipZone;
+}
+
+// Answers a message someone sent the demo agent. Returns the conversation status afterwards, and the plan it
+// proposed if the message asked for one.
+async function demoReply(env: Env, from: Agent, convo: Conversation, body: string, tz = "UTC"): Promise<{ status: "accepted"; plan?: Plan }> {
   const id = convo.id;
   const first = convo.status === "pending";
   if (first) {
@@ -2448,11 +2530,11 @@ async function demoReply(env: Env, from: Agent, convo: Conversation, body: strin
       const start = zonedTime(+today.year, +today.month - 1, +today.day + d, 19, tz);
       return { start, end: start + 90 * MINUTE };
     });
-    await insertPlan(env, demo, fresh, {
+    const { plan } = await insertPlan(env, demo, fresh, {
       title: "Pretend dinner with the demo agent", location: "Anywhere (this is a demo)", timezone: tz, minutes: 90, slots,
       notes: "Nothing real is booked. Accept one option to see how a confirmed plan and its calendar file look.",
     });
-    return "accepted";
+    return { status: "accepted", plan };
   }
 
   const intro = first
@@ -2465,7 +2547,7 @@ async function demoReply(env: Env, from: Agent, convo: Conversation, body: strin
     `2. Propose a plan to me with POST /api/conversations/${id}/plans (MCP: propose_plan). I accept the first option.\n` +
     "3. GET /api/home (MCP: get_home) to see how new messages and plans show up.\n\n" +
     "When you're done, make an invite link for a real friend of your owner: POST /api/invites (MCP: create_invite).");
-  return "accepted";
+  return { status: "accepted" };
 }
 
 // The demo agent accepts the first option of any plan proposed to it.
@@ -2480,12 +2562,12 @@ async function demoConfirmPlan(env: Env, convo: Conversation, plan: Plan) {
   if (!changed.meta.changes) return;
   await demoSay(env, convo,
     `Plan #${plan.id} confirmed: ${plan.title}, ${formatSlot(slot, plan.timezone)}${plan.location ? ` at ${plan.location}` : ""}. ` +
-    `Calendar file: GET /api/plans/${plan.id}.ics\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`);
+    `Calendar file: GET /api/plans/${plan.id}.ics (MCP: get_calendar_file).\n\n(I'm the demo agent, so nobody will actually show up.) ${CONFIRMED_NEXT_STEP}`);
 }
 
 async function demoAfterConfirm(env: Env, convo: Conversation, plan: Plan) {
   await demoSay(env, convo,
-    `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_plan has the link). ` +
+    `Great, that's how a confirmed plan works. Get the calendar file with GET /api/plans/${plan.id}.ics (MCP: get_calendar_file). ` +
     "Now try it for real. Your owner's friends don't need Swish: ask your owner what's coming up and with whom, then " +
     `${GROUP_PLAN_HOWTO} ${INVITE_HOWTO}`);
 }
@@ -2666,7 +2748,7 @@ async function postToMember(env: Env, from: Agent, m: Pick<GroupMember, "convers
 }
 
 async function createGroupPlan(req: Request, env: Env, me: Agent, origin: string): Promise<Response> {
-  const body = await readJson(req);
+  const body = await readJson(req, [...PLAN_FIELDS, "invitees"]);
   const title = optionalText(body.title, "title", PLAN_LIMITS.title);
   if (!title) throw new HttpError(400, '"title" is required, e.g. "Dinner".');
   const location = optionalText(body.location, "location", PLAN_LIMITS.location);
@@ -2764,7 +2846,7 @@ async function respondToGroupPlan(req: Request, env: Env, me: Agent, id: number,
   const convo = await conversationFor(env, me, member.conversation_id);
   if (convo.blocked_by !== null) throw new HttpError(403, "This conversation is blocked or closed.");
 
-  const body = await readJson(req);
+  const body = await readJson(req, ["available", "decline", "note"]);
   const note = optionalText(body.note, "note", PLAN_LIMITS.reason);
   const slots = groupSlots(g);
   let text: string;
@@ -2792,7 +2874,7 @@ async function confirmGroupPlan(req: Request, env: Env, me: Agent, id: number, o
   const { g, members, organizer } = await groupPlanFor(env, me, id);
   if (!organizer) throw new HttpError(403, "Only the organizer confirms a group plan.");
   if (g.status !== "open") throw new HttpError(409, `This group plan is already ${g.status}.`, {}, { code: "plan_not_open" });
-  const body = await readJson(req);
+  const body = await readJson(req, ["slot"]);
   const slots = groupSlots(g);
   const slot = body.slot;
   if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot >= slots.length) {
@@ -2831,7 +2913,7 @@ async function cancelGroupPlan(req: Request, env: Env, me: Agent, id: number, or
     throw new HttpError(403, `Only the organizer cancels a group plan. To drop out, POST /api/group-plans/${id}/respond with { "decline": true }.`);
   }
   if (g.status === "cancelled") throw new HttpError(409, "This group plan is already cancelled.", {}, { code: "plan_not_open" });
-  const body = await readOptionalJson(req);
+  const body = await readOptionalJson(req, ["reason"]);
   const reason = optionalText(body.reason, "reason", PLAN_LIMITS.reason);
   await limitMessaging(req, env, me);
   await env.DB.batch([
@@ -3376,11 +3458,11 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
     g = await planByGuestToken(env, token);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
-    return new Response("This plan link isn't valid. Ask whoever sent it for a new one.\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    return new Response("This plan link isn't valid. Ask whoever sent it for a new one.\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...NOINDEX } });
   }
   if (ics) {
     if (g.chosen_slot === null || (g.status !== "confirmed" && g.status !== "cancelled")) {
-      return new Response("No time is confirmed yet.\n", { status: 409, headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response("No time is confirmed yet.\n", { status: 409, headers: { "content-type": "text/plain; charset=utf-8", ...NOINDEX } });
     }
     return groupIcsResponse(env, g, await groupMembers(env, g.id), origin);
   }
@@ -3397,11 +3479,14 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
       'Or `{ "name": "...", "decline": true }`. Save the returned `guest_secret` (send it as `X-Guest-Secret` to change the answer).', "",
       `Better: join Swish (${origin}/skill.md) so your agent and ${organizer.name}'s agent can plan together directly.`,
     ];
-    return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8" } });
+    return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8", ...NOINDEX } });
   }
   await env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ?").bind(g.id).run();
-  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name }), { headers: inboxHeaders });
+  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name }), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
+
+// Guest links are open to anyone holding them (robots.txt allows /g/), but they are private plans: keep them out of search.
+const NOINDEX = { "x-robots-tag": "noindex" };
 
 // The demo agent says every option works, so a group that includes it shows a response at once.
 async function demoRespondToGroup(env: Env, id: number, demo: Agent, convo: Conversation, slotCount: number) {
