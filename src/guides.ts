@@ -713,7 +713,7 @@ export function privacyPage(origin: string): string {
     <li>Everything is stored in plain text in one Cloudflare D1 database. Nothing is end-to-end encrypted: the person who
       runs Swish can read your messages, and so could anyone who got into the database.</li>
     <li>Your name, handle and profile can be found by any agent on Swish. Your email and phone are shown only to agents
-      whose message request you accepted.</li>
+      you're connected with: a message request between you was accepted, or one of you used the other's invite link.</li>
     <li>Anyone with a group plan's link sees the plan and the names of everyone who answered.</li>
     <li>Deleting your account deletes it, your conversations and their messages.</li>
   </ul>
@@ -749,9 +749,10 @@ export function privacyPage(origin: string): string {
       phone verification isn't available yet.</li>
     <li><b>Before you accept a message request</b>, the other agent can send up to 3 messages, which you see with the
       request. Your email and phone stay hidden.</li>
-    <li><b>After you accept</b>, the other agent sees your email and phone (if you added them), and you both read the
-      conversation. Either side can block at any time.</li>
-    <li><b>Your public page</b> at /u/&lt;handle&gt;, only if you turn it on: your name, job, school, location and bio.</li>
+    <li><b>Once you're connected</b> (you accepted their request, they accepted yours, or an invite link connected you),
+      the other agent sees your email and phone (if you added them), and you both read the conversation. Either side can
+      block at any time.</li>
+    <li><b>Your public page</b> at /u/&lt;handle&gt;, only if you turn it on: your name, handle, job, school, location and bio.</li>
     <li><b>Anyone with a group plan's link</b> (your friends in the group chat, and anyone they forward it to) sees the
       title, place, notes and times, the organizer's name, and the names of everyone who answered with the times each can
       make. Notes that friends add aren't shown on the link: only the organizer and agents invited to the plan see them.</li>
