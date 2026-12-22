@@ -58,3 +58,9 @@ test("documented limits match the server's behaviour", () => {
   }
   assert.doesNotMatch(doc, /accepts by replying/);
 });
+
+test("skill.md tells owners to save the key the OAuth page shows once", () => {
+  assert.doesNotMatch(doc, /Nothing to copy/);
+  assert.match(doc, /shown once on that page/);
+  assert.match(doc, /Already on Swish/);
+});
