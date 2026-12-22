@@ -245,6 +245,11 @@ h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing:
 .slot .who { font-size: 13px; color: var(--muted); }
 .slot.best { outline: 1px solid var(--text); }
 .slot.past { opacity: .45; }
+.slot.org { flex-wrap: wrap; cursor: default; }
+.slot.org .when { min-width: 55%; }
+.slot.org .btn { background: var(--bg); }
+.slot.org .btn.primary { background: var(--text); }
+.answer { margin: 0 0 6px; overflow-wrap: anywhere; }
 .btn { padding: 10px 16px; border-radius: 8px; background: var(--soft); color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
@@ -302,10 +307,16 @@ function el(tag, attrs, ...kids) {
 }
 const say = (t) => { $("notice").textContent = t; $("error").textContent = ""; };
 const fail = (e) => { $("error").textContent = e.message || String(e); };
-async function call(path, method, body) {
+// The browser that made this link (/try or a link widget) holds the organizer's key: sent only to read the plan and
+// to confirm, so the server can show the organizer's view instead of the guest form.
+let orgKey = null;
+try { orgKey = localStorage.getItem("swish_key"); } catch (e) {}
+async function call(path, method, body, asOrganizer) {
   const headers = { "content-type": "application/json" };
-  const secret = localStorage.getItem(KEY);
+  let secret = null;
+  try { secret = localStorage.getItem(KEY); } catch (e) {}
   if (secret) headers["x-guest-secret"] = secret;
+  if (asOrganizer && orgKey) headers.authorization = "Bearer " + orgKey;
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ("Something went wrong (" + r.status + ")."));
@@ -323,6 +334,7 @@ function render() {
     $("lede").textContent = p.organizer.name + " cancelled this plan.";
     return;
   }
+  if (p.organizer_view) { renderOrganizer(box); return; }
   if (p.status === "confirmed" && p.chosen) {
     $("lede").textContent = "It's on.";
     box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
@@ -364,6 +376,59 @@ function render() {
   box.append(el("div", { class: "row" },
     el("button", { class: "btn primary", onclick: () => send(false) }, "Send my times"),
     el("button", { class: "btn", onclick: () => send(true) }, "None of these work")));
+}
+function shareBox(text) {
+  const links = shareLinks(text);
+  const hint = el("span", { class: "muted small" }, "copy");
+  const out = el("div", {},
+    el("button", { class: "copy", onclick: async () => { try { await navigator.clipboard.writeText(text); hint.textContent = "copied"; } catch (e) {} } }, el("code", {}, text), hint),
+    el("div", { class: "row" },
+      el("a", { class: "btn", href: links.whatsapp, target: "_blank", rel: "noopener" }, "WhatsApp"),
+      el("a", { class: "btn", href: links.sms }, "Messages")));
+  return out;
+}
+// The organizer's own view: the tally, every answer with its note, and a confirm button per time.
+function renderOrganizer(box) {
+  const p = plan;
+  const o = p.organizer_view;
+  if (p.status === "confirmed" && p.chosen) {
+    $("lede").textContent = "It's on. Friends who answered here have no account, so send the group the final time:";
+    box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
+      el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
+    if (o.announce_text) box.append(shareBox(o.announce_text));
+    return;
+  }
+  const n = o.answers.length;
+  $("lede").textContent = "You're the organizer. " + (n
+    ? (n === 1 ? "1 friend has" : n + " friends have") + " answered. Confirm the time that works best."
+    : "No answers yet: send the link to your group chat.");
+  box.append(el("p", { class: "label" }, "Who can make what"));
+  const best = new Set(p.best_slots);
+  for (const s of p.slots) {
+    const kids = [el("span", { class: "when" }, s.local), el("span", { class: "who" }, s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet"))];
+    if (!s.past) kids.push(el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => confirmSlot(s) }, "Confirm this time"));
+    box.append(el("div", { class: "slot org" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
+  }
+  if (n) {
+    box.append(el("p", { class: "label" }, "Answers"));
+    for (const a of o.answers) {
+      box.append(el("p", { class: "small answer" }, el("strong", {}, a.name), a.response === "declined" ? ": none of these work" : "",
+        a.note ? el("span", { class: "muted" }, " · " + a.note) : ""));
+    }
+  }
+  if (o.share_text) {
+    box.append(el("p", { class: "label" }, "The link for your group chat"));
+    box.append(shareBox(o.share_text));
+  }
+}
+async function confirmSlot(s) {
+  if (!window.confirm("Confirm " + s.local + "? The link will show everyone it's on.")) return;
+  try {
+    await call("/api/group-plans/" + plan.organizer_view.id + "/confirm", "POST", { slot: s.index }, true);
+    plan = await call("/api/g/" + token, "GET", null, true);
+    render();
+    say("Confirmed.");
+  } catch (e) { fail(e); }
 }
 async function send(decline) {
   const nameBox = $("name");
@@ -413,7 +478,8 @@ $("connect").onclick = async () => {
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("prompt").textContent); $("hint").textContent = "copied"; } catch {}
 };
-call("/api/g/" + token, "GET").then((p) => { plan = p; render(); }).catch(fail);
+${SHARE_LINKS_JS}
+call("/api/g/" + token, "GET", null, true).then((p) => { plan = p; render(); }).catch(fail);
 </script>
 </main></body></html>`;
 };

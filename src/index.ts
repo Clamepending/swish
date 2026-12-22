@@ -354,7 +354,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (stop && m === "POST") return stopAnswerEmails(env, stop[1]);
   const gl = path.match(/^\/api\/g\/([^/]+)(?:\/(answer|connect))?$/);
   if (gl) {
-    if (m === "GET" && !gl[2]) return json(await guestPlanView(env, await planByGuestToken(env, gl[1]), url.origin, await guestFromRequest(env, req, gl[1])));
+    if (m === "GET" && !gl[2]) {
+      const g = await planByGuestToken(env, gl[1]);
+      return json(await guestPlanView(env, g, url.origin, await guestFromRequest(env, req, gl[1]), await organizerFromRequest(env, req, g)));
+    }
     if (m === "POST" && gl[2] === "answer") return guestAnswer(req, env, gl[1], url.origin);
     if (m === "POST" && gl[2] === "connect") return guestConnect(req, env, gl[1], url.origin);
   }
@@ -3340,10 +3343,37 @@ async function guestFromRequest(env: Env, req: Request, token: string): Promise<
 }
 
 // What a guest sees: the plan, everyone's first names per option, and their own answer. No handles or notes of others.
-async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGuest | null) {
-  const v = await groupPlanView(env, g, origin);
+// The organizer opening their own link in the browser that made it (/try and the widgets keep the key in
+// localStorage, and the page sends it): they get the organizer's view instead of the guest form. Any other key, or
+// a bad one, is simply a guest.
+async function organizerFromRequest(env: Env, req: Request, g: GroupPlan): Promise<Agent | null> {
+  if (!req.headers.get("authorization")) return null;
+  try {
+    const a = await authenticate(req, env);
+    return a.id === g.organizer_id ? a : null;
+  } catch (err) {
+    if (err instanceof HttpError) return null;
+    throw err;
+  }
+}
+
+async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGuest | null, organizer: Agent | null = null) {
+  const v = await groupPlanView(env, g, origin, organizer ?? undefined);
   const t = now();
   return {
+    // For the organizer only: what they need to confirm from this page (POST /api/group-plans/<id>/confirm), every
+    // answer with its note, and the message for the group once it's confirmed.
+    ...(organizer
+      ? {
+          organizer_view: {
+            id: g.id,
+            answers: [...v.members.filter((m) => m.response !== "pending"), ...v.guests].map((m) => ({ name: m.name, response: m.response, note: m.note })),
+            pending_members: v.pending,
+            share_text: v.share_text ?? null,
+            announce_text: v.announce_text ?? null,
+          },
+        }
+      : {}),
     title: v.title,
     location: v.location,
     notes: v.notes,

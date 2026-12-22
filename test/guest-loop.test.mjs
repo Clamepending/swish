@@ -141,3 +141,45 @@ test("notify email: validated, removable by the owner, and offered on the link-r
     assert.ok(html.includes('"/api/me/notify-email", { method: "PUT"'), path);
   }
 });
+
+test("the organizer opening their own link gets the tally and a confirm button per time, guests don't", async () => {
+  const pia = await browserSignup("Pia");
+  const g = (await makePlan(pia)).data.group_plan;
+  const token = tokenOf(g.guest_link);
+  await api("POST", `/api/g/${token}/answer`, { body: { name: "Priya", available: [0, 1], note: "late is fine" } });
+  await api("POST", `/api/g/${token}/answer`, { body: { name: "Jo", decline: true } });
+
+  const asOrg = (await api("GET", `/api/g/${token}`, { key: pia.key, headers: browser })).data;
+  assert.deepEqual(asOrg.organizer_view.answers, [
+    { name: "Priya", response: "available", note: "late is fine" },
+    { name: "Jo", response: "declined", note: null },
+  ]);
+  assert.equal(asOrg.organizer_view.id, g.id);
+  assert.equal(asOrg.organizer_view.share_text, g.share_text);
+  assert.deepEqual(asOrg.slots.map((s) => s.count), [1, 1]);
+  assert.equal(asOrg.me, null);
+
+  // Anyone else, including another account or a bad key, gets the guest view.
+  const other = await browserSignup("Sam");
+  for (const key of [other.key, "swish_" + "0".repeat(48)]) {
+    const v = await api("GET", `/api/g/${token}`, { key, headers: browser });
+    assert.equal(v.status, 200);
+    assert.equal(v.data.organizer_view, undefined);
+  }
+  assert.equal((await api("GET", `/api/g/${token}`)).data.organizer_view, undefined);
+
+  // Confirming from the page uses the confirm API; then the view carries the message for the group.
+  const done = await api("POST", `/api/group-plans/${asOrg.organizer_view.id}/confirm`, { key: pia.key, headers: browser, body: { slot: 1 } });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  const after = (await api("GET", `/api/g/${token}`, { key: pia.key, headers: browser })).data;
+  assert.equal(after.status, "confirmed");
+  assert.match(after.organizer_view.announce_text, /^Board games is on: .+ Going: Pia, Priya\. Add it to your calendar: /);
+  // Still a browser-only account: reading its own link didn't count as an agent.
+  assert.equal(after.organizer.uses_agent, false);
+
+  const html = await (await fetch(`${BASE}/g/${token}`, { headers: { accept: "text/html" } })).text();
+  assert.ok(html.includes("function renderOrganizer(box)") && html.includes('"Confirm this time"'));
+  assert.ok(html.includes("if (p.organizer_view) { renderOrganizer(box); return; }"));
+  assert.ok(html.includes('if (asOrganizer && orgKey) headers.authorization = "Bearer " + orgKey;'), "the key goes only with organizer calls");
+  assert.ok(html.includes('call("/api/g/" + token + "/answer", "POST", body)'), "answers never send the key");
+});
