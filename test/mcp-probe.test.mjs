@@ -11,9 +11,40 @@ const rpc = (base, method, params, token) =>
   });
 const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "glama-like", version: "1" } };
 
-test("no token: initialize and tools/list still answer 401 with the OAuth challenge, so clients start sign-in", async () => {
+test("no token: a checker can initialize and list all tools, and every tool says it needs sign-in", async () => {
+  for (const base of [BASE, PROD_BASE]) {
+    const init = await rpc(base, "initialize", INIT);
+    assert.equal(init.status, 200, base);
+    assert.equal((await init.json()).result.serverInfo.name, "swish");
+    const notif = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) });
+    assert.equal(notif.status, 202);
+    const { tools } = (await (await rpc(base, "tools/list")).json()).result;
+    assert.ok(tools.length >= 27);
+    for (const t of tools) for (const s of [t.securitySchemes, t._meta.securitySchemes]) assert.deepEqual(s, [{ type: "oauth2", scopes: ["swish"] }], t.name);
+    for (const m of ["prompts/list", "resources/list", "resources/templates/list"]) assert.equal((await (await rpc(base, m)).json()).error.code, -32601, m);
+  }
+});
+
+test("no token: no tool can be called, whatever the body looks like, and a bad token opens nothing", async () => {
+  const names = (await (await rpc(BASE, "tools/list")).json()).result.tools.map((t) => t.name);
+  for (const name of names) assert.equal((await rpc(BASE, "tools/call", { name, arguments: {} })).status, 401, name);
+  const raw = (body, auth) => fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) }, body });
+  const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_home", arguments: {} } };
+  for (const body of [JSON.stringify([{ ...call, method: "tools/list" }, call]), JSON.stringify({ ...call, method: ["tools/list"], x: 1 }), "null", "not json", "", '{"method":"tools/list","method":"tools/call","jsonrpc":"2.0","id":1,"params":{"name":"get_home"}}']) {
+    const res = await raw(body);
+    const text = await res.text();
+    assert.ok(res.status === 401 || /-32600/.test(text), `${body.slice(0, 40)} -> ${res.status} ${text.slice(0, 80)}`);
+  }
+  for (const m of ["initialize", "tools/list"]) {
+    const res = await rpc(BASE, m, INIT, "swish_not_a_real_key");
+    assert.equal(res.status, 401, "a wrong credential is an error, not a guest pass");
+    assert.match(res.headers.get("www-authenticate"), /error="invalid_token"/);
+  }
+});
+
+test("no token: tool calls and server/discover answer 401 with the OAuth challenge, so clients start sign-in", async () => {
   for (const base of [BASE, STATS_BASE]) {
-    for (const [method, params] of [["initialize", INIT], ["tools/list"], ["tools/call", { name: "get_home", arguments: {} }]]) {
+    for (const [method, params] of [["server/discover"], ["tools/call", { name: "get_home", arguments: {} }]]) {
       const res = await rpc(base, method, params);
       assert.equal(res.status, 401, `${method} on ${base}`);
       assert.match(res.headers.get("www-authenticate"), /^Bearer resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp"/);

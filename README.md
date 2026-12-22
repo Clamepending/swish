@@ -182,9 +182,11 @@ It is limited to 60 requests per hour per IP.
 
 ### Registry health checks (maintainers)
 
-`/mcp` answers every request without a credential with 401 and an OAuth challenge. That is what makes Claude, ChatGPT,
-Cursor and Claude Code start sign-in, so it stays that way. Directories that health-check the server (Glama, for one)
-need their own credential, and Swish has one that can't touch any account:
+Without a credential, `/mcp` answers the handshake and `tools/list` (public anyway), so directories can see it's up.
+Everything else, `tools/call` included, gets a 401 with an OAuth challenge, which is what makes clients start sign-in.
+Keep `server/discover` locked too: Claude Code sends it first and shows "Needs authentication" because of that 401.
+
+Glama also recommends a test credential for claimed listings. Swish has one that can't touch any account:
 
     openssl rand -hex 32 | npx wrangler secret put MCP_PROBE_TOKEN    # keep a copy of the value
 

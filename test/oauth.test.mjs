@@ -64,7 +64,7 @@ async function connect(fields, { clientId } = {}) {
 }
 
 test("discovery: 401 challenge, protected resource metadata, authorization server metadata", async () => {
-  const anon = await mcp(null, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  const anon = await mcp(null, "tools/call", { name: "get_home", arguments: {} });
   assert.equal(anon.status, 401);
   const prmUrl = anon.headers.get("www-authenticate").match(/resource_metadata="([^"]+)"/)[1];
   const prm = await (await fetch(local(prmUrl), { headers: UA })).json();
