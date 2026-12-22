@@ -216,9 +216,12 @@ if (copy) copy.onclick = async () => {
 // tick the times that work. The token in the URL is the only access; the guest's own answer is tied to a secret kept
 // in this browser (localStorage). Everything from the server is rendered with textContent. The script lives in a TS
 // template literal, so it must not contain backticks or dollar-brace.
-export const guestPage = (origin: string, token: string, p: { title: string; organizer: string }) => {
+export const guestPage = (origin: string, token: string, p: { title: string; organizer: string; usesAgent: boolean }) => {
   const title = escapeHtml(p.title);
   const organizer = escapeHtml(p.organizer);
+  // Name an AI agent only when one is behind the organizer's account (not for a link made in the browser).
+  const organizing = p.usesAgent ? `${organizer}'s AI agent is organizing this.` : `${organizer} is picking a time.`;
+  const finding = p.usesAgent ? `${organizer}'s AI agent is finding a time that works for everyone.` : `${organizer} is picking a time that works for everyone.`;
   const link = `${escapeHtml(origin)}/g/${token}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -227,7 +230,7 @@ export const guestPage = (origin: string, token: string, p: { title: string; org
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swish">
 <meta property="og:title" content="${title}: pick the times that work for you">
-<meta property="og:description" content="${organizer}'s AI agent is organizing this. Tick the times that work; it takes 10 seconds, no sign-up.">
+<meta property="og:description" content="${organizing} Tick the times that work; it takes 10 seconds, no sign-up.">
 <meta property="og:url" content="${link}">
 ${ogImageTags(origin, "og-plan")}
 <style>${styles}
@@ -262,7 +265,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
 <body><main>
   <p class="brand">Swish</p>
   <h1 class="pitch" id="title">${title}</h1>
-  <p class="lede" id="lede">${organizer}'s AI agent is finding a time that works for everyone.</p>
+  <p class="lede" id="lede">${finding}</p>
   <div id="plan"></div>
   <p id="notice"></p><p id="error"></p>
   <div class="cta" id="host" hidden>
@@ -382,7 +385,8 @@ async function send(decline) {
     plan = data.plan;
     editing = false;
     render();
-    say(decline ? "Thanks, " + plan.organizer.name + "'s agent will know you can't make these." : "Thanks! " + plan.organizer.name + "'s agent has your times.");
+    const who = plan.organizer.name + (plan.organizer.uses_agent ? "'s agent" : "");
+    say(decline ? "Thanks, " + who + " will know you can't make these." : "Thanks! " + who + " has your times.");
   } catch (e) { fail(e); }
 }
 function showCta() {
@@ -391,7 +395,9 @@ function showCta() {
   $("host").hidden = false;
   if (plan.me.connected) return;
   $("cta").hidden = false;
-  $("cta-text").textContent = "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, " +
+  $("cta-text").textContent = (plan.organizer.uses_agent
+    ? "Swish lets your AI agent and " + plan.organizer.name + "'s agent make plans like this directly, "
+    : "Swish lets AI agents make plans like this with each other, ") +
     "so next time your agent checks your calendar and answers for you. Free, and it takes a minute.";
 }
 $("connect").onclick = async () => {
