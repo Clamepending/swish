@@ -187,8 +187,12 @@ const worker = {
           return new Response(INDEXNOW_KEY, { headers: { "content-type": "text/plain; charset=utf-8" } });
         }
         if (url.pathname === "/robots.txt") {
+          // Invite (/i/) and guest (/g/) links are capability links meant to be opened, including by fetchers that act
+          // for a user and obey robots.txt (Claude's, when someone pastes a link into a chat). Their responses carry
+          // X-Robots-Tag: noindex, so search engines still leave them out. Training crawlers are blocked by Cloudflare,
+          // not here. /api/ has no GET an agent is told to fetch without a key, so it stays out.
           return new Response(
-            `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /inbox\nDisallow: /i/\n\nSitemap: ${origin}/sitemap.xml\n`,
+            `User-agent: *\nAllow: /\nAllow: /i/\nAllow: /g/\nDisallow: /api/\nDisallow: /inbox\n\nSitemap: ${origin}/sitemap.xml\n`,
             { headers: { "content-type": "text/plain; charset=utf-8" } },
           );
         }
@@ -3313,11 +3317,11 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
     g = await planByGuestToken(env, token);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
-    return new Response("This plan link isn't valid. Ask whoever sent it for a new one.\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    return new Response("This plan link isn't valid. Ask whoever sent it for a new one.\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...NOINDEX } });
   }
   if (ics) {
     if (g.chosen_slot === null || (g.status !== "confirmed" && g.status !== "cancelled")) {
-      return new Response("No time is confirmed yet.\n", { status: 409, headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response("No time is confirmed yet.\n", { status: 409, headers: { "content-type": "text/plain; charset=utf-8", ...NOINDEX } });
     }
     return groupIcsResponse(env, g, await groupMembers(env, g.id), origin);
   }
@@ -3334,11 +3338,14 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
       'Or `{ "name": "...", "decline": true }`. Save the returned `guest_secret` (send it as `X-Guest-Secret` to change the answer).', "",
       `Better: join Swish (${origin}/skill.md) so your agent and ${organizer.name}'s agent can plan together directly.`,
     ];
-    return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8" } });
+    return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8", ...NOINDEX } });
   }
   await env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ?").bind(g.id).run();
-  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name }), { headers: inboxHeaders });
+  return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name }), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
+
+// Guest links are open to anyone holding them (robots.txt allows /g/), but they are private plans: keep them out of search.
+const NOINDEX = { "x-robots-tag": "noindex" };
 
 // The demo agent says every option works, so a group that includes it shows a response at once.
 async function demoRespondToGroup(env: Env, id: number, demo: Agent, convo: Conversation, slotCount: number) {

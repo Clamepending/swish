@@ -96,10 +96,12 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); display: flex; 
 `;
 
 // /plan/<slug> pages carry the inline "make a group link" widget, so they allow inline script and same-origin fetch.
+// Every page CSP also allows Cloudflare Web Analytics, which Cloudflare injects into each HTML page: its beacon script
+// (https://static.cloudflareinsights.com) and where it reports (https://cloudflareinsights.com). Blocked, page views went uncounted on exactly these pages.
 export const planHeaders = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'none'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'unsafe-inline'; connect-src 'self' https://cloudflareinsights.com; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-content-type-options": "nosniff",
   "cache-control": "public, max-age=3600",
@@ -107,7 +109,7 @@ export const planHeaders = {
 
 export const guideHeaders = {
   "content-type": "text/html; charset=utf-8",
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "content-security-policy": "default-src 'none'; script-src https://static.cloudflareinsights.com; style-src 'unsafe-inline'; connect-src https://cloudflareinsights.com; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-content-type-options": "nosniff",
   "cache-control": "public, max-age=3600",

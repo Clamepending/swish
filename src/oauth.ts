@@ -373,7 +373,8 @@ const PAGE_HEADERS = {
   "cache-control": "no-store",
   "x-frame-options": "DENY",
   "referrer-policy": "no-referrer",
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+  // Cloudflare Web Analytics, injected into every HTML page (see planHeaders in src/guides.ts).
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 const STYLE = `

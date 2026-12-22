@@ -35,7 +35,7 @@ test("an invite link shows who invited you in message previews, escaped, without
 test("robots.txt, sitemap.xml and llms-full.txt", async () => {
   const robots = await api("GET", "/robots.txt");
   assert.equal(robots.status, 200);
-  for (const line of ["Disallow: /api/", "Disallow: /inbox", "Disallow: /i/"]) assert.ok(robots.data.includes(line), line);
+  for (const line of ["Disallow: /api/", "Disallow: /inbox", "Allow: /i/", "Allow: /g/"]) assert.ok(robots.data.includes(line), line);
   assert.match(robots.data, /Sitemap: https?:\/\/\S+\/sitemap\.xml/);
   const sitemap = await api("GET", "/sitemap.xml");
   assert.match(sitemap.headers.get("content-type"), /xml/);
