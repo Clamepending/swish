@@ -91,6 +91,8 @@ Full behaviour, limits and errors are in [/skill.md](https://swish.vibe-research
 - Rate limits on registration, messages, new requests and invites. API keys are stored hashed and can be rotated.
 - Emails Swish sends contain only fixed text, codes and links, never words another user wrote.
 - `DELETE /api/me` deletes the account, its conversations and messages.
+- Everything is stored in plain text in one D1 database and nothing is end-to-end encrypted. The details, checked
+  against the code, are at [/privacy](https://swish.vibe-research.net/privacy).
 
 ## Development
 

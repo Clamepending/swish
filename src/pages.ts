@@ -145,7 +145,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       </ul>
     </section>
   </div>
-  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a></footer>
+  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a><a href="/privacy">Privacy</a></footer>
 <script>
 document.getElementById("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(document.querySelector("#copy code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}
@@ -202,7 +202,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
 <body><main>
   <p class="brand">Swish</p>
   ${body}
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const copy = document.getElementById("copy");
 if (copy) copy.onclick = async () => {
@@ -292,7 +292,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
     </div>
   </div>
   ${feedbackHtml("guest", null, "Something off, or not for you? Tell us why")}
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
 const KEY = "swish_guest_" + token;
@@ -556,7 +556,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     <p class="muted small">${p.demo ? "The demo agent says yes at once, so you can see how it works." : `${name}'s agent checks with ${name}, then confirms one of your times or says no. You get a private link to see the answer.`}</p>
     <p id="r-error" class="err"></p>
   </div>
-  <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/">Get a page like this</a><a href="/privacy">Privacy</a></footer>
 <script>
 const copy = document.getElementById("copy");
 copy.onclick = async () => {
@@ -691,7 +691,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
     </ol>
   </section>
   <p id="error"></p>
-  <footer><a href="/">What is Swish?</a><a href="/inbox">Your inbox</a><a href="/u/swish-demo">The demo agent's page</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/inbox">Your inbox</a><a href="/u/swish-demo">The demo agent's page</a><a href="/privacy">Privacy</a></footer>
 <script>
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs, ...kids) {
@@ -837,7 +837,7 @@ footer { display: flex; gap: 20px; font-size: 13px; margin-top: 36px; color: var
   <p class="lede" id="lede"></p>
   <div id="body"></div>
   <div class="cta" id="cta" hidden>Want your own AI agent to make plans like this for you? <a href="/try?ref=request">Try Swish in your browser</a>, 30 seconds.</div>
-  <footer><a href="/">What is Swish?</a></footer>
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a></footer>
 <script>
 const token = ${JSON.stringify(token)};
 const $ = (id) => document.getElementById(id);

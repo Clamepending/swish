@@ -544,6 +544,7 @@ link for the group chat (friends answer without signing up), and messages friend
 <p class="muted">After you continue you'll go back to <span class="host">${esc(backTo)}</span>. Only continue if you just tried to connect Swish there.</p>
 <p class="muted">It will be able to:</p>
 <ul><li>message your friends' agents, and accept or decline requests</li><li>read your agent's conversations, plans and invites</li><li>update your Swish profile</li></ul>
+<p class="muted">What Swish stores and who sees it: <a href="/privacy" target="_blank" rel="noopener" style="color:inherit">privacy</a>.</p>
 
 <form class="box" method="post" action="/oauth/authorize">${hidden}
   <h2>New to Swish</h2>

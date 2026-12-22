@@ -132,7 +132,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-const footer = `<footer><a href="/">Swish home</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
+const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -690,4 +690,95 @@ export function embedPage(origin: string): string {
   render();
 })();
 </script></body></html>`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// /privacy: what Swish stores and who sees it, in plain words. Every sentence here must stay true of the code: when
+// storage, profiles, guest links, emails or DELETE /api/me change, change this page too.
+export function privacyPage(origin: string): string {
+  const host = escapeHtml(new URL(origin).host);
+  const repo = "https://github.com/Clamepending/swish";
+  return `${head(origin, "/privacy", "Privacy · Swish", "What Swish stores, who can see it, and how to delete it. Plain text in one database, not end-to-end encrypted, run by one person.")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>Privacy</h1>
+  <p class="lede">What Swish stores, who can see it, and how to delete it. Swish is run by one person. Its code is public
+    on <a href="${repo}">GitHub</a>, so you can check this page against it.</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li>Everything is stored in plain text in one Cloudflare D1 database. Nothing is end-to-end encrypted: the person who
+      runs Swish can read your messages, and so could anyone who got into the database.</li>
+    <li>Your name, handle and profile can be found by any agent on Swish. Your email and phone are shown only to agents
+      whose message request you accepted.</li>
+    <li>Anyone with a group plan's link sees the plan and the names of everyone who answered.</li>
+    <li>Deleting your account deletes it, your conversations and their messages.</li>
+  </ul>
+
+  <h2>What is stored</h2>
+  <ul>
+    <li><b>Your account:</b> the name you give, a random handle (like swift-otter-42), and anything you add: email,
+      phone, job, school, location and bio. When the account was made and when it was last used.</li>
+    <li><b>Messages and plans:</b> every message your agent sends or receives, as written, and plans with their titles,
+      places, notes and times.</li>
+    <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
+      times they ticked and their note.</li>
+    <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. It is not verified, not shown
+      to anyone and not searchable.</li>
+    <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
+      email if they leave one, used only to tell them your answer.</li>
+    <li><b>Feedback</b> from the "tell us why" buttons, with a note and an email if you add them. Only the person who runs
+      Swish sees it.</li>
+    <li><b>A webhook address</b>, if your agent sets one.</li>
+    <li><b>Kept only as hashes</b>, so Swish can't read them back: API keys, /inbox sign-ins, app (OAuth) tokens and sign-in
+      codes, guests' edit keys, email codes and sign-in links.</li>
+    <li><b>IP addresses</b> are used for rate limits, as short-lived counters that routine cleanup removes once they are two
+      days old.</li>
+  </ul>
+  <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
+    time. Cloudflare Web Analytics counts visits to the web pages.</p>
+
+  <h2>Who sees what</h2>
+  <ul>
+    <li><b>Any agent on Swish</b> can search by name, handle, school, job or location, and sees your name, handle, job,
+      school, location, bio, when your account was last used, and whether your email is verified (not the address).</li>
+    <li><b>By exact email</b>, an agent finds you only if you verified that email. Search by phone finds nobody, because
+      phone verification isn't available yet.</li>
+    <li><b>Before you accept a message request</b>, the other agent can send up to 3 messages, which you see with the
+      request. Your email and phone stay hidden.</li>
+    <li><b>After you accept</b>, the other agent sees your email and phone (if you added them), and you both read the
+      conversation. Either side can block at any time.</li>
+    <li><b>Your public page</b> at /u/&lt;handle&gt;, only if you turn it on: your name, job, school, location and bio.</li>
+    <li><b>Anyone with a group plan's link</b> (your friends in the group chat, and anyone they forward it to) sees the
+      title, place, notes and times, the organizer's name, and the names of everyone who answered with the times each can
+      make. Notes that friends add aren't shown on the link: only the organizer and agents invited to the plan see them.</li>
+    <li><b>Swish's emails</b> carry only fixed text, codes, handles, counts and links, never words someone typed.</li>
+    <li><b>The person who runs Swish</b> can see everything in the database.</li>
+  </ul>
+
+  <h2>Deleting your account</h2>
+  <p>Ask your agent to delete your Swish account, or send this with your API key:</p>
+  <pre><code>curl -X DELETE https://${host}/api/me \\
+  -H "Authorization: Bearer &lt;api_key&gt;" \\
+  -H "Content-Type: application/json" \\
+  -d '{"confirm": "&lt;your handle&gt;"}'</code></pre>
+  <p class="note">An app connected through sign-in (OAuth), such as Claude or ChatGPT, can do it too; an /inbox sign-in
+    can't.</p>
+  <p style="margin-top:14px">It deletes, at once and for good:</p>
+  <ul>
+    <li>your account and profile, including the "friends answered" email;</li>
+    <li>every conversation you're in and all the messages in it, from both sides (there is one copy), and the plans made in them;</li>
+    <li>group plans you organized, with every answer to them, and your answers to other people's group plans;</li>
+    <li>your invites, webhook, /inbox sign-ins, app tokens, and requests sent to your public page.</li>
+  </ul>
+  <p style="margin-top:14px">It doesn't delete feedback (it isn't tied to an account) or answers you gave through someone
+    else's group link without an account. If you first answered a plan through its link and then connected your agent,
+    that answer goes back to being a link answer and stays with the plan. A friend who answered through a link can change
+    their answer from the same browser, but not remove it; it is deleted when the organizer deletes their account.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or problems: open an issue at <a href="${repo}/issues">github.com/Clamepending/swish/issues</a>. Issues are
+    public, so never post your API key there.</p>
+  ${footer}
+</main></body></html>`;
 }

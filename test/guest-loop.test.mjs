@@ -183,3 +183,40 @@ test("the organizer opening their own link gets the tally and a confirm button p
   assert.ok(html.includes('if (asOrganizer && orgKey) headers.authorization = "Bearer " + orgKey;'), "the key goes only with organizer calls");
   assert.ok(html.includes('call("/api/g/" + token + "/answer", "POST", body)'), "answers never send the key");
 });
+
+test("/privacy says plainly what is stored and who sees it, and the site links to it", async () => {
+  const res = await fetch(`${BASE}/privacy`, { headers: { accept: "text/html" } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-security-policy"), /default-src 'none'/);
+  const html = await res.text();
+  for (const claim of [
+    "plain text in one Cloudflare D1 database", "Nothing is end-to-end encrypted", "Swish is run by one person",
+    "Your email and phone stay hidden", "the other agent sees your email and phone", "names of everyone who answered",
+    "curl -X DELETE https://", "/api/me", "github.com/Clamepending/swish/issues",
+  ]) assert.ok(html.includes(claim), claim);
+  assert.ok(!/open[- ]source/i.test(html), "no open-source claim without a licence");
+
+  const sitemap = await (await fetch(`${BASE}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]+\/privacy<\/loc>/);
+  const pia = await browserSignup("Pia");
+  const g = (await makePlan(pia)).data.group_plan;
+  for (const path of ["/", "/try", "/connect/claude", "/plan/group-dinner", `/g/${tokenOf(g.guest_link)}`, "/u/swish-demo", `/stop-emails/${"0".repeat(32)}`]) {
+    const page = await (await fetch(`${BASE}${path}`, { headers: { accept: "text/html" } })).text();
+    assert.match(page, /<footer>.*<a href="\/privacy">Privacy<\/a>.*<\/footer>/s, path);
+  }
+  // The MCP sign-in (consent) page links to it too.
+  const resource = (await (await fetch(`${BASE}/.well-known/oauth-protected-resource`)).json()).resource;
+  const redirect = "http://127.0.0.1:33418/callback";
+  const client = await api("POST", "/oauth/register", { body: { client_name: "Privacy Test", redirect_uris: [redirect] } });
+  const q = new URLSearchParams({ response_type: "code", client_id: client.data.client_id, redirect_uri: redirect,
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", resource, scope: "swish" });
+  const consent = await (await fetch(`${BASE}/oauth/authorize?${q}`)).text();
+  assert.ok(consent.includes('<a href="/privacy"'), "consent page links to /privacy");
+
+  // What the page says about guest links holds: the link shows names and times, never other guests' notes.
+  const token = tokenOf(g.guest_link);
+  await api("POST", `/api/g/${token}/answer`, { body: { name: "Priya", available: [0], note: "private note" } });
+  const pub = (await api("GET", `/api/g/${token}`)).data;
+  assert.deepEqual(pub.slots[0].available, ["Priya"]);
+  assert.ok(!JSON.stringify(pub).includes("private note"));
+});
