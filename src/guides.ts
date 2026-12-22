@@ -118,7 +118,7 @@ export const guideHeaders = {
 // JSON inside <script type="application/ld+json">: escape "<" so no string can close the tag.
 const ldJson = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
-const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
+export const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
@@ -418,6 +418,8 @@ export const widgetStyles = `
 .widget .wbtn:disabled { opacity: .5; }
 .widget .share { font-family: ui-monospace, monospace; font-size: 14px; background: var(--soft); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
 .widget .err { color: #c0392b; min-height: 1em; }
+.widget .w-more { margin: 14px 0 0; padding: 0; border: 0; }
+.widget .w-more summary { cursor: pointer; font-size: 14px; font-weight: 400; line-height: 1.5; min-height: 40px; }
 ${notifyFieldCss}
 `;
 
@@ -428,7 +430,8 @@ function widget(u: UseCase): string {
 
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
 // Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
-export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays"; hour: number; minutes: number; heading?: string; intro?: string }): string {
+// oneField: only the name is asked for; the plan and times are filled in and folded away under "change".
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean }): string {
   const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
@@ -437,9 +440,9 @@ export function groupLinkWidget(o: { what: string; ref: string; days: "evenings"
     <noscript><p><a href="/try?ref=${ref}">Make it on the Swish site instead</a>.</p></noscript>
     <div id="w-form">
       <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
-      <label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(o.what)}">
-      <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>
-      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button><a href="/try?ref=${ref}">More options</a></div>
+      ${o.oneField ? `<details class="w-more"><summary><span id="w-sum"></span> <u>Change</u></summary>` : ""}<label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(o.what)}">
+      <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>${o.oneField ? "</details>" : ""}
+      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button>${o.oneField ? "" : `<a href="/try?ref=${ref}">More options</a>`}</div>
     </div>
     <div id="w-made" hidden>
       <p><strong>Your link is ready.</strong> Send it to the group chat:</p>
@@ -461,6 +464,7 @@ const pad = (n) => String(n).padStart(2, "0");
   const d = new Date();
   d.setHours(W.hour, 0, 0, 0);
   if (W.days === "saturdays") { d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); }
+  else if (W.days === "weekend") { d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); }
   else { d.setDate(d.getDate() + 2); }
   for (let i = 0; i < 3; i++) {
     const v = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
@@ -471,6 +475,15 @@ const pad = (n) => String(n).padStart(2, "0");
   }
   $("w-times").replaceChildren(...out);
 })();
+// With one field, a line says what the link will be for.
+if ($("w-sum")) {
+  const sum = () => {
+    const t = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }));
+    $("w-sum").textContent = ($("w-title").value.trim() || "Plan") + ": " + t.join(", ") + ".";
+  };
+  $("w-form").addEventListener("input", sum);
+  sum();
+}
 let key = null;
 try { key = localStorage.getItem("swish_key"); } catch (e) {}
 async function call(path, body) {
@@ -507,6 +520,7 @@ $("w-make").onclick = async () => {
     $("w-copy").onclick = async () => { try { await navigator.clipboard.writeText(g.share_text); $("w-copy").textContent = "Copied"; } catch (e) {} };
     $("w-form").hidden = true;
     $("w-made").hidden = false;
+    document.dispatchEvent(new Event("swish:link-made"));
   } catch (e) {
     // A stored key that no longer works: forget it so the next tap signs up fresh.
     if (e.status === 401) { key = null; try { localStorage.removeItem("swish_key"); } catch (x) {} }

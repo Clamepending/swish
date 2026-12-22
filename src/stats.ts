@@ -24,7 +24,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients, demoPage] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -183,6 +183,14 @@ export async function collectStats(db: D1Database, nowMs: number) {
       `SELECT COALESCE(g.client, '(none)') AS client, COUNT(*) AS created FROM group_plans g JOIN agents a ON a.id = g.organizer_id
        WHERE a.signup_via = 'assistant' AND g.organizer_secret_hash IS NOT NULL GROUP BY client ORDER BY created DESC, client LIMIT 30`,
     ),
+    // /demo: how many browsers a day got to each step. Its sample plan isn't a plan and appears nowhere else here.
+    one(
+      `SELECT COALESCE(SUM(opened), 0) AS opened, COALESCE(SUM(answered), 0) AS answered, COALESCE(SUM(confirmed), 0) AS confirmed,
+         COALESCE(SUM(made_link), 0) AS made_link, COALESCE(SUM(CASE WHEN day > ?1 THEN opened END), 0) AS opened_7d,
+         COALESCE(SUM(CASE WHEN day > ?1 THEN made_link END), 0) AS made_link_7d
+       FROM demo_page_days`,
+      new Date(since(7)).toISOString().slice(0, 10),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -234,6 +242,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
       })),
     },
     links_without_sign_in: { ...num(openLinks), by_client: openLinkClients.map((r) => ({ client: String(r.client), created: Number(r.created) })) },
+    demo_page: num(demoPage),
     guest_links: num(guests),
     public_pages: num(pages),
     playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },
