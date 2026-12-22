@@ -278,3 +278,49 @@ test("stats show the sign-in funnel per client app: consent views, new and exist
   assert.match(row.last_consent_view_at, /^\d{4}-\d\d-\d\dT/);
   assert.ok(!JSON.stringify(stats.oauth.by_client).includes("Funnel Person"), "no person names, only app names");
 });
+
+test("a desktop app's loopback return address works on any port (RFC 8252 7.3), with everything else exact", async () => {
+  // Exactly what Claude Code publishes, then what it asks for: the same address on whatever port was free.
+  const clientId = (await registerClient({ client_name: "Claude Code", redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"] })).data.client_id;
+  for (const redirect_uri of ["http://localhost:52721/callback", "http://127.0.0.1:61000/callback", "http://localhost/callback"]) {
+    const { verifier, challenge } = pkce();
+    const q = authorizeQuery(clientId, challenge, { redirect_uri });
+    const page = await getAuthorize(q);
+    assert.equal(page.status, 200, redirect_uri);
+    assert.ok((await page.text()).includes(new URL(redirect_uri).host), "the page names the address actually used");
+    const res = await postAuthorize(q, { action: "create", name: "Port " + uniq() });
+    assert.equal(res.status, 303);
+    const back = new URL(res.headers.get("location"));
+    assert.equal(back.origin + back.pathname, redirect_uri.replace(/:80\//, "/"));
+    const code = back.searchParams.get("code");
+    const tok = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri, client_id: clientId, code_verifier: verifier });
+    assert.equal(tok.status, 200, JSON.stringify(tok.data));
+    assert.equal((await mcp(tok.data.access_token)).status, 200);
+  }
+  // The token request must still name the port the code was sent to.
+  const { verifier, challenge } = pkce();
+  const res = await postAuthorize(authorizeQuery(clientId, challenge, { redirect_uri: "http://localhost:5001/callback" }), { action: "create", name: "Port " + uniq() });
+  const code = new URL(res.headers.get("location")).searchParams.get("code");
+  assert.equal((await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: "http://localhost:5002/callback", client_id: clientId, code_verifier: verifier })).data.error, "invalid_grant");
+
+  // Only the port is free. Anything else is still refused on a page, never redirected to.
+  const webClient = (await registerClient({ client_name: "Web", redirect_uris: ["https://app.example/cb"] })).data.client_id;
+  for (const [id, redirect_uri] of [
+    [clientId, "http://localhost:52721/other"], [clientId, "http://localhost:52721/callback?x=1"], [clientId, "http://localhost:52721/callback#f"],
+    [clientId, "https://localhost:52721/callback"], [clientId, "http://[::1]:52721/callback"], [clientId, "http://localhost.evil.example:80/callback"],
+    [clientId, "http://user@localhost:52721/callback"], [clientId, "http://evil.example:52721/callback"],
+    [webClient, "https://app.example:8443/cb"], [webClient, "http://localhost:1/cb"],
+  ]) {
+    const r = await getAuthorize(authorizeQuery(id, pkce().challenge, { redirect_uri }));
+    assert.equal(r.status, 400, redirect_uri);
+    assert.equal(r.headers.get("location"), null, redirect_uri);
+  }
+});
+
+test("browser-based MCP clients may send every header the spec asks for (CORS preflight)", async () => {
+  for (const path of ["/mcp", "/oauth/register", "/oauth/token"]) {
+    const res = await fetch(BASE + path, { method: "OPTIONS", headers: { origin: "https://client.example", "access-control-request-method": "POST" } });
+    const allowed = res.headers.get("access-control-allow-headers").split(/,\s*/);
+    for (const h of ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name", "mcp-session-id", "last-event-id"]) assert.ok(allowed.includes(h), `${path}: ${h}`);
+  }
+});

@@ -161,7 +161,9 @@ const worker = {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version",
+          // Browser-based MCP clients are blocked before reaching us if they send a header that isn't listed. Spec
+          // 2026-07-28 requires Mcp-Method and Mcp-Name; older clients may send a session id or Last-Event-ID.
+          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, last-event-id",
         },
       });
     }
