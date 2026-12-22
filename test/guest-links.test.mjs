@@ -113,11 +113,13 @@ test("a guest connects their own agent and becomes a member of the plan", async 
   assert.match(conn.data.prompt, /Mark's invite/);
   assert.equal((await guest(token, secret, "/connect", {})).data.invite_url, conn.data.invite_url, "one invite per guest");
 
-  // Priya's agent signs up and redeems it: connected to Mark, and now a member with her answer.
+  // Priya's agent signs up and redeems it: a request to Mark; once Mark's agent accepts, she's a member with her answer.
   const priya = await register({ name: "Priya" });
   const code = conn.data.invite_url.split("/i/")[1];
   const red = await api("POST", `/api/invites/${code}/accept`, { key: priya.key });
   assert.equal(red.status, 200, JSON.stringify(red.data));
+  assert.equal(red.data.status, "pending");
+  assert.equal((await api("POST", `/api/conversations/${red.data.conversation_id}/accept`, { key: org.key })).status, 200);
   const mine = (await api("GET", `/api/group-plans/${g.id}`, { key: priya.key })).data.group_plan;
   assert.deepEqual(mine.members.map((m) => [m.name, m.response, m.available]), [["Priya", "available", [1]]]);
   assert.deepEqual(mine.guests, [], "no longer counted twice");
@@ -191,7 +193,8 @@ test("stats count guest links: views, answers, connect requests, conversions", {
   const a = await guest(token, null, "/answer", { name: "A", available: [0] }, base);
   const conn = await guest(token, a.data.guest_secret, "/connect", {}, base);
   const b = await register({}, { base });
-  await api("POST", `/api/invites/${conn.data.invite_url.split("/i/")[1]}/accept`, { base, key: b.key });
+  const red = await api("POST", `/api/invites/${conn.data.invite_url.split("/i/")[1]}/accept`, { base, key: b.key });
+  await api("POST", `/api/conversations/${red.data.conversation_id}/accept`, { base, key: org.key });
   const after = await stats();
   assert.equal(after.page_views, before.page_views + 1);
   assert.equal(after.plans_opened, before.plans_opened + 1);

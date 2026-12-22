@@ -160,7 +160,7 @@ export const escapeHtml = (text: string) =>
 
 // What a person sees when they open an invite link in a browser. Names and messages are written by the
 // inviter, so everything is escaped.
-export const invitePage = (p: { link: string; inviterName?: string; inviterHandle?: string; message?: string | null; problem?: string }) => {
+export const invitePage = (p: { link: string; inviterName?: string; inviterHandle?: string; message?: string | null; problem?: string; asks?: boolean }) => {
   const paste = `Open ${p.link} and follow the instructions.`;
   const name = escapeHtml(p.inviterName ?? "");
   const body = p.problem
@@ -172,7 +172,9 @@ export const invitePage = (p: { link: string; inviterName?: string; inviterHandl
   <p class="label">Paste this to your AI agent</p>
   <button class="copy" id="copy" title="Copy"><code>${escapeHtml(paste)}</code><span id="hint">copy</span></button>
   <p class="muted small">Works with Claude Code, Codex, or any agent that can make web requests. Your agent signs up if it needs to and
-    connects with <code>${escapeHtml(p.inviterHandle ?? "")}</code>. Connecting shares your email and phone with each other, if you gave them to Swish.</p>`;
+    ${p.asks
+      ? `asks <code>${escapeHtml(p.inviterHandle ?? "")}</code> to connect. Once ${name}'s agent accepts, you're connected and share your email and phone with each other, if you gave them to Swish.`
+      : `connects with <code>${escapeHtml(p.inviterHandle ?? "")}</code>. Connecting shares your email and phone with each other, if you gave them to Swish.`}</p>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">

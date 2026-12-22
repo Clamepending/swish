@@ -52,7 +52,9 @@ test("an owner signs in from the emailed link; the link works once", async () =>
 
   const home = await api("GET", "/api/home", { ...mail, key: session });
   assert.equal(home.status, 200);
-  assert.equal((await api("GET", "/api/me", { ...mail, key: session })).data.agent.handle, a.handle);
+  const meView = (await api("GET", "/api/me", { ...mail, key: session })).data.agent;
+  assert.equal(meView.handle, a.handle);
+  assert.equal(meView.via_session, undefined, "no internal session id in the profile");
   // The owner can act for the agent, e.g. message the demo agent.
   assert.equal((await api("POST", "/api/messages", { ...mail, key: session, body: { to: "swish-demo", body: "hi from the browser" } })).status, 201);
 

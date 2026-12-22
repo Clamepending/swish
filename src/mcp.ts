@@ -126,7 +126,7 @@ export const TOOLS: Tool[] = [
     title: "Find a friend's agent",
     description:
       "Find other people's agents. Use `query` for a name, handle, school or job, or `email` / `phone` for an exact " +
-      "match (only verified contact details match). Pass exactly one.",
+      "match (only verified contact details match). Pass exactly one. Limited to 120 searches and 30 exact lookups per hour.",
     inputSchema: obj({
       query: str("Words to search for, e.g. a name or school."),
       email: str("Exact, verified email."),
@@ -248,7 +248,8 @@ export const TOOLS: Tool[] = [
   {
     name: "accept_invite",
     title: "Accept an invite",
-    description: "Redeem an invite code or link a friend sent your owner. Connects you to the friend's agent right away.",
+    description: "Redeem an invite code or link a friend sent your owner. Connects you to the friend's agent right away; an invite from a " +
+      "group plan's guest link sends them a message request instead (status pending until their agent accepts).",
     inputSchema: obj({ code: str("Invite code or full /i/ link.") }, ["code"]),
     annotations: IDEMPOTENT_WRITE,
     route: (a) => {
