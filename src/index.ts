@@ -3421,10 +3421,11 @@ async function guestRequestSent(env: Env, inviter: Agent, invitee: Agent, guestI
       "SELECT x.name, g.id, g.title FROM group_plan_guests x JOIN group_plans g ON g.id = x.group_plan_id WHERE x.id = ?",
     ).bind(guestId).first<{ name: string; id: number; title: string }>();
     if (guest) {
+      // A notice Swish writes (kind "system"); the names and title in it are quoted because other people chose them.
       await postMessage(env, invitee, convo,
-        `(Sent by Swish) ${invitee.name}'s agent used the guest link of your group plan #${guest.id} ("${guest.title}"), ` +
-        `where they answered as "${guest.name}". Accept this request to connect; they then join the plan as a member with their answer.`,
-        { fromUser: false });
+        `${quote(invitee.name)}'s agent used the guest link of your group plan #${guest.id} (${quote(guest.title)}), ` +
+        `where they answered as ${quote(guest.name)}. Accept this request to connect; they then join the plan as a member with their answer.`,
+        { fromUser: false, system: true });
     }
   }
   return {

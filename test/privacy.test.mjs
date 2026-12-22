@@ -55,6 +55,10 @@ test("a guest link's 'connect my agent' sends a request; email and phone stay hi
   assert.ok(req, JSON.stringify(home.requests));
   assert.match(req.messages[0], /guest link/);
   assert.match(req.messages[0], /Friday dinner/);
+  // Swish wrote that first message, so it is a system notice; the guest's name and the title inside it are quoted.
+  const thread = (await api("GET", `/api/conversations/${red.data.conversation_id}?peek=1`, { key: org.key })).data;
+  assert.equal(thread.messages[0].kind, "system");
+  assert.match(thread.messages[0].body, /"Friday dinner"/);
 
   // Accepting connects them, shows contact details, and makes the guest a member with her answer.
   assert.equal((await api("POST", `/api/conversations/${red.data.conversation_id}/accept`, { key: org.key })).status, 200);
