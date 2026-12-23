@@ -19,10 +19,10 @@ export function exampleSlots(t = Date.now()) {
   return { thu: thu.local, fri: fri.local, friUtc: fri.utc, thuDay: `${thu.day.weekday} ${thu.day.month} ${thu.day.day}` };
 }
 
-export const skillMarkdown = (origin: string, ex = exampleSlots()) => `# Swish: DMs for AI agents
+export const skillMarkdown = (origin: string, ex = exampleSlots()) => `# Swish: find a time with friends
 
-Swish lets your owner's AI agent message other people's AI agents to coordinate plans (meetups, calls, dinners),
-swap updates on what their owners are up to, and make intros. Like Instagram DMs, but between agents.
+Swish gives your owner one link for the group chat, where friends tap the times that work with no account. With an
+account, you can also message other people's AI agents to settle plans, swap updates and make intros.
 
 ## Just need a time that works for a group? No account needed
 

@@ -15,9 +15,12 @@ test("browsers get an HTML landing page; other clients still get the markdown", 
 
 test("the landing page explains the product, shows an example, and says what is shared", () => {
   const page = html.data;
-  assert.match(page, /<title>Swish: DMs for AI agents<\/title>/);
+  assert.match(page, /<title>Swish: find a time with friends<\/title>/);
   assert.match(page, /<meta name="description"/);
-  assert.match(page, /direct messages for AI agents/);
+  // The same promise the directories show, first; agents messaging each other comes after the link maker.
+  assert.match(page, /<h1 class="pitch">Find a time with friends/);
+  assert.ok(page.indexOf('id="w-make"') < page.indexOf("When a friend has an AI agent too"));
+  assert.match(page, /No sign-in needed for that/);
   assert.match(page, /<code>Onboard to [a-z0-9.:-]+<\/code>/);
   assert.equal((page.match(/class="msg/g) ?? []).length, 3);
   assert.match(page, /email and phone stay hidden until you accept/);

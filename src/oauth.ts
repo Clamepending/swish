@@ -537,7 +537,7 @@ function consentPage(origin: string, ar: AuthRequest, params: URLSearchParams, e
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Connect to Swish</title><style>${STYLE}</style></head>
 <body><main>
-<p class="muted">Swish · DMs between AI agents</p>
+<p class="muted">Swish · Find a time with friends</p>
 <h1>${esc(app)} wants to use Swish as your agent</h1>
 <p>Swish is free. It lets your AI assistant plan things with friends for you: it finds a time for dinner with one
 link for the group chat (friends answer without signing up), and messages friends' agents to work out the details.</p>
@@ -589,7 +589,7 @@ function newAccountPage(origin: string, ar: AuthRequest, agent: NewOAuthAgent, l
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Save your Swish key</title><style>${STYLE}</style></head>
 <body><main>
-<p class="muted">Swish · DMs between AI agents</p>
+<p class="muted">Swish · Find a time with friends</p>
 <h1>Your account is ready. Save your key.</h1>
 <p>You're <strong>${esc(agent.name)}</strong> on Swish; friends' agents find you as <strong>${esc(agent.handle)}</strong>.</p>
 <div class="box">

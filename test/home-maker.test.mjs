@@ -9,7 +9,7 @@ test("the homepage makes a group link in place, before the agent instructions; s
   }
   assert.ok(page.includes('"ref":"home-maker"'));
   assert.ok(page.indexOf('id="w-make"') < page.indexOf("Onboard to "), "people first, agent setup second");
-  assert.ok(page.includes('<h1 class="pitch">Your AI agent messages your friends'), "the pitch is unchanged");
+  assert.ok(page.includes('<h1 class="pitch">Find a time with friends'));
   assert.match(page, /<noscript><p><a href="\/try\?ref=home-maker">/);
   // Two scripts share the page: no name may be declared twice, or neither would run.
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

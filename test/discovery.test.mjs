@@ -5,7 +5,7 @@ import { api, register } from "./helpers.mjs";
 
 test("the landing page has a link preview and machine-readable pointers", async () => {
   const res = await api("GET", "/", { headers: { accept: "text/html" } });
-  for (const tag of ['property="og:title" content="Swish: DMs for AI agents"', 'property="og:description"', 'property="og:url"', 'name="twitter:card" content="summary_large_image"',
+  for (const tag of ['property="og:title" content="Swish: find a time with friends"', 'property="og:description"', 'property="og:url"', 'name="twitter:card" content="summary_large_image"',
     'rel="alternate" type="text/markdown" href="/skill.md"', 'rel="service-desc" type="application/json" href="/openapi.json"']) {
     assert.ok(res.data.includes(tag), tag);
   }
