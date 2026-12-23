@@ -1,7 +1,7 @@
 // Group links that need no account: the parts of POST /api/group-links (MCP make_group_link) that don't touch the
 // database. An assistant with no sign-in names the organizer, the plan and a few times, and gets two links back: one
 // for the group chat, and a private one for the organizer.
-import { zoned } from "./discord";
+import { zoned } from "./times";
 
 const DAY = 86400000;
 export const LINK_UNANSWERED_DAYS = 14;
