@@ -192,7 +192,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
       new Date(since(7)).toISOString().slice(0, 10),
     ),
     // /play pages: people who said they'll be on, now and for the last two days (older ones are deleted).
-    one("SELECT COUNT(*) AS taps, COUNT(DISTINCT voter_hash) AS people, (SELECT COUNT(*) FROM (SELECT 1 FROM play_times GROUP BY game, start HAVING COUNT(*) > 1)) AS times_with_company FROM play_times"),
+    one("SELECT COUNT(*) AS taps, COUNT(DISTINCT voter_hash) AS people, (SELECT COUNT(*) FROM (SELECT 1 FROM play_times GROUP BY game, start HAVING COUNT(*) > 1)) AS times_with_company, (SELECT COUNT(*) FROM play_games) AS pages_made, (SELECT COUNT(*) FROM play_games WHERE last_tap_at > created_at) AS pages_used FROM play_times"),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));

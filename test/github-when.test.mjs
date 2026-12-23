@@ -113,6 +113,8 @@ test("/when end to end: make a link in a thread, answer it, see the tally, settl
     const [tally] = (await gh.say("sam", "/when")).replies;
     assert.match(tally, /2 answers so far/);
     assert.match(tally, /\| 2 \| \*\*Mon, .*\*\* \| 2: Priya, Jo \|/);
+    assert.match(tally, /so far\.\n\n\*\*Leading: 2\. Mon, .*\*\* \(2 can make it\)\n/);
+    assert.match(tally, /Settle it with `\/when confirm 2`\.$/, "the time that's ahead, not always the first");
     assert.ok(!tally.includes("please merge"), "notes are for the organizer, not the thread");
 
     assert.match((await gh.say("sam", "/when confirm 2")).replies[0], /Only mona or a maintainer/);
