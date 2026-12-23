@@ -262,7 +262,7 @@ test("after answering, a guest can make their own link right on the page: name f
   const html = await (await fetch(`${BASE}/g/${tokenOf(g.guest_link)}`, { headers: { accept: "text/html" } })).text();
   const host = html.slice(html.indexOf('<div id="host" hidden>'), html.indexOf('<div class="cta" id="cta"'));
   for (const id of ["w-name", "w-title", "w-times", "w-make", "w-email"]) assert.ok(host.includes(`id="${id}"`), id);
-  assert.ok(host.includes('"ref":"guest-host"') && host.includes("Planning something yourself?"));
+  assert.ok(host.includes('"ref":"guest-host"') && host.includes("Ask this group about something else"));
   assert.match(html, /\.widget input \{/, "the widget's styles come along");
 
   // The page's scripts parse, and the widget's doesn't clash with the page's own (it runs inside a function).

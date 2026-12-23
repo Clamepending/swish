@@ -528,13 +528,25 @@ async function send(decline) {
     say(decline ? "Thanks, " + who + " will know you can't make these." : "Thanks! " + who + " has your times.");
   } catch (e) { fail(e); }
 }
+// The next question for the same group: this plan's days and clock times, at least a week on and all still ahead.
+let suggested = false;
+function suggestNext() {
+  if (suggested || !plan.slots.length) return;
+  suggested = true;
+  let weeks = 0;
+  const moved = () => plan.slots.map((s) => { const t = new Date(s.start); t.setDate(t.getDate() + 7 * weeks); return t; });
+  do { weeks++; } while (weeks < 520 && moved().some((t) => t <= new Date()));
+  document.dispatchEvent(new CustomEvent("swish:suggest", { detail: { starts: moved(), lead: plan.status === "confirmed" ? "Next one: " : "While we're at it: ",
+    minutes: Math.round((Date.parse(plan.slots[0].end) - Date.parse(plan.slots[0].start)) / 60000) } }));
+}
 function showCta() {
   // It's on: anyone in the group can start the next round. /try loads this plan and suggests the same times a week later.
   $("again").hidden = plan.status !== "confirmed";
   if (!plan.me) return;
   // Guests become hosts: the next plan starts from someone who just answered one, right here (no agent needed). The
-  // maker is prefilled with the name they answered with.
+  // maker is prefilled with the name they answered with, and with the days and times this group was asked about.
   $("host").hidden = false;
+  suggestNext();
   if (!$("w-name").value) $("w-name").value = plan.me.name;
   if (plan.me.connected || !plan.can_connect) return;
   $("cta").hidden = false;

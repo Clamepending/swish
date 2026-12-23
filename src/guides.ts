@@ -430,6 +430,8 @@ export const widgetStyles = `
 .widget .wbtn:disabled { opacity: .5; }
 .widget .share { font-family: ui-monospace, monospace; font-size: 14px; background: var(--soft); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
 .widget .err { color: #c0392b; min-height: 1em; }
+.widget .w-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.widget .w-ideas button { font-size: 14px; min-height: 36px; padding: 7px 13px; border-radius: 999px; background: var(--soft); color: var(--text); }
 .widget .w-more { margin: 14px 0 0; padding: 0; border: 0; }
 .widget .w-more summary { cursor: pointer; font-size: 14px; font-weight: 400; line-height: 1.5; min-height: 40px; }
 ${notifyFieldCss}
@@ -443,9 +445,12 @@ function widget(u: UseCase): string {
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
 // Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
 // first: suggest this time and the same time on the next two days (moved on by whole weeks if it has passed).
+// ideas: for a group that just answered something (the guest page, /g/). The plan's name starts empty with these as one-tap
+// suggestions, and the page fills in the times with a "swish:suggest" event: { starts, minutes, lead }. The message is
+// written for the chat they're already in, starting with lead.
 // oneField: only the name is asked for; the plan and times are filled in and folded away under "change".
-export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string; first?: string }): string {
-  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes, where: o.where, first: o.first }).replace(/</g, "\\u003c");
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string; first?: string; ideas?: string[] }): string {
+  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes, where: o.where, first: o.first, ideas: o.ideas }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
     <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
@@ -454,8 +459,9 @@ export function groupLinkWidget(o: { what: string; ref: string; days: "evenings"
     <div id="w-form">
       <label for="w-name">Your first name</label><input id="w-name" autocomplete="given-name" maxlength="80">
       ${o.oneField ? `<details class="w-more"><summary><span id="w-sum"></span> <u>Change</u></summary>` : ""}<label for="w-title">What's the plan?</label><input id="w-title" maxlength="120" value="${escapeHtml(o.what)}">
-      <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>${o.oneField ? "</details>" : ""}
-      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button>${o.oneField ? "" : `<a href="/try?ref=${ref}">More options</a>`}</div>
+      ${o.ideas ? `<div class="w-ideas" role="group" aria-label="Ideas">${o.ideas.map((i) => `<button type="button">${escapeHtml(i)}</button>`).join("")}</div><details class="w-more"><summary><span id="w-sum"></span> <u>Change</u></summary>` : ""}
+      <label>Times to suggest (change them if you like)</label><div class="times" id="w-times"></div>${o.oneField || o.ideas ? "</details>" : ""}
+      <div class="row"><button class="wbtn primary" id="w-make">Make my group link</button>${o.oneField || o.ideas ? "" : `<a href="/try?ref=${ref}">More options</a>`}</div>
     </div>
     <div id="w-made" hidden>
       <p><strong>Your link is ready.</strong> Send it to the group chat:</p>
@@ -472,6 +478,14 @@ const W = ${cfg};
 const $ = (id) => document.getElementById(id);
 ${SHARE_LINKS_JS}
 const pad = (n) => String(n).padStart(2, "0");
+function putTimes(dates) {
+  $("w-times").replaceChildren(...dates.map((d, i) => {
+    const inp = document.createElement("input");
+    inp.type = "datetime-local"; inp.className = "w-time"; inp.setAttribute("aria-label", "Time " + (i + 1));
+    inp.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    return inp;
+  }));
+}
 (function fillTimes() {
   const out = [];
   const d = new Date();
@@ -481,22 +495,22 @@ const pad = (n) => String(n).padStart(2, "0");
   else if (W.days === "weekend") { d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); }
   else { d.setDate(d.getDate() + 2); }
   for (let i = 0; i < 3; i++) {
-    const v = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
-    const inp = document.createElement("input");
-    inp.type = "datetime-local"; inp.className = "w-time"; inp.value = v; inp.setAttribute("aria-label", "Time " + (i + 1));
-    out.push(inp);
+    out.push(new Date(d));
     d.setDate(d.getDate() + (W.days === "saturdays" ? 7 : 1));
   }
-  $("w-times").replaceChildren(...out);
+  putTimes(out);
 })();
-// With one field, a line says what the link will be for.
+// With one field or ideas, a line says what the link will be for.
+let lead = "";
 if ($("w-sum")) {
   const sum = () => {
-    const t = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }));
-    $("w-sum").textContent = ($("w-title").value.trim() || "Plan") + ": " + t.join(", ") + ".";
+    const t = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toLocaleString([], Object.assign({ weekday: "short", hour: "numeric", minute: "2-digit" }, W.ideas ? { month: "short", day: "numeric" } : {})));
+    $("w-sum").textContent = ($("w-title").value.trim() ? $("w-title").value.trim() + ": " : W.ideas ? "" : "Plan: ") + t.join(W.ideas ? " / " : ", ") + ".";
   };
   $("w-form").addEventListener("input", sum);
   sum();
+  for (const b of document.querySelectorAll(".w-ideas button")) b.onclick = () => { $("w-title").value = b.textContent; $("w-error").textContent = ""; sum(); };
+  document.addEventListener("swish:suggest", (e) => { W.minutes = e.detail.minutes; lead = e.detail.lead; putTimes(e.detail.starts); sum(); });
 }
 let key = null;
 try { key = localStorage.getItem("swish_key"); } catch (e) {}
@@ -514,6 +528,7 @@ $("w-make").onclick = async () => {
   const name = $("w-name").value.trim();
   const slots = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toISOString());
   if (!key && !name) { $("w-error").textContent = "Add your first name."; $("w-name").focus(); return; }
+  if (W.ideas && !$("w-title").value.trim()) { $("w-error").textContent = "What do you want to ask them about?"; $("w-title").focus(); return; }
   if (!slots.length) { $("w-error").textContent = "Pick at least one time."; return; }
   $("w-make").disabled = true;
   $("w-error").textContent = "";
@@ -526,13 +541,14 @@ $("w-make").onclick = async () => {
     const body = { title: $("w-title").value.trim() || "Plan", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: W.minutes };
     if (W.where) body.location = W.where;
     const g = (await call("/api/group-plans", body)).group_plan;
-    const links = shareLinks(g.share_text);
-    $("w-share").textContent = g.share_text;
+    const text = lead ? lead + g.title + "? Tap the times you can make, no sign-up: " + g.guest_link : g.share_text;
+    const links = shareLinks(text);
+    $("w-share").textContent = text;
     $("w-wa").href = links.whatsapp;
     $("w-sms").href = links.sms;
     $("w-native").hidden = !navigator.share;
-    $("w-native").onclick = () => navigator.share({ text: g.share_text }).catch(() => {});
-    $("w-copy").onclick = async () => { try { await navigator.clipboard.writeText(g.share_text); $("w-copy").textContent = "Copied"; } catch (e) {} };
+    $("w-native").onclick = () => navigator.share({ text: text }).catch(() => {});
+    $("w-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("w-copy").textContent = "Copied"; } catch (e) {} };
     $("w-discord").onclick = async () => { try { await navigator.clipboard.writeText(discordText(g.title, g.slots.map((s) => s.start), g.guest_link)); $("w-discord").textContent = "Copied"; } catch (e) {} };
     $("w-form").hidden = true;
     $("w-made").hidden = false;
