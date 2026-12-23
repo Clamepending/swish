@@ -353,7 +353,8 @@ function render() {
   const box = $("plan");
   box.textContent = "";
   const p = plan;
-  const parts = [p.location, p.notes].filter(Boolean);
+  const parts = [p.play ? null : p.location, p.notes].filter(Boolean);
+  if (p.play && p.status !== "cancelled") box.append(el("div", { class: "row" }, el("a", { class: "btn", href: p.play.url, target: "_blank", rel: "noopener" }, "Open " + p.play.name)));
   if (parts.length) box.append(el("p", { class: "muted note" }, parts.join(" · ")));
   if (p.status === "cancelled") {
     $("lede").textContent = p.organizer.name + " cancelled this plan.";
