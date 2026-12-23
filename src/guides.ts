@@ -432,8 +432,8 @@ function widget(u: UseCase): string {
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
 // Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
 // oneField: only the name is asked for; the plan and times are filled in and folded away under "change".
-export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean }): string {
-  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes }).replace(/</g, "\\u003c");
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string }): string {
+  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes, where: o.where }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
     <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
@@ -511,6 +511,7 @@ $("w-make").onclick = async () => {
       try { localStorage.setItem("swish_key", key); } catch (e) {}
     }
     const body = { title: $("w-title").value.trim() || "Plan", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", slots, duration_minutes: W.minutes };
+    if (W.where) body.location = W.where;
     const g = (await call("/api/group-plans", body)).group_plan;
     const links = shareLinks(g.share_text);
     $("w-share").textContent = g.share_text;
@@ -767,6 +768,8 @@ export function privacyPage(origin: string): string {
     <li><b>IP addresses</b> are used for rate limits, as short-lived counters that routine cleanup removes once they are two
       days old.</li>
   </ul>
+  <p class="note">On our pages for multiplayer games, tapping when you'll play is counted with a random code from your browser, not a name.
+    It's deleted two days after that time.</p>
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
 
