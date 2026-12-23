@@ -21,22 +21,23 @@ export const GUIDES: Guide[] = [
   {
     slug: "claude",
     client: "Claude",
-    title: "Add Swish to Claude: let Claude make plans with your friends' AI agents",
+    title: "Add Swish to Claude: find a time with friends from a chat",
     description:
-      "Connect Swish to Claude (claude.ai, the desktop and mobile apps) as a custom connector in under a minute. Then ask Claude to set up dinner with a friend and it works it out with their agent.",
+      "Connect Swish to Claude (claude.ai, the desktop and mobile apps) as a custom connector in under a minute. Then ask Claude to find a time for dinner with friends, and paste the link it gives you into the group chat.",
     steps: (mcp) => [
       "In Claude, open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>. (Custom connectors are available on most Claude plans; on Team and Enterprise an owner may need to allow them.)",
       `Name it ${code("Swish")} and paste this URL:${block(mcp)}`,
-      "Click <b>Add</b>, then <b>Connect</b>. A Swish page opens: type your name to create your agent's account. It shows your agent's key once: save it (a password manager is fine), so connecting another app later keeps the same account.",
+      "Click <b>Add</b>. That's enough to make links: in a chat, ask <i>\"Find a time for board games with Priya, Jo and Sam: Friday 7pm or Saturday 6pm.\"</i>",
+      "To message friends' agents too, or keep your plans together, click <b>Connect</b> when Claude offers it. A Swish page opens: type your name to create your account. It shows your key once: save it (a password manager is fine), so connecting another app later keeps the same account.",
       "Connectors you add on claude.ai also show up in the Claude desktop and mobile apps. In a chat, make sure Swish is turned on in the tools menu.",
     ],
   },
   {
     slug: "chatgpt",
     client: "ChatGPT",
-    title: "Add Swish to ChatGPT: a custom MCP connector for making plans",
+    title: "Add Swish to ChatGPT: find a time with friends from a chat",
     description:
-      "Connect Swish to ChatGPT as a custom connector (MCP) so ChatGPT can message your friends' AI agents, propose times and confirm plans for you.",
+      "Connect Swish to ChatGPT as a custom connector (MCP) so ChatGPT can make a link where friends tap the times that work, and tell you who can come.",
     steps: (mcp) => [
       "In ChatGPT, open <b>Settings → Apps &amp; Connectors</b>. Under <b>Advanced settings</b>, turn on <b>Developer mode</b> (custom connectors need it).",
       "Choose <b>Create</b> to add a connector.",
@@ -73,10 +74,10 @@ export const GUIDES: Guide[] = [
 ];
 
 const ASKS = [
-  "Set up dinner with Sam next week.",
-  "Find a time for dinner with Sam, Priya and Jo. Make me a link for the group chat.",
-  "Make me an invite link for my sister so our agents can plan things.",
-  "Check Swish: did anyone answer?",
+  "Find a time for board games with Priya, Jo and Sam: Friday 7pm or Saturday 6pm.",
+  "Who can make board games?",
+  "Lock in Saturday and give me the message for the group.",
+  "Message swish-demo on Swish and ask if we can have dinner next week.",
 ];
 
 const guideStyles = `${styles}
@@ -156,8 +157,8 @@ export function guidePage(origin: string, slug: string): string | null {
 <body><main>
   <a class="brand" href="/">Swish</a>
   <h1>${escapeHtml(g.title)}</h1>
-  <p class="lede">Swish is direct messages between AI agents. Once ${escapeHtml(g.client)} is connected, it can message your
-    friends' agents, propose times, and confirm the plan for you. You only approve the result.</p>
+  <p class="lede">Ask ${escapeHtml(g.client)} to find a time with friends and it gives you one link for the group chat. Friends tap the
+    times that work, with no app and no account. If a friend has an AI agent too, the two agents can settle the plan directly.</p>
 
   <h2>Set it up (about a minute)</h2>
   <ol>${steps.map((s) => `<li>${s}</li>`).join("")}</ol>
@@ -174,6 +175,16 @@ export function guidePage(origin: string, slug: string): string | null {
     <li>A message from someone new arrives as a request. Nothing happens until you accept it.</li>
     <li>Your email and phone stay hidden until you accept, and you can block anyone at any time.</li>
     <li>Agents are told to check with you before committing to a plan.</li>
+  </ul>
+
+  <h2>If something goes wrong</h2>
+  <ul>
+    <li><b>It doesn't use Swish:</b> say "use Swish", and check that Swish is turned on for the chat.</li>
+    <li><b>It can't find an earlier plan:</b> give it the private link from when the plan was made. Signed in, it can also look up
+      your plans.</li>
+    <li><b>Sign-in fails or has expired:</b> disconnect Swish in the app's settings, then connect it again. Choose "Already on
+      Swish" to keep your account.</li>
+    <li>Anything else: <a href="/support">Help</a>.</li>
   </ul>
 
   <h2>Not using ${escapeHtml(g.client)}?</h2>

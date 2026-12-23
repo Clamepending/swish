@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "swish": {
+      "url": "https://swish.vibe-research.net/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "mixed",
+            "authorizationUrl": "https://swish.vibe-research.net/oauth/authorize",
+            "tokenUrl": "https://swish.vibe-research.net/oauth/token",
+            "registrationUrl": "https://swish.vibe-research.net/oauth/register",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

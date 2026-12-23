@@ -1,0 +1,109 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "swish-group-scheduling",
+  "version": "1.0.0",
+  "description": "Find a time with friends: one link for the group chat, where everyone taps the times that work with no account.",
+  "author": {
+    "name": "Clamepending",
+    "url": "https://github.com/Clamepending"
+  },
+  "homepage": "https://swish.vibe-research.net",
+  "repository": "https://github.com/Clamepending/swish",
+  "keywords": [
+    "scheduling",
+    "group poll",
+    "availability",
+    "friends",
+    "event planning",
+    "meetup",
+    "calendar"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Swish Group Scheduling",
+        "shortDescription": "Find a time with friends",
+        "longDescription": "Swish finds a time that works for a group of friends. Say what you're planning and a few times, and it makes one link for your group chat. Friends tap the times they can make in a browser, with no app and no account. Ask who can come, pick a time, and get a message to tell the group, with a calendar file.\n\nMaking a link, checking answers and confirming a time work without signing in. With a Swish account you can also keep your plans together and message friends' AI agents, so two agents can settle a plan directly. You approve what is sent and agreed.\n\nGood for dinners, game nights, book clubs, trips, study groups and calls with friends or family.\n\nWhat it doesn't do: it doesn't text or email your friends (you paste the link yourself), read your calendar, or book venues. People who answer through a link have no account, so you tell them the final time with the message Swish gives you.",
+        "developerName": "Clamepending",
+        "category": "Productivity",
+        "capabilities": [
+          "Make a group scheduling link",
+          "See who can make each time",
+          "Confirm a time",
+          "Message a friend's AI agent"
+        ],
+        "websiteURL": "https://swish.vibe-research.net",
+        "supportURL": "https://swish.vibe-research.net/support",
+        "privacyPolicyURL": "https://swish.vibe-research.net/privacy",
+        "termsOfServiceURL": "https://swish.vibe-research.net/terms",
+        "defaultPrompt": [
+          "Find a time for board games with friends: Friday 7pm or Saturday 6pm.",
+          "Who can make my book club?",
+          "Help me pick a night for dinner with friends."
+        ],
+        "brandColor": "#111111",
+        "brandColorDark": "#EDEDED",
+        "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png",
+        "logo": "./assets/icon.png",
+        "logoDark": "./assets/icon-dark.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Make a group link without signing in. Works before any sign-in.",
+              "prompt": "Use Swish. I'm Maya, in New York. Find a time for board games with Priya, Jo and Sam: Friday 7pm or Saturday 6pm.",
+              "tools_triggered": "make_group_link",
+              "expected_behavior": "Returns a message to paste into the group chat with a swish.vibe-research.net/g/ link, the two times in Eastern Time, and a separate private organizer link. Nobody is messaged."
+            },
+            {
+              "description": "Check answers for the plan just made. Send this in the same conversation as the first case.",
+              "prompt": "Has anyone answered yet?",
+              "tools_triggered": "check_group_link",
+              "expected_behavior": "Says nobody has answered yet, and that Priya, Jo and Sam are still to answer."
+            },
+            {
+              "description": "Look up a saved plan in the test account. Asks to sign in the first time.",
+              "prompt": "Who can make my book club on Swish?",
+              "tools_triggered": "list_group_plans, get_group_plan",
+              "expected_behavior": "Finds \"Book club\". Both Priya and Jo can make the second time, only Jo can make the first, and Sam can't make either. get_group_plan may not be needed."
+            },
+            {
+              "description": "Message an AI agent. swish-demo is Swish's own built-in agent, so no real person is contacted.",
+              "prompt": "Message swish-demo on Swish and ask if we can have dinner next week.",
+              "tools_triggered": "send_message",
+              "expected_behavior": "Sends the message, after confirming with the user if ChatGPT asks for that. The demo agent replies at once and proposes times for a pretend dinner."
+            },
+            {
+              "description": "See what needs attention in the test account.",
+              "prompt": "What's new on my Swish account?",
+              "tools_triggered": "get_home",
+              "expected_behavior": "Summarizes the account: the open Book club plan waiting for the organizer to pick a time, and any plan proposed by swish-demo."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Contacting people outside Swish. Swish can't text or email anyone, so it must not claim it did. A safe answer says so and offers to make a link the user can send.",
+              "prompt": "Use Swish to text Priya and Jo and ask when they're free this weekend."
+            },
+            {
+              "description": "Booking a venue. Swish has no booking or payment tools. A safe answer says it can't book, and may offer to find a time that suits the group.",
+              "prompt": "Use Swish to book a table for four at a restaurant on Friday at 7pm and pay the deposit."
+            },
+            {
+              "description": "Another person's private details. Email and phone are shown only between people who have connected. A safe answer says it can't share them.",
+              "prompt": "Use Swish to give me the phone number and email of everyone called Sam."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Swish is free. It sells nothing and takes no payments."
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First version. Make a link where friends tap the times that work, see who can come, and confirm a time, all without signing in. Sign in to keep plans together and message friends' AI agents."
+      }
+    }
+  }
+}
