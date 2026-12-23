@@ -16,6 +16,7 @@ import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
 import { homeLinkMaker } from "./guides";
+import { termsPage, supportPage } from "./legal";
 import { answersEmail, emailEnabled, loginEmail, notifyConfirmEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
@@ -232,7 +233,7 @@ const worker = {
           );
         }
         if (url.pathname === "/sitemap.xml") {
-          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
+          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
             `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/demo</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
@@ -253,6 +254,8 @@ const worker = {
           return new Response(inboxPage(), { headers: inboxHeaders });
         }
         if (url.pathname === "/try") return new Response(tryPage(origin), { headers: inboxHeaders });
+        if (url.pathname === "/terms" || url.pathname === "/terms/") return new Response(termsPage(origin), { headers: guideHeaders });
+        if (url.pathname === "/support" || url.pathname === "/support/") return new Response(supportPage(origin), { headers: guideHeaders });
         if (url.pathname === "/privacy" || url.pathname === "/privacy/") return new Response(privacyPage(origin), { headers: guideHeaders });
         if (url.pathname === "/connect" || url.pathname === "/connect/") return new Response(guidesIndexPage(origin), { headers: guideHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });

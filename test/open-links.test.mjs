@@ -209,5 +209,7 @@ test("the page takes the secret out of the address bar, and only offers what wor
   assert.ok(!page.includes(secretOf(m.organizer_link)));
   const privacy = await (await fetch(`${BASE}/privacy`, { headers: { accept: "text/html" } })).text();
   assert.match(privacy, /Links an AI assistant makes without an account/);
-  assert.match(privacy, /14 days with no answer, or 30 days\s+after the last time/);
+  assert.match(privacy, /if nobody answers, 14 days after it was made/);
+  assert.match(privacy, /once someone has answered, 30 days after its last suggested time/);
+  assert.ok(!/Nothing expires on\s+its own/.test(privacy), "links made without an account do expire");
 });
