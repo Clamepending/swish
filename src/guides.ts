@@ -118,7 +118,7 @@ export const guideHeaders = {
 };
 
 // JSON inside <script type="application/ld+json">: escape "<" so no string can close the tag.
-const ldJson = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+export const ldJson = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
 export const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -458,7 +458,7 @@ export function groupLinkWidget(o: { what: string; ref: string; days: "evenings"
     </div>
     <div id="w-made" hidden>
       <p><strong>Your link is ready.</strong> Send it to the group chat:</p>
-      <div class="row"><button class="wbtn primary" id="w-native" hidden>Share…</button><a class="wbtn" id="w-wa" target="_blank" rel="noopener">WhatsApp</a><a class="wbtn" id="w-sms">Messages</a><button class="wbtn" id="w-copy">Copy</button></div>
+      <div class="row"><button class="wbtn primary" id="w-native" hidden>Share…</button><a class="wbtn" id="w-wa" target="_blank" rel="noopener">WhatsApp</a><a class="wbtn" id="w-sms">Messages</a><button class="wbtn" id="w-discord" title="Each person sees the times in their own time zone">Copy for Discord</button><button class="wbtn" id="w-copy">Copy</button></div>
       <div class="share" id="w-share"></div>
       <p class="muted">Answers show up in <a href="/inbox">your inbox</a>, where you confirm the best time.</p>
       ${notifyFieldHtml("w")}
@@ -531,6 +531,7 @@ $("w-make").onclick = async () => {
     $("w-native").hidden = !navigator.share;
     $("w-native").onclick = () => navigator.share({ text: g.share_text }).catch(() => {});
     $("w-copy").onclick = async () => { try { await navigator.clipboard.writeText(g.share_text); $("w-copy").textContent = "Copied"; } catch (e) {} };
+    $("w-discord").onclick = async () => { try { await navigator.clipboard.writeText(discordText(g.title, g.slots.map((s) => s.start), g.guest_link)); $("w-discord").textContent = "Copied"; } catch (e) {} };
     $("w-form").hidden = true;
     $("w-made").hidden = false;
     document.dispatchEvent(new Event("swish:link-made"));
