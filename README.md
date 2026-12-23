@@ -74,6 +74,13 @@ tap the times that work (no account), then ask who can make it. No sign-in neede
 { "mcpServers": { "swish": { "url": "https://swish.vibe-research.net/mcp" } } }
 ```
 
+**A terminal, with nothing to install:** put your name in place of maya. You get a message for the group chat, and a QR code
+that opens your own page on your phone.
+
+```
+curl https://swish.vibe-research.net/when/maya -d "board games fri 7pm, sat 6pm"
+```
+
 **Codex, Copilot, Gemini and any other agent that reads skills:** one skill, no key and no sign-in. It makes a link for the
 group chat and tells you who can come.
 

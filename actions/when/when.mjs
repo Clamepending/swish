@@ -7,15 +7,13 @@
 // comes from the group link, which needs no secret. With the optional `key`, the private link is kept encrypted in the
 // bot's own comment, and confirming also updates the link's page.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { parseTimes, splitPlan } from "../../src/times.ts";
+import { parseTimes, splitPlan, splitZone } from "../../src/times.ts";
 
 const AGENT = "swish-when-action"; // the server knows this name: links made here aren't made by an AI agent
 const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"];
 export const EXAMPLE = "/when contributor call fri 5pm, mon 6pm";
 
 // ---------- reading a comment ----------
-
-const ZONE = /(?:^|[\s,(])((?:[A-Z][A-Za-z]+\/[A-Za-z_+-]+[0-9]*(?:\/[A-Za-z_]+)?)|UTC)\)?\s*$/;
 
 export function parseComment(body) {
   const line = String(body ?? "").split(/\r?\n/, 1)[0].trim();
@@ -26,9 +24,8 @@ export function parseComment(body) {
   if (/^help$/i.test(rest)) return { kind: "help" };
   const c = rest.match(/^confirm(?:\s+(?:#|option\s+)?(\d{1,2}))?$/i);
   if (c) return { kind: "confirm", option: c[1] ? Number(c[1]) : null };
-  const z = rest.match(ZONE);
-  const { what, times } = splitPlan(z ? rest.slice(0, z.index).trim() : rest);
-  return { kind: "make", what, times, timezone: z ? z[1] : null };
+  const { rest: plan, timezone } = splitZone(rest);
+  return { kind: "make", ...splitPlan(plan), timezone };
 }
 
 // ---------- writing replies ----------

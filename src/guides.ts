@@ -750,7 +750,7 @@ export function privacyPage(origin: string): string {
       places, notes and times.</li>
     <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
       times they ticked and their note.</li>
-    <li><b>Links an AI assistant makes without an account</b> (or our GitHub action): the name, plan and times it gives, any friends' names it lists
+    <li><b>Links an AI assistant makes without an account</b> (or our GitHub action, or the terminal command): the name, plan and times it gives, any friends' names it lists
       (only the organizer sees those), the answers, and which of them made it. These expire, and the link stops
       working: if nobody answers, 14 days after it was made, or a day after its last suggested time if that comes sooner;
       once someone has answered, 30 days after its last suggested time. Expired links, with their answers, are deleted the
