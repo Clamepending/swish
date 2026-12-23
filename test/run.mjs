@@ -19,6 +19,7 @@ import { createServer } from "node:http";
 const port = Number(process.env.SWISH_TEST_PORT ?? 8798);
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 const servers = [];
+const moreVars = {}; // port -> extra settings for that server
 
 const stop = () => {
   for (const s of servers) {
@@ -40,7 +41,7 @@ async function start(port, vars = []) {
   if (migrate.status !== 0) fail(migrate.stdout + migrate.stderr);
 
   const args = ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", persist];
-  for (const v of vars) args.push("--var", v);
+  for (const v of [...vars, ...(moreVars[port] ?? [])]) args.push("--var", v);
   s.proc = spawn("npx", args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   s.proc.stdout.on("data", (d) => (s.log += d));
   s.proc.stderr.on("data", (d) => (s.log += d));
@@ -51,6 +52,22 @@ async function start(port, vars = []) {
   }
   fail("wrangler dev did not start:\n" + s.log);
 }
+
+// A stand-in for api.telegram.org: remembers each call and answers ok. Tests read them at /_calls.
+const telegramToken = `123456:${"t".repeat(35)}`, telegramSecret = `tg-${crypto.randomUUID()}`, telegramCalls = [];
+const telegramApi = createServer(async (req, res) => {
+  let b = ""; for await (const c of req) b += c;
+  if (req.url === "/_calls") return res.end(JSON.stringify(telegramCalls));
+  const [, token, method] = req.url.match(/^\/bot([^/]+)\/(\w+)$/) ?? [];
+  const ok = token === telegramToken;
+  if (ok) telegramCalls.push({ method, body: JSON.parse(b || "{}") });
+  res.writeHead(ok ? 200 : 401, { "content-type": "application/json" });
+  res.end(JSON.stringify(ok ? { ok, result: method === "getMe" ? { username: "swish_test_bot", supports_inline_queries: true } : true } : { ok, description: "Unauthorized" }));
+});
+await new Promise((r) => telegramApi.listen(0, "127.0.0.1", r));
+const telegramUrl = `http://127.0.0.1:${telegramApi.address().port}`;
+moreVars[port] = [`TELEGRAM_BOT_TOKEN:${telegramToken}`, `TELEGRAM_WEBHOOK_SECRET:${telegramSecret}`, `DEV_TELEGRAM_API_BASE:${telegramUrl}`];
+env.SWISH_TEST_TELEGRAM = JSON.stringify({ token: telegramToken, secret: telegramSecret, url: telegramUrl });
 
 // Stats tests compare global counters before and after a scenario, so they get their own worker and database:
 // other test files delete accounts, which would lower the counters mid-test. Only that worker has a STATS_TOKEN;

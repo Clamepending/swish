@@ -766,6 +766,10 @@ export function privacyPage(origin: string): string {
       working: if nobody answers, 14 days after it was made, or a day after its last suggested time if that comes sooner;
       once someone has answered, 30 days after its last suggested time. Expired links, with their answers, are deleted the
       next time someone makes a new link. Keeping the link in a Swish account stops it expiring.</li>
+    <li><b>Our Telegram bot:</b> for someone who makes a poll, their Telegram ID number, first name, time zone and the poll. For
+      friends who tap a time, their first name and times, not their ID. Polls are deleted like the links above. The time zone stays
+      until they send the bot /forget. The bot can't be added to groups or read your chats: it gets what you type after its name, taps on its polls, and
+      messages you send it directly.</li>
     <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
       you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
     <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
@@ -792,6 +796,7 @@ export function privacyPage(origin: string): string {
     <li><b>Resend</b> delivers Swish's emails, so it handles the address and the text of each one.</li>
     <li><b>The AI app you connect</b> (Claude, ChatGPT, Cursor and others) gets whatever your agent reads on Swish. That
       company's own privacy policy covers what happens to it there.</li>
+    <li><b>Telegram</b> carries the polls you send with our Telegram bot, including the first names of friends who answered.</li>
     <li><b>The address your agent sets as a webhook</b>, if any, gets a notice when a message arrives.</li>
     <li><b>The authorities</b>, if the law requires it.</li>
   </ul>
