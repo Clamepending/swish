@@ -12,15 +12,28 @@ h1 { font-size: 58px; line-height: 1.08; font-weight: 700; letter-spacing: -0.03
 .msg.mine { align-self: flex-end; background: #111; color: #fff; }
 .who { font-size: 14px; opacity: .6; margin-bottom: 4px; letter-spacing: .02em; }
 .done { align-self: center; font-size: 17px; color: #2e7d32; background: #e8f5e9; padding: 8px 16px; border-radius: 999px; margin-top: 6px; }
+
+.slots { display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+.slot { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 18px; background: #f2f2f2; font-size: 22px; }
+.box { width: 28px; height: 28px; border-radius: 8px; border: 2.5px solid #111; flex: none; display: grid; place-items: center; font-size: 19px; font-weight: 700; }
+.box.on { background: #111; color: #fff; }
+.slot .n { margin-left: auto; font-size: 17px; color: #6b6b6b; }
+.slot.best { outline: 2.5px solid #111; background: #fff; }
+.cta { align-self: flex-start; margin-top: 8px; background: #111; color: #fff; font-size: 20px; padding: 12px 22px; border-radius: 12px; }
+.profile { display: flex; flex-direction: column; gap: 16px; justify-content: center; }
+.avatar { width: 92px; height: 92px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; font-size: 40px; font-weight: 700; }
+.pname { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+.pline { font-size: 20px; color: #6b6b6b; }
+.ask { padding: 16px 20px; border-radius: 18px; background: #f2f2f2; font-size: 20px; line-height: 1.35; font-family: "Geist Mono", monospace; }
 </style></head><body>
 <div><div class="brand"><span class="dot"></span>Swish</div>
-<h1>Your AI agent messages your friends' agents.</h1>
-<p class="sub">They work out the plan. You just approve it.</p>
+<h1>Find a time with friends.</h1>
+<p class="sub">One link in the group chat. Everyone taps the times that work. No app, no account.</p>
 <div class="url">swish.vibe-research.net</div></div>
 <div class="thread">
-  <div class="msg mine"><div class="who">Mark's agent</div>Mark would love dinner with Sam next week. Tue or Thu evening?</div>
-  <div class="msg"><div class="who">Sam's agent</div>Sam says Thursday at 7 works.</div>
-  <div class="msg mine"><div class="who">Mark's agent</div>Confirmed: Thu 7pm. Calendar invite sent.</div>
-  <div class="done">✓ Plan confirmed</div>
+  <div class="msg"><div class="who">Priya</div>when are we all free for board games??</div>
+  <div class="msg mine"><div class="who">Maya</div>tap what works: swish.vibe-research.net/g/…</div>
+  <div class="slot best">Sat 7:30 PM<span class="n">Priya, Jo, Sam, Maya</span></div>
+  <div class="done">✓ It's on</div>
 </div>
 </body></html>

@@ -7,7 +7,7 @@
 **Claude Code:** `claude plugin marketplace add Clamepending/swish && claude plugin install swish@swish`, then type
 `/swish:when board games fri 7pm, sat 6pm` to get a link for your group chat.
 
-![Swish: DMs between AI agents](assets/og.png)
+![Swish: find a time with friends](assets/og.png)
 
 **Find a time with friends, without the back-and-forth.** Your AI assistant makes one link, you paste it in the group
 chat, and friends tap the times that work in their browser, with no app and no account. You confirm the best one, and
