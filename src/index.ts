@@ -2,7 +2,8 @@ import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
-import { gameAt, GAMES, playIcs, playPage, playTimes } from "./play";
+import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
+import { privateHost } from "./oauth";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
@@ -139,6 +140,8 @@ const LIMITS = {
   loginLinksPerAddress: [5, DAY], // sign-in emails for one address
   loginConfirmsPerIp: [30, 60 * MINUTE], // POST /api/login/confirm per client IP
   guestAnswersPerIp: [30, 60 * MINUTE], // guest answers and agent-connect requests on /g/ links, per client IP
+  playPagesPerIp: [5, DAY], // /play pages made, per client IP
+  playPagesTotal: [200, DAY],
   playTapsPerIp: [40, 60 * MINUTE], // "I'll be on" taps on /play pages, per client IP
   demoStepsPerIp: [120, 60 * MINUTE], // step counts from /demo, per client IP
   feedbackPerIp: [20, 60 * MINUTE], // one-tap feedback and its follow-up note, per client IP
@@ -264,7 +267,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  ${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -287,13 +290,21 @@ const worker = {
         if (url.pathname === "/support" || url.pathname === "/support/") return new Response(supportPage(origin), { headers: guideHeaders });
         if (url.pathname === "/privacy" || url.pathname === "/privacy/") return new Response(privacyPage(origin), { headers: guideHeaders });
         if (url.pathname === "/connect" || url.pathname === "/connect/") return new Response(guidesIndexPage(origin), { headers: guideHeaders });
-        const play = url.pathname.match(/^\/play\/([a-z0-9-]{1,60})(\.ics)?\/?$/);
-        if (play) {
-          const game = GAMES.find((g) => g.slug === play[1]), start = Date.parse(url.searchParams.get("start") ?? "");
-          if (game && play[2] && playTimes(now()).includes(start)) {
-            return new Response(playIcs(game, start, `${origin}/play/${game.slug}`), { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="${game.slug}.ics"`, ...NOINDEX } });
-          }
-          if (game && !play[2]) return new Response(playPage(origin, game.slug), { headers: planHeaders });
+        if (url.pathname === "/play" || url.pathname === "/play/") return new Response(playIndexPage(origin), { headers: planHeaders });
+        const play = url.pathname.match(/^\/play\/([a-z0-9-]{1,60})(\.ics|\/badge\.svg|\/status\.json)?\/?$/);
+        const game = play ? await gameBySlug(env, play[1]) : null;
+        if (play && game) {
+          const what = play[2], page = `${origin}/play/${game.slug}`;
+          if (what === ".ics") {
+            const start = Date.parse(url.searchParams.get("start") ?? "");
+            if (playTimes(now(), game.daily).includes(start)) return new Response(playIcs(game, start, page), { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="${game.slug}.ics"`, ...NOINDEX } });
+          } else if (what) {
+            const status = playStatus(game, await playCounts(env, game), now(), page);
+            // Short, so a badge on GitHub (which fetches images through its own cache) stays close to live.
+            const headers = { "cache-control": "public, max-age=120", "access-control-allow-origin": "*", "x-content-type-options": "nosniff", ...NOINDEX };
+            return what === "/status.json" ? json(status, 200, headers)
+              : new Response(badgeSvg(status), { headers: { ...headers, "content-type": "image/svg+xml; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+          } else return new Response(playPage(origin, game), { headers: game.daily === undefined ? planHeaders : { ...planHeaders, "cache-control": "no-store", ...NOINDEX } });
         }
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });
         if (url.pathname === "/embed" || url.pathname === "/embed/") return new Response(embedPage(origin), { headers: planHeaders });
@@ -425,6 +436,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/demo") return countDemoStep(req, env);
   const pg = path.match(/^\/api\/play\/([a-z0-9-]{1,60})$/);
   if (pg && m === "POST") return playTimesFor(req, env, pg[1]);
+  if (m === "POST" && path === "/api/play") return createPlayPage(req, env, url.origin);
+  const pd = path.match(/^\/api\/play\/([a-z0-9-]{1,60})\/delete$/);
+  if (pd && m === "POST") return deletePlayPage(req, env, pd[1]);
   // One-tap "why not?" feedback from public pages: no account.
   if (m === "POST" && path === "/api/feedback") return createFeedback(req, env);
   const fbn = path.match(/^\/api\/feedback\/(\d{1,12})$/);
@@ -3294,12 +3308,66 @@ function pageRequestView(r: PageRequest) {
   };
 }
 
+// ---------- /play pages (src/play.ts) ----------
+
+const PLAY_KEEP = 60 * DAY; // a page nobody has tapped on for this long is deleted
+async function gameBySlug(env: Env, slug: string): Promise<Game | null> {
+  const ours = GAMES.find((g) => g.slug === slug);
+  if (ours) return ours;
+  const g = await env.DB.prepare("SELECT slug, name, url, daily_minute FROM play_games WHERE slug = ? AND last_tap_at > ?").bind(slug, now() - PLAY_KEEP).first<{ slug: string; name: string; url: string | null; daily_minute: number }>();
+  return g ? { slug: g.slug, name: g.name, url: g.url, about: "", minutes: 60, daily: g.daily_minute } : null;
+}
+async function playCounts(env: Env, game: Game) {
+  const times = playTimes(now(), game.daily);
+  const rows = (await env.DB.prepare("SELECT start, COUNT(*) AS n FROM play_times WHERE game = ? AND start >= ? GROUP BY start").bind(game.slug, times[0]).all<{ start: number; n: number }>()).results;
+  return times.map((start) => ({ start, count: rows.find((r) => r.start === start)?.n ?? 0 }));
+}
+
+// POST /api/play { name, url?, daily: "HH:MM" UTC }: a page for someone's own game or club, no account. The secret deletes it.
+async function createPlayPage(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["name", "url", "daily"]);
+  const name = optionalLine(body.name, "name", 40);
+  if (!name || !/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, '"name" is required: what your game or club is called.');
+  if (looksLikeLink(name)) throw new HttpError(400, "The name can't be a web address. There's a separate box for that.", {}, { code: "no_links" });
+  if (reservedName(name)) throw new HttpError(400, "That name is reserved.", {}, { code: "name_reserved" });
+  let link: string | null = null;
+  if (body.url !== undefined && body.url !== null && body.url !== "") {
+    let u: URL | null = null;
+    try { u = new URL(String(body.url)); } catch { /* not an address */ }
+    if (!u || u.protocol !== "https:" || u.port || u.username || u.password || privateHost(u.hostname) || /^[\d.]+$|:/.test(u.hostname) || u.href.length > 200) {
+      throw new HttpError(400, "The web address has to be a normal public one that starts with https://.", {}, { code: "bad_url" });
+    }
+    link = u.href.replace(/\/$/, "");
+  }
+  const t = typeof body.daily === "string" ? body.daily.match(/^([01]\d|2[0-3]):([0-5]\d)$/) : null;
+  if (!t) throw new HttpError(400, '"daily" is the usual time in UTC, like "19:00".');
+  await rateLimit(env, `playpage:ip:${ipKey(clientIp(req))}`, LIMITS.playPagesPerIp, "that's enough pages for today. Try again tomorrow");
+  await rateLimit(env, "playpage:all", LIMITS.playPagesTotal, "too many pages were made today. Try again tomorrow");
+  const base = name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "game";
+  const slug = `${base}-${randomHex(3)}`, secret = randomHex(16), at = now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM play_games WHERE last_tap_at < ?").bind(at - PLAY_KEEP),
+    env.DB.prepare("INSERT INTO play_games (slug, name, url, daily_minute, owner_hash, created_at, last_tap_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(slug, name, link, Number(t[1]) * 60 + Number(t[2]), await sha256(secret), at, at),
+  ]);
+  const page = `${origin}/play/${slug}`;
+  return json({ slug, page, secret, ...playSnippets(page), badge: `${page}/badge.svg`, status: `${page}/status.json` }, 201);
+}
+
+async function deletePlayPage(req: Request, env: Env, slug: string): Promise<Response> {
+  const body = await readJson(req, ["secret"]);
+  const done = await env.DB.prepare("DELETE FROM play_games WHERE slug = ? AND owner_hash = ?").bind(slug, await sha256(String(body.secret ?? ""))).run();
+  if (!done.meta.changes) throw new HttpError(403, "Only the browser that made this page can delete it.");
+  await env.DB.prepare("DELETE FROM play_times WHERE game = ?").bind(slug).run();
+  return json({ deleted: true });
+}
+
 // POST /api/play/<game> { me, start?, on? }: how many will be on at each time. With start, says this browser will be (or won't).
 async function playTimesFor(req: Request, env: Env, slug: string): Promise<Response> {
-  if (!GAMES.some((g) => g.slug === slug)) throw new HttpError(404, "No such game.");
+  const game = await gameBySlug(env, slug);
+  if (!game) throw new HttpError(404, "No such game.");
   const body = await readJson(req, ["me", "start", "on"]);
   if (typeof body.me !== "string" || !/^[0-9a-f]{32}$/.test(body.me)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
-  const times = playTimes(now()), me = await sha256(`play:${body.me}`);
+  const times = playTimes(now(), game.daily), me = await sha256(`play:${body.me}`);
   if (body.start !== undefined) {
     const start = typeof body.start === "string" ? Date.parse(body.start) : NaN;
     if (!times.includes(start) || typeof body.on !== "boolean") throw new HttpError(409, "That time isn't open any more. Reload the page.", {}, { code: "slot_in_past" });
@@ -3309,6 +3377,7 @@ async function playTimesFor(req: Request, env: Env, slug: string): Promise<Respo
         ? env.DB.prepare("INSERT OR IGNORE INTO play_times (game, start, voter_hash, created_at) VALUES (?, ?, ?, ?)").bind(slug, start, me, now())
         : env.DB.prepare("DELETE FROM play_times WHERE game = ? AND start = ? AND voter_hash = ?").bind(slug, start, me),
       env.DB.prepare("DELETE FROM play_times WHERE start < ?").bind(now() - 2 * DAY),
+      env.DB.prepare("UPDATE play_games SET last_tap_at = ? WHERE slug = ?").bind(now(), slug),
     ]);
   }
   const rows = (await env.DB.prepare("SELECT start, COUNT(*) AS n, MAX(voter_hash = ?) AS mine FROM play_times WHERE game = ? AND start >= ? GROUP BY start").bind(me, slug, times[0]).all<{ start: number; n: number; mine: number }>()).results;

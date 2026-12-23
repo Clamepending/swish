@@ -170,10 +170,13 @@ export async function run({ event, api, token, swish, timezone, minutes, who, ke
   if (cmd.kind === "status") {
     if (p.status === "cancelled") { await say(`**${plain(p.title)}** was cancelled.`); return "status"; }
     if (settled) { await say(`**${plain(p.title)}** is on: ${option(settled)}. Can make it: ${people(settled.available)}.`); return "status"; }
-    const best = new Set(p.best_slots);
-    await say(`**${plain(p.title)}**: ${p.answered.length === 1 ? "1 answer" : `${p.answered.length} answers`} so far.\n\n| | Time | Can make it |\n|---|---|---|\n` +
+    const best = new Set(p.best_slots), lead = p.slots.filter((s) => best.has(s.index) && s.count && !s.past);
+    const count = (s) => `${s.count} can make it`;
+    const headline = !lead.length ? "" : lead.length === 1 ? `\n\n**Leading: ${lead[0].index + 1}. ${option(lead[0])}** (${count(lead[0])})`
+      : `\n\n**Level: ${lead.map((s) => s.index + 1).join(" and ")}** (${count(lead[0])} each)`;
+    await say(`**${plain(p.title)}**: ${p.answered.length === 1 ? "1 answer" : `${p.answered.length} answers`} so far.${headline}\n\n| | Time | Can make it |\n|---|---|---|\n` +
       p.slots.map((s) => `| ${s.index + 1} | ${best.has(s.index) ? `**${option(s)}**` : option(s)} | ${s.count ? `${s.count}: ` : ""}${people(s.available)} |`).join("\n") +
-      `\n\n[Pick your times](${page}). Settle it with \`/when confirm 1\`.`);
+      `\n\n[Pick your times](${page}). ${lead.length ? `Settle it with \`/when confirm ${lead[0].index + 1}\`.` : "Settle it with `/when confirm` and a number."}`);
     return "status";
   }
 

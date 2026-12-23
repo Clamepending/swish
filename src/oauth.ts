@@ -159,7 +159,7 @@ function validResource(raw: string | null, origin: string): boolean {
 
 // Hosts a metadata-document fetch must never reach: loopback, private and link-local addresses, and names that only
 // mean something inside a network. Only checked on the URL itself (the fetch doesn't follow redirects).
-function privateHost(hostname: string): boolean {
+export function privateHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || (!h.includes(".") && !h.includes(":"))) return true;
   const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);

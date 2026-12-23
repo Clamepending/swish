@@ -784,7 +784,8 @@ export function privacyPage(origin: string): string {
       days old.</li>
   </ul>
   <p class="note">On our pages for multiplayer games, tapping when you'll play is counted with a random code from your browser, not a name.
-    It's deleted two days after that time.</p>
+    It's deleted two days after that time. A page someone makes for their own game keeps its name, web address and usual
+    time, and is deleted when nobody has tapped on it for 60 days.</p>
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
 
