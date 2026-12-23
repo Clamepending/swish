@@ -33,10 +33,11 @@ test("/privacy covers what the Claude and ChatGPT directories ask for", async ()
   const page = text((await get("/privacy")).body);
   for (const [need, words] of [["what is collected", /What is stored/], ["purposes", /What it's used for/], ["recipients", /Resend delivers Swish's emails/],
     ["retention", /How long it's kept/], ["user controls", /Deleting your account/], ["contact", /Contact/], ["date", /Last updated: December \d+, 2026/]]) assert.match(page, words, need);
+  assert.match(page, /Telegram carries the polls/);
   assert.ok(!page.includes("for good"), "deleted data stays in the recovery history for up to 30 days");
   // The only outside services the code calls are the ones named on the page.
   const src = ["index", "email", "oauth", "mcp", "stats"].map((f) => readFileSync(new URL(`../src/${f}.ts`, import.meta.url), "utf8")).join("\n");
-  assert.deepEqual([...new Set([...src.matchAll(/https:\/\/api\.([a-z.]+)/g)].map((m) => m[1]))], ["resend.com"]);
+  assert.deepEqual([...new Set([...src.matchAll(/https:\/\/api\.([a-z.]+)/g)].map((m) => m[1]))].sort(), ["resend.com", "telegram.org"]);
 });
 
 test("/support tells the truth: declining is visible, blocking just ends it, rotating a key signs everyone out", async () => {

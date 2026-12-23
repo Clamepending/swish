@@ -185,6 +185,20 @@ In a channel: `/swish when what:Game night times:fri 7pm, sat 2pm timezone:Ameri
 for the organizer only; confirming posts "it's on" with the calendar link. Each Discord user who organizes gets a
 Swish account (signup ref `discord`) and their time zone is remembered.
 
+### Telegram bot, off until configured
+
+In any Telegram chat: `@<bot> board games fri 7pm, sat 6pm`. The poll appears in the chat, friends tap the times they can make on
+the message, and the organizer settles it there. Nobody adds the bot or opens a page. To turn it on:
+
+1. In Telegram, message **@BotFather**, send `/newbot`, and choose a name and a username ending in `bot`. It replies with a token.
+2. Apply migration 0024. Then set the token, and a secret you make up, on the server:
+
+       openssl rand -hex 32 | tee /dev/stderr | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+       npx wrangler secret put TELEGRAM_BOT_TOKEN
+
+3. `TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... node scripts/telegram-setup.mjs`. It switches on inline mode and feedback, sets
+   the bot's texts and connects it. No other BotFather settings are needed.
+
 ### Email (Resend)
 
 Verification codes are emailed through [Resend](https://resend.com). Without the secret, nothing is sent and

@@ -17,6 +17,7 @@ import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
 import { homeLinkMaker } from "./guides";
 import { termsPage, supportPage } from "./legal";
+import { handleTelegram, render, showPoll, TELEGRAM_CLIENT, type TelegramDeps, type TelegramView } from "./telegram";
 import { runTerminal, TerminalError, terminalPage, terminalUsage, TERMINAL_CLIENT } from "./terminal";
 import { answersEmail, emailEnabled, loginEmail, notifyConfirmEmail, sendEmail, verificationEmail } from "./email";
 import {
@@ -45,6 +46,11 @@ export interface Env {
   EMAIL_FROM?: string;
   // LOCAL TESTS ONLY: base URL of a fake Resend server. Never set in production.
   DEV_RESEND_API_BASE?: string;
+  // The Telegram bot: its token from BotFather, and a secret Telegram repeats with every update. Until both are set,
+  // /telegram/webhook is off (404).
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  DEV_TELEGRAM_API_BASE?: string; // tests only: a stand-in for api.telegram.org
   // LOCAL TESTS ONLY: accept http:// OAuth client metadata URLs. Never set in production.
   DEV_ALLOW_HTTP_CLIENT_METADATA?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
@@ -185,6 +191,11 @@ const worker = {
       if (req.method === "POST") return terminal(req, env, url);
       if (req.method === "GET" && wantsHtml(req)) return new Response(terminalPage(origin), { headers: planHeaders });
       if (req.method === "GET") return new Response(terminalUsage(origin), { headers: { "content-type": "text/plain; charset=utf-8", vary: "accept" } });
+    }
+
+    if (url.pathname === "/telegram/webhook") {
+      if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return json({ error: "Not found." }, 404);
+      return handleTelegram(req, telegramDeps(env, origin));
     }
 
     if (url.pathname === "/discord/interactions") {
@@ -1014,11 +1025,11 @@ const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/w
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}')) AS typed
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
   ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub or from a terminal was made by a person typing a command, not by an AI agent.
+  // A link from a "/when" comment on GitHub or from a terminal or Telegram was made by a person typing, not by an AI agent.
   return row.signup_via !== "try" && !row.typed;
 }
 
@@ -3480,6 +3491,65 @@ function waitingFor(g: GroupPlan, answered: string[]): string[] {
   return g.friends ? (JSON.parse(g.friends) as string[]).filter((f) => !got.has(firstName(f))) : [];
 }
 
+// ---------- Telegram (src/telegram.ts) ----------
+
+const telegramApi = (env: Env) => ({ token: env.TELEGRAM_BOT_TOKEN!, apiBase: (env.DEV_TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "") });
+
+async function telegramView(env: Env, planId: number, origin: string): Promise<TelegramView | null> {
+  const g = await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(planId).first<GroupPlan>();
+  if (!g || (g.expires_at !== null && g.expires_at < now())) return null;
+  const organizer = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
+  return (await groupPlanView(env, g, origin, organizer)) as unknown as TelegramView;
+}
+
+async function refreshTelegram(env: Env, planId: number, origin: string): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  const p = await env.DB.prepare("SELECT inline_message_id AS message FROM telegram_polls WHERE group_plan_id = ?").bind(planId).first<{ message: string }>();
+  const v = p ? await telegramView(env, planId, origin) : null;
+  if (p && v) await showPoll(telegramApi(env), p.message, render(v));
+}
+
+function telegramDeps(env: Env, origin: string): TelegramDeps {
+  // Telegram calls from its own servers, so the per-address limits count each person instead.
+  const as = (user: string, path: string, body: unknown, headers: Record<string, string> = {}) => new Request(origin + path, {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `telegram:${user}`, "user-agent": TELEGRAM_CLIENT, ...headers }, body: JSON.stringify(body),
+  });
+  const plan = async (id: number) => (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>())!;
+  const organizer = async (g: GroupPlan) => (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
+  // A friend's answer is tied to a secret worked out from their id, so the id itself is never stored.
+  const secretFor = async (id: number, user: string) => (await sha256(`${env.TELEGRAM_BOT_TOKEN}:${id}:${user}`)).slice(0, 32);
+  const guest = async (id: number, user: string) => env.DB.prepare("SELECT * FROM group_plan_guests WHERE group_plan_id = ? AND secret_hash = ?")
+    .bind(id, await sha256(await secretFor(id, user))).first<GroupGuest>();
+  return {
+    ...telegramApi(env), secret: env.TELEGRAM_WEBHOOK_SECRET!, now: now(),
+    timezoneOf: async (user) => (await env.DB.prepare("SELECT timezone FROM telegram_users WHERE telegram_id = ?").bind(user).first<{ timezone: string }>())?.timezone ?? null,
+    setTimezone: async (user, tz) => { await env.DB.prepare("INSERT INTO telegram_users (telegram_id, timezone, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (telegram_id) DO UPDATE SET timezone = ?2, updated_at = ?3").bind(user, tz, now()).run(); },
+    forget: async (user) => { await env.DB.prepare("DELETE FROM telegram_users WHERE telegram_id = ?").bind(user).run(); },
+    claim: async (message, user) => (await env.DB.prepare("INSERT OR IGNORE INTO telegram_polls (inline_message_id, organizer_id, created_at) VALUES (?, ?, ?)").bind(message, user, now()).run()).meta.changes > 0,
+    make: async (message, user, body) => {
+      const made = (await (await createGroupLink(as(user, "/api/group-links", body), env, origin)).json()) as { group_link: string };
+      await env.DB.prepare("UPDATE telegram_polls SET group_plan_id = (SELECT id FROM group_plans WHERE guest_token = ?) WHERE inline_message_id = ?").bind(made.group_link.split("/g/")[1], message).run();
+    },
+    poll: async (message) => {
+      const p = await env.DB.prepare("SELECT group_plan_id, organizer_id FROM telegram_polls WHERE inline_message_id = ?").bind(message).first<{ group_plan_id: number | null; organizer_id: string }>();
+      return p ? { planId: p.group_plan_id, organizer: p.organizer_id } : null;
+    },
+    view: (id) => telegramView(env, id, origin),
+    mine: async (id, user) => { const g = await guest(id, user); return !g ? null : g.response === "declined" ? "declined" : availableOf(g); },
+    answer: async (id, user, name, answer) => {
+      if (answer === null) { const g = await guest(id, user); if (g) await env.DB.prepare("DELETE FROM group_plan_guests WHERE id = ? AND converted_agent_id IS NULL").bind(g.id).run(); return; }
+      const secret = await secretFor(id, user), token = (await plan(id)).guest_token!;
+      await guestAnswer(as(user, `/api/g/${token}/answer`, { name, ...(answer === "declined" ? { decline: true } : { available: answer }) }, { "x-guest-secret": secret }), env, token, origin, secret);
+    },
+    confirm: async (id, slot) => {
+      const g = await plan(id);
+      await confirmGroupPlan(internalJson(as("0", "/", {}), origin, "/confirm", { slot }), env, await organizer(g), id, origin);
+      await env.DB.prepare("UPDATE group_plans SET expires_at = ? WHERE id = ?").bind(answeredExpiry(groupSlots(g)), id).run();
+    },
+    cancel: async (id) => { await cancelGroupPlan(internalJson(as("0", "/", {}), origin, "/cancel", {}), env, await organizer(await plan(id)), id, origin); },
+  };
+}
+
 // POST /when (src/terminal.ts): plain text in, plain text out, through the same handlers as /api/group-links.
 async function terminal(req: Request, env: Env, url: URL): Promise<Response> {
   const headers = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...NOINDEX };
@@ -3608,6 +3678,7 @@ async function sweepExpiredLinks(env: Env): Promise<void> {
        WHERE id = 1`,
     ),
     env.DB.prepare(`DELETE FROM group_plan_guests WHERE group_plan_id IN (${plans})`),
+    env.DB.prepare(`DELETE FROM telegram_polls WHERE group_plan_id IN (${plans})`),
     env.DB.prepare(`DELETE FROM group_plans WHERE id IN (${plans})`),
     env.DB.prepare(`DELETE FROM agents WHERE shadow = 1 AND id IN (${people})`),
   ]);
@@ -3724,7 +3795,8 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
   };
 }
 
-async function guestAnswer(req: Request, env: Env, token: string, origin: string): Promise<Response> {
+// ownSecret: the secret a new guest gets, for callers that keep track of guests themselves (Telegram).
+async function guestAnswer(req: Request, env: Env, token: string, origin: string, ownSecret?: string): Promise<Response> {
   await rateLimit(env, `guest:ip:${clientIp(req)}`, LIMITS.guestAnswersPerIp, `at most ${LIMITS.guestAnswersPerIp[0]} answers per hour from one IP address`);
   const g = await planByGuestToken(env, token);
   if (g.status !== "open") throw new HttpError(409, `This plan is ${g.status}, so it can't be answered any more.`, {}, { code: "plan_not_open" });
@@ -3756,7 +3828,7 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
   } else {
     const name = personName(body.name, 60);
     if (!name) throw new HttpError(400, '"name" is required: how friends know you, e.g. "Priya".');
-    secret = randomHex(16);
+    secret = ownSecret ?? randomHex(16);
     // The cap is checked inside the insert, so answers arriving together cannot push the plan past it.
     const added = await env.DB.prepare(
       `INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at)
@@ -3769,7 +3841,11 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
   // A link made without an account is kept longer once someone answers.
   await env.DB.prepare("UPDATE group_plans SET updated_at = ?1, expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ?2 END WHERE id = ?3")
     .bind(t, answeredExpiry(slots), g.id).run();
-  const job = emailOrganizerAboutAnswers(env, g, origin).catch((err) => console.error("answer email failed", err));
+  const job = Promise.all([
+    emailOrganizerAboutAnswers(env, g, origin).catch((err) => console.error("answer email failed", err)),
+    // Someone answered on the web: the poll in the Telegram chat shows it too.
+    ownSecret ? null : refreshTelegram(env, g.id, origin).catch((err) => console.error("telegram refresh failed", err)),
+  ]).then(() => {});
   if (env.defer) env.defer(job);
   else await job;
   const me = existing

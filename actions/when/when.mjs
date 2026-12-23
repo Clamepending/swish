@@ -7,6 +7,7 @@
 // comes from the group link, which needs no secret. With the optional `key`, the private link is kept encrypted in the
 // bot's own comment, and confirming also updates the link's page.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { typedName } from "../../src/names.ts";
 import { parseTimes, splitPlan, splitZone } from "../../src/times.ts";
 
 const AGENT = "swish-when-action"; // the server knows this name: links made here aren't made by an AI agent
@@ -77,8 +78,7 @@ export function unseal(sealed, key, thread) {
 // ---------- the command ----------
 
 // Swish wants a person's name: letters, spaces and . ' - only.
-export const personName = (name, login) =>
-  [name, login].map((n) => String(n ?? "").normalize("NFKC").replace(/[^\p{L}\p{M} .'’-]/gu, " ").replace(/\.(?=\S)/g, " ").replace(/\s+/g, " ").trim().replace(/^[^\p{L}]+/u, "").slice(0, 60)).find((n) => n && !/swish/i.test(n)) ?? "The organizer";
+export const personName = (name, login) => typedName([name, login], "The organizer");
 
 export async function run({ event, api, token, swish, timezone, minutes, who, key, fetch: get = fetch, now = Date.now() }) {
   const comment = event.comment, issue = event.issue, repo = event.repository?.full_name;
