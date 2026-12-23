@@ -2,6 +2,8 @@ import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
+import { AT_WHAT_MAX, atIcs, atMakerPage, atPage } from "./at";
+import { readAt } from "./at-time";
 import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
@@ -268,7 +270,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -306,6 +308,19 @@ const worker = {
             return what === "/status.json" ? json(status, 200, headers)
               : new Response(badgeSvg(status), { headers: { ...headers, "content-type": "image/svg+xml; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
           } else return new Response(playPage(origin, game), { headers: game.daily === undefined ? planHeaders : { ...planHeaders, "cache-control": "no-store", ...NOINDEX } });
+        }
+        if (/^\/at\/?$/.test(url.pathname)) return new Response(atMakerPage(origin), { headers: planHeaders });
+        const atLink = url.pathname.match(/^\/at\/([^/]{1,60}?)(\.ics)?\/?$/);
+        if (atLink) {
+          let raw = "";
+          try { raw = decodeURIComponent(atLink[1]); } catch { /* not readable */ }
+          const t = readAt(raw, now());
+          if (!t) return new Response(atMakerPage(origin, true), { status: 404, headers: { ...planHeaders, "cache-control": "no-store", ...NOINDEX } });
+          // The name is whatever the link says, so nothing that reads as an address or as Swish itself is shown.
+          const said = [...cleanLine(url.searchParams.get("what") ?? "")].slice(0, AT_WHAT_MAX).join("").trim();
+          const what = said && !looksLikeLink(said) && !reservedName(said) ? said : null;
+          if (atLink[2]) return new Response(atIcs(t, what, origin).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="time.ics"', "x-content-type-options": "nosniff", ...NOINDEX } });
+          return new Response(atPage(origin, t, what, now()), { headers: { ...planHeaders, ...NOINDEX } });
         }
         if (/^\/discord-time-poll\/?$/.test(url.pathname)) return new Response(discordPollPage(origin), { headers: planHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });

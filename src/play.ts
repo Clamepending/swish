@@ -20,7 +20,7 @@ export const GAMES: (Game & { url: string })[] = [
 ];
 export const gameAt = (location: string | null) => GAMES.find((g) => g.url === location) ?? null;
 
-const icsText = (t: string) => t.replace(/[\\;,]/g, "\\$&");
+export const icsText = (t: string) => t.replace(/[\\;,]/g, "\\$&");
 export function playIcs(g: Game, start: number, page: string): string {
   const at = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
   return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Swish//Play//EN", "BEGIN:VEVENT", `UID:play-${g.slug}-${start}@swish.vibe-research.net`, `DTSTAMP:${at(start)}`, `DTSTART:${at(start)}`,

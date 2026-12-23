@@ -1109,9 +1109,9 @@ export const SHARE_LINKS_JS = `function shareLinks(text) {
   return { whatsapp: "https://wa.me/?text=" + t, sms: "sms:?&body=" + t };
 }
 // For Discord: <t:...:F> is shown to each reader in their own time zone (in messages, not in Discord's polls).
+function discordName(t) { return t.replace(/([\\\\*_~|>#\\[\\]\\x60])/g, "\\\\$1"); }
 function discordText(title, starts, link) {
-  const name = title.replace(/([\\\\*_~|>#\\[\\]\\x60])/g, "\\\\$1");
-  return "**" + name + "**: when can you make it?\\n" + starts.map((s, i) => (i + 1) + ". <t:" + Math.floor(Date.parse(s) / 1000) + ":F>").join("\\n") +
+  return "**" + discordName(title) + "**: when can you make it?\\n" + starts.map((s, i) => (i + 1) + ". <t:" + Math.floor(Date.parse(s) / 1000) + ":F>").join("\\n") +
     (link ? "\\nTap the times you can make, no account needed: " + link : "");
 }`;
 const SHARE_BUTTONS_JS = `${SHARE_LINKS_JS}
