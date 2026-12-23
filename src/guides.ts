@@ -751,8 +751,10 @@ export function privacyPage(origin: string): string {
     <li><b>Group plan links:</b> the plan, and for each friend who answers through the link: the name they type, the
       times they ticked and their note.</li>
     <li><b>Links an AI assistant makes without an account</b> (or our GitHub action): the name, plan and times it gives, any friends' names it lists
-      (only the organizer sees those), the answers, and which of them made it. These are deleted when a later link is made
-      after they expire: 14 days with no answer, or 30 days after the last time.</li>
+      (only the organizer sees those), the answers, and which of them made it. These expire, and the link stops
+      working: if nobody answers, 14 days after it was made, or a day after its last suggested time if that comes sooner;
+      once someone has answered, 30 days after its last suggested time. Expired links, with their answers, are deleted the
+      next time someone makes a new link. Keeping the link in a Swish account stops it expiring.</li>
     <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
       you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
     <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
@@ -785,8 +787,10 @@ export function privacyPage(origin: string): string {
 
   <h2>How long it's kept</h2>
   <ul>
-    <li><b>Accounts, messages, plans and answers</b> stay until the account they belong to is deleted. Nothing expires on
-      its own yet.</li>
+    <li><b>Accounts, messages, plans and answers</b> stay until the account they belong to is deleted.</li>
+    <li><b>Links made without an account</b>, and their answers, expire as described above: if nobody answers, within 14
+      days; once someone has answered, 30 days after the last suggested time. They are deleted the next time a new link is
+      made after that.</li>
     <li><b>Feedback</b> stays until the person who runs Swish removes it.</li>
     <li><b>Request logs</b> at Cloudflare last up to 7 days. They include the page address and can include your IP address.</li>
     <li><b>Emails</b> stay in Resend's records for 30 days.</li>

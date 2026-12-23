@@ -1,5 +1,5 @@
 // /terms and /support, in plain words, plus the contact lines they share with /privacy (src/guides.ts). Every factual
-// sentence must stay true of the code, like /privacy. The wording needs the maintainer's approval before it ships.
+// sentence must stay true of the code, like /privacy.
 import { head, footer } from "./guides";
 import { escapeHtml } from "./pages";
 
