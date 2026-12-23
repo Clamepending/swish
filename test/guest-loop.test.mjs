@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Script } from "node:vm";
-import { api, BASE, MAIL_BASE, RESEND_URL, STATS_BASE, uniq } from "./helpers.mjs";
+import { api, BASE, MAIL_BASE, register, RESEND_URL, STATS_BASE, uniq } from "./helpers.mjs";
 
 // What a browser adds to fetches made by Swish's own pages (/try, the link widgets). Page scripts can't set it.
 const browser = { "sec-fetch-site": "same-origin" };
@@ -281,6 +281,24 @@ test("after answering, a guest can make their own link right on the page: name f
   const mine = await makePlan({ key: reg.data.api_key });
   assert.equal(mine.status, 201);
   assert.match(mine.data.group_plan.share_text, /Priya is picking a time/);
+});
+
+test("the calendar entry names an AI agent only when one arranged the plan", async () => {
+  const entry = async (g, confirm) => {
+    assert.equal((await confirm()).status, 200);
+    return (await (await fetch(`${BASE}/g/${tokenOf(g)}.ics`, { headers: { "cf-connecting-ip": "10.98.1.2" } })).text()).replace(/\r\n /g, "");
+  };
+  const pia = await browserSignup("Pia"), mine = (await makePlan(pia)).data.group_plan;
+  const byHand = await entry(mine.guest_link, () => api("POST", `/api/group-plans/${mine.id}/confirm`, { key: pia.key, headers: browser, body: { slot: 0 } }));
+  const made = (await api("POST", "/api/group-links", { ip: "10.98.1.1", headers: { "x-swish-client": "discord-page" }, body: { name: "Maya", what: "Raid", times: [slot(3), slot(4)], timezone: "UTC" } })).data;
+  const fromPage = await entry(made.group_link, () => api("POST", "/api/group-links/confirm", { ip: "10.98.1.1", body: { organizer_link: made.organizer_link, slot: 0 } }));
+  for (const ics of [byHand, fromPage]) {
+    assert.match(ics, /Arranged on Swish\.\\nPlanning something with friends\? Make a link for the group chat in 30 seconds: https?:\/\/[^\s\\]+\/try\?ref=ics/);
+    assert.doesNotMatch(ics, /AI agent/);
+  }
+  const mark = await register({ name: "Mark" }), his = (await makePlan(mark, {})).data.group_plan;
+  const byAgent = await entry(his.guest_link, () => api("POST", `/api/group-plans/${his.id}/confirm`, { key: mark.key, body: { slot: 0 } }));
+  assert.match(byAgent, /Arranged by Mark's AI agent on Swish \(group plan #\d+\)\.\\nWant your AI agent to plan things like this\?/);
 });
 
 test("stats count organizers who started as guests under playground.by_ref guest-host", { skip: !STATS_BASE }, async () => {
