@@ -6,7 +6,7 @@ let token_; // the poll made below
 const page = async (path) => { const r = await fetch(BASE + path, { headers: { accept: "text/html" } }); return { status: r.status, body: await r.text() }; };
 // The real function the pages use.
 const discordText = async () => {
-  const src = (await page("/discord-time-poll")).body.match(/function discordText[\s\S]*?\n}/)[0];
+  const src = (await page("/discord-time-poll")).body.match(/function discordName[\s\S]*?function discordText[\s\S]*?\n}/)[0];
   return new Function(`${src}; return discordText;`)();
 };
 

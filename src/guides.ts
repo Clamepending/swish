@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -442,9 +442,10 @@ function widget(u: UseCase): string {
 
 // The widget itself: what the plan is (prefilled), which times to suggest, and the ref its signups are tagged with.
 // Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
+// first: suggest this time and the same time on the next two days (moved on by whole weeks if it has passed).
 // oneField: only the name is asked for; the plan and times are filled in and folded away under "change".
-export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string }): string {
-  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes, where: o.where }).replace(/</g, "\\u003c");
+export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string; first?: string }): string {
+  const cfg = JSON.stringify({ ref: o.ref, days: o.days, hour: o.hour, minutes: o.minutes, where: o.where, first: o.first }).replace(/</g, "\\u003c");
   const ref = encodeURIComponent(o.ref);
   return `<section class="widget" id="widget" aria-labelledby="w-h">
     <h2 id="w-h">${escapeHtml(o.heading ?? "Make your group link now")}</h2>
@@ -475,7 +476,8 @@ const pad = (n) => String(n).padStart(2, "0");
   const out = [];
   const d = new Date();
   d.setHours(W.hour, 0, 0, 0);
-  if (W.days === "saturdays") { d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); }
+  if (W.first) { d.setTime(Date.parse(W.first)); while (d < Date.now()) d.setDate(d.getDate() + 7); }
+  else if (W.days === "saturdays") { d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); }
   else if (W.days === "weekend") { d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); }
   else { d.setDate(d.getDate() + 2); }
   for (let i = 0; i < 3; i++) {
@@ -786,7 +788,8 @@ export function privacyPage(origin: string): string {
   </ul>
   <p class="note">On our pages for multiplayer games, tapping when you'll play is counted with a random code from your browser, not a name.
     It's deleted two days after that time. A page someone makes for their own game keeps its name, web address and usual
-    time, and is deleted when nobody has tapped on it for 60 days.</p>
+    time, and is deleted when nobody has tapped on it for 60 days. A link
+    that shows one time (/at) isn't stored: the time and the name are in the link itself.</p>
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
 

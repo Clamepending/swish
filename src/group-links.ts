@@ -20,8 +20,9 @@ export const unansweredExpiry = (now: number, slots: { end: number }[]) =>
 export const answeredExpiry = (slots: { end: number }[]) => Math.max(...slots.map((s) => s.end)) + LINK_KEEP_DAYS * DAY;
 
 // The page shows these words on Swish's domain and nobody signed in to write them, so they can't carry a link.
-export const looksLikeLink = (s: string) =>
-  /:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:com|net|org|io|co|app|dev|xyz|ru|cn|link|me|ly|gg|info|biz|top|site|online|shop|club|live|page|store|click)\b/iu.test(s);
+export const LINK_LIKE =
+  /:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:com|net|org|io|co|app|dev|xyz|ru|cn|link|me|ly|gg|info|biz|top|site|online|shop|club|live|page|store|click)\b/iu;
+export const looksLikeLink = (s: string) => LINK_LIKE.test(s);
 
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
 const OFFSET = /([+-])(\d{2}):?(\d{2})$/;
