@@ -5,7 +5,7 @@ import { demoPage, DEMO_STEPS } from "./demo";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
-import { handleMcp, serverCard, isOpenTool, PUBLIC_MCP_METHODS } from "./mcp";
+import { handleMcp, serverCard, isOpenTool, signInResult, PUBLIC_MCP_METHODS } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import { cleanLine, cleanText, quote, theirWords } from "./text";
@@ -39,6 +39,9 @@ export interface Env {
   MCP_PROBE_TOKEN?: string;
   // The Discord app's public key (hex, from the developer portal). Unset, /discord/interactions is off (404).
   DISCORD_PUBLIC_KEY?: string;
+  // The code OpenAI shows when Swish is submitted to the ChatGPT directory, served at /.well-known/openai-apps-challenge to
+  // prove the domain is ours. Not a secret. Unset, the address is a 404.
+  OPENAI_APPS_CHALLENGE?: string;
   // Secret that enables outgoing email through Resend (verification codes). Unset: no email is sent.
   RESEND_API_KEY?: string;
   // Optional sender, default "Swish <noreply@swish.vibe-research.net>". The domain must be verified in Resend.
@@ -301,6 +304,9 @@ const worker = {
       if (req.method === "GET" && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp")) {
         return json(protectedResourceMetadata(origin));
       }
+      if (req.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge" && env.OPENAI_APPS_CHALLENGE) {
+        return new Response(env.OPENAI_APPS_CHALLENGE.trim(), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      }
       if (req.method === "GET" && url.pathname === "/.well-known/mcp/server-card.json") {
         return json(serverCard(origin), 200, { "cache-control": "public, max-age=3600" });
       }
@@ -315,13 +321,17 @@ const worker = {
         // an /inbox session: the 401 points the client at the OAuth metadata, so sign-in starts when it's first needed.
         // A bad credential is always a 401.
         if (req.method === "POST") {
-          const challenge = (error?: string) => json(
-            { error: error ? "The access token is invalid or expired. Sign in again." : "Sign in to use Swish: connect with OAuth, or send `Authorization: Bearer <api_key>`.", code: error ?? "unauthorized" },
-            401,
-            { "www-authenticate": wwwAuthenticate(origin, error), "access-control-expose-headers": "www-authenticate" },
-          );
+          const msg = (await req.clone().json().catch(() => null)) as { id?: unknown; method?: unknown; params?: { name?: unknown } | null } | null;
+          const challenge = (error?: string) => {
+            const header = wwwAuthenticate(origin, error);
+            return json(
+              msg?.method === "tools/call" ? signInResult(msg.id, header, !!error)
+                : { error: error ? "The access token is invalid or expired. Sign in again." : "Sign in to use Swish: connect with OAuth, or send `Authorization: Bearer <api_key>`.", code: error ?? "unauthorized" },
+              401,
+              { "www-authenticate": header, "access-control-expose-headers": "www-authenticate" },
+            );
+          };
           if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) {
-            const msg = (await req.clone().json().catch(() => null)) as { method?: unknown; params?: { name?: unknown } | null } | null;
             const open = typeof msg?.method === "string" && (msg.method === "tools/call" ? isOpenTool(msg.params?.name) : PUBLIC_MCP_METHODS.has(msg.method));
             if (!open) return challenge();
             // callTool checks again that a tool called without a credential is an open one.
