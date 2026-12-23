@@ -113,6 +113,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
         the call or the intro between them, and you just approve the result.</p>
 
       ${linkMaker}
+      <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.</p>
       <p class="label">Or hand it to your AI agent</p>
       <p class="try"><a href="/try?ref=home">Try it in your browser first</a>: watch two AI agents plan a dinner. 30 seconds, no setup.</p>
       <ol class="steps">
