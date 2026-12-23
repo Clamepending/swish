@@ -188,13 +188,32 @@ test("robots.txt lets user-initiated fetchers open invite and guest links, which
 test("page CSPs allow Cloudflare Web Analytics and nothing else from outside", async () => {
   const me = await register();
   const g = (await api("POST", "/api/group-plans", { key: me.key, body: { title: "Brunch", timezone: "UTC", slots: [inDays(2)] } })).data.group_plan;
-  for (const path of ["/try", "/inbox", "/connect", "/connect/claude-code", "/plan/group-dinner", new URL(g.guest_link).pathname]) {
+  for (const path of ["/try", "/inbox", "/connect", "/connect/claude-code", "/terms", "/support", "/privacy", "/plan/group-dinner", new URL(g.guest_link).pathname]) {
     const res = await api("GET", path, html);
     assert.equal(res.status, 200, path);
     const csp = Object.fromEntries(res.headers.get("content-security-policy").split(";").map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
     assert.ok(csp["script-src"].includes("https://static.cloudflareinsights.com"), `${path} script-src`);
     assert.ok(csp["connect-src"].includes("https://cloudflareinsights.com"), `${path} connect-src`);
+    assert.ok(csp["connect-src"].includes("'self'"), `${path}: on our own domain the counter reports to /cdn-cgi/rum`);
     const outside = [...csp["script-src"], ...csp["connect-src"]].filter((v) => v.startsWith("https:"));
     assert.deepEqual([...new Set(outside)].sort(), ["https://cloudflareinsights.com", "https://static.cloudflareinsights.com"], path);
   }
+});
+
+test("plain http is sent to https before anything is read, so keys and private links aren't sent in the clear", async () => {
+  const visit = (scheme, path, init = {}) => fetch(BASE + path, { redirect: "manual", ...init, headers: { "cf-visitor": JSON.stringify({ scheme }), ...init.headers } });
+  for (const [path, init] of [["/demo?x=1", {}], ["/api/group-links", { method: "POST", body: "{}", headers: { "content-type": "application/json" } }], ["/mcp", { method: "POST", body: "{}" }]]) {
+    const res = await visit("http", path, init);
+    assert.equal(res.status, 308, path);
+    const to = new URL(res.headers.get("location"));
+    assert.deepEqual([to.protocol, to.pathname + to.search], ["https:", path]);
+    assert.match(await res.text(), /https, not http/);
+  }
+  assert.equal((await visit("https", "/demo")).status, 200);
+});
+
+test("MCP says the version the registry shows", async () => {
+  const card = await (await fetch(BASE + "/.well-known/mcp/server-card.json")).json();
+  const { readFileSync } = await import("node:fs");
+  assert.equal(card.serverInfo.version, JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")).version);
 });
