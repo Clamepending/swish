@@ -84,18 +84,21 @@ const discordKeys = (await import("node:crypto")).generateKeyPairSync("ed25519")
 const discordPublicHex = Buffer.from(discordKeys.publicKey.export({ format: "jwk" }).x, "base64url").toString("hex");
 const discordPrivatePem = discordKeys.privateKey.export({ format: "pem", type: "pkcs8" });
 
-const [dev, prod, stats, mail] = await Promise.all([
+const [dev, prod, stats, mail, links] = await Promise.all([
   start(port, ["DEV_ECHO_VERIFICATION_CODES:true", "DEV_ALLOW_HTTP_WEBHOOKS:true", "DEV_ALLOW_HTTP_CLIENT_METADATA:true", `DISCORD_PUBLIC_KEY:${discordPublicHex}`]),
   start(port + 1),
   start(port + 2, [`STATS_TOKEN:${statsToken}`, `MCP_PROBE_TOKEN:${probeToken}`]),
   start(port + 3, [`RESEND_API_KEY:${resendKey}`, `DEV_RESEND_API_BASE:${resendUrl}`]),
+  // For test/open-links.test.mjs alone. It edits the database from a second process to make time pass, and that can lock
+  // it for a moment, so no other test may depend on this one.
+  start(port + 4, [`STATS_TOKEN:${statsToken}`]),
 ]);
 
 const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
 // Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
 const run = await new Promise((resolve) => {
   const child = spawn("node", ["--test", ...process.argv.slice(2), ...files], {
-    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base,
+    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base, SWISH_TEST_URL_LINKS: links.base, SWISH_TEST_LINKS_DB: links.persist,
       SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl, SWISH_TEST_DISCORD_PRIVATE_KEY: discordPrivatePem },
     stdio: "inherit",
   });

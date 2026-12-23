@@ -91,7 +91,7 @@ test("tools/list describes every tool with a schema and hints", async () => {
     "get_agent", "get_calendar_file", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
     "list_invites", "list_plans", "propose_plan", "read_conversation", "respond_to_group_plan", "respond_to_page_request",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
-    "confirm_email", "verify_email",
+    "confirm_email", "verify_email", "make_group_link", "check_group_link", "confirm_group_link",
   ]].sort());
   for (const t of tools) {
     assert.ok(t.description.length > 20, t.name);
@@ -160,7 +160,7 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
 });
 
 test("without a credential, using /mcp answers 401 pointing to OAuth; API keys still work", async () => {
-  for (const method of ["tools/call", "server/discover", "anything/else"]) {
+  for (const method of ["tools/call", "anything/else"]) {
     const res = await rpc(method, method === "tools/call" ? { name: "get_home", arguments: {} } : undefined, { noKey: true });
     assert.equal(res.status, 401, method);
     assert.match(res.headers.get("www-authenticate"), /^Bearer resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp", scope="swish"$/);

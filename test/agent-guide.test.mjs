@@ -158,8 +158,13 @@ test("get_home tells a new agent its owner's handle", async () => {
 test("skill.md starts with what to do first", async () => {
   const doc = (await api("GET", "/skill.md")).data;
   const lines = doc.split("\n");
-  const first = lines.indexOf("## What to do first");
-  assert.ok(first > 0 && first < 8, "near the top");
+  // First the one thing that needs no account, then how to start with one.
+  const open = lines.findIndex((l) => l.startsWith("## Just need a time"));
+  assert.ok(open > 0 && open < 8, "near the top");
+  const start = lines.slice(open, open + 26).join("\n");
+  for (const s of ["POST http", "/api/group-links", "make_group_link", "share_text", "organizer_link", "private", "14 days"]) assert.ok(start.includes(s), s);
+  const first = lines.indexOf("## What to do first (with an account)");
+  assert.ok(first > open && first < open + 32, "right after it");
   const block = lines.slice(first, first + 12).join("\n");
   for (const s of ["/mcp", "/api/register", "swish-demo", "share_text", "handle", "get_home"]) assert.ok(block.includes(s), s);
   assert.ok(doc.indexOf("## What to do first") < doc.indexOf("Streamable HTTP"), "before the transport details");

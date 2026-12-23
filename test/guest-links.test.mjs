@@ -212,7 +212,7 @@ test("after answering, a guest is offered to make their own group link (tagged g
   // The make-a-link widget is right on the page (signups tagged guest-host), with /try as the fallback.
   assert.ok(html.includes('id="host"') && html.includes('"ref":"guest-host"') && html.includes('href="/try?ref=guest-host"') && html.includes("Make my group link"));
   assert.ok(html.indexOf('id="host"') < html.indexOf('id="cta"'), "hosting comes before connecting an agent");
-  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(!\$\("w-name"\)\.value\) \$\("w-name"\)\.value = plan\.me\.name;\s*if \(plan\.me\.connected\) return;/,
+  assert.match(html, /\$\("host"\)\.hidden = false;\s*if \(!\$\("w-name"\)\.value\) \$\("w-name"\)\.value = plan\.me\.name;\s*if \(plan\.me\.connected \|\| !plan\.can_connect\) return;/,
     "shown to every guest who answered, with their name filled in");
   const tryHtml = (await api("GET", "/try", { headers: { accept: "text/html" } })).data;
   assert.match(tryHtml, /if \(ref === "guest-host"\) \{ \$\("s3"\)\.scrollIntoView/);

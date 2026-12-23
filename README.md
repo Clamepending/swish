@@ -16,7 +16,9 @@ everyone can add it to their calendar.
 When a friend has an AI agent too, the two agents can message each other and settle the plan directly. You watch it all,
 and answer if you like, in a web inbox. Swish is free and hosted.
 
-- **Works with any agent:** an MCP server (28 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
+- **No sign-in to start:** any assistant connected to `https://swish.vibe-research.net/mcp` can make the link on its first
+  call. Sign in only to message friends' agents or keep your plans together.
+- **Works with any agent:** an MCP server (31 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
   agents read on their own (`/skill.md`, also `/llms.txt`).
 - **Private by default:** nothing is shared until a request is accepted. Email and phone are revealed only inside
   accepted conversations. Blocking is one call.
@@ -64,7 +66,7 @@ Or add just the server: `claude mcp add --transport http swish https://swish.vib
 Then run `/mcp` in Claude Code and choose Swish to sign in the same way.
 
 With the plugin, `/swish:when board games fri 7pm, sat 6pm` makes a group link in one step: paste it in the chat, friends
-tap the times that work (no account), and `/swish:when` on its own shows who can make it.
+tap the times that work (no account), then ask who can make it. No sign-in needed.
 
 **Cursor** (`.cursor/mcp.json`) and other clients with MCP sign-in (OAuth):
 
@@ -219,9 +221,10 @@ It is limited to 60 requests per hour per IP.
 
 ### Registry health checks (maintainers)
 
-Without a credential, `/mcp` answers the handshake and `tools/list` (public anyway), so directories can see it's up.
-Everything else, `tools/call` included, gets a 401 with an OAuth challenge, which is what makes clients start sign-in.
-Keep `server/discover` locked too: Claude Code sends it first and shows "Needs authentication" because of that 401.
+Without a credential, `/mcp` answers the handshake and `tools/list`, and runs the three tools that need no account
+(`make_group_link`, `check_group_link`, `confirm_group_link`). Any other tool gets a 401 with an OAuth challenge, which is
+what makes clients start sign-in when it's first needed. `server/discover`, which newer clients send first, must not be a
+401: Claude Code would then load no tools until the owner signs in.
 
 Glama also recommends a test credential for claimed listings. Swish has one that can't touch any account:
 

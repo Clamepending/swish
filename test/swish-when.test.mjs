@@ -17,32 +17,30 @@ test("/swish:when: only the user can start it, and it may make a link and read a
   assert.ok(front.description.length <= 1024 && !/[<>]/.test(front.description));
   const allowed = front["allowed-tools"].split(/,\s*/);
   const tools = allowed.filter((t) => t.startsWith("mcp__")).map((t) => t.match(/^mcp__plugin_swish_swish__(\w+)$/)[1]);
-  assert.deepEqual(tools.sort(), ["create_group_plan", "get_group_plan", "list_group_plans"], "confirming, cancelling and messaging still ask first");
+  assert.deepEqual(tools.sort(), ["check_group_link", "make_group_link"], "confirming still asks first");
   assert.deepEqual(allowed.filter((t) => !t.startsWith("mcp__")), ["Bash(date *)", "Bash(readlink /etc/localtime)"]);
 
   const { key } = await register();
   const real = new Set((await mcp(key, "tools/list")).tools.map((t) => t.name));
-  const props = (await mcp(key, "tools/list")).tools.find((t) => t.name === "create_group_plan").inputSchema.properties;
+  const props = (await mcp(key, "tools/list")).tools.find((t) => t.name === "make_group_link").inputSchema.properties;
   for (const name of skill.match(/`[a-z]+(?:_[a-z]+)+`/g).map((m) => m.slice(1, -1))) {
-    assert.ok(real.has(name) || name in props || ["share_text", "announce_text"].includes(name), `${name} is a real tool or field`);
+    assert.ok(real.has(name) || name in props || ["share_text", "announce_text", "organizer_link"].includes(name), `${name} is a real tool or field`);
   }
-  assert.ok(skill.includes("Leave `invitees` out"));
   assert.ok(!skill.includes("\u2014") && !read("README.md").slice(0, 1500).includes("\u2014"), "no em-dashes");
 });
 
-test("/swish:when: what it asks for works over MCP, from the link to the message for the group", async () => {
+test("/swish:when: with an account, the same call puts the plan in the owner's inbox", async () => {
   const { key } = await register({ name: "Mark" });
   const call = async (name, args) => { const r = await mcp(key, "tools/call", { name, arguments: args }); assert.equal(r.isError, false, JSON.stringify(r)); return r.structuredContent; };
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-  const made = (await call("create_group_plan", { title: "Board games", slots: [`${day(4)}T19:00:00-08:00`, `${day(5)}T18:00:00-08:00`], timezone: "America/Los_Angeles", duration_minutes: 120 })).group_plan;
-  assert.ok(made.share_text.includes(made.guest_link));
+  const made = await call("make_group_link", { name: "Someone Else", what: "Board games", times: [`${day(4)}T19:00`, `${day(5)}T18:00`], timezone: "America/Los_Angeles" });
+  assert.equal(made.organizer, "Mark", "the account's name, not the one passed in");
+  assert.equal(made.expires_at, null, "plans in an account aren't deleted");
   assert.equal((await api("GET", "/api/inbox", { key })).data.conversations.length, 0, "nobody was messaged");
-  assert.equal((await api("POST", `/api/g/${made.guest_link.split("/g/")[1]}/answer`, { body: { name: "Priya", available: [1] } })).status, 201);
-  assert.ok((await call("list_group_plans", {})).group_plans.some((p) => p.id === made.id && p.status === "open"), "a bare /swish:when finds it");
-  const tally = (await call("get_group_plan", { group_plan_id: made.id })).group_plan;
-  assert.deepEqual(tally.slots[1].available, ["Priya"]);
-  const done = (await call("confirm_group_plan", { group_plan_id: made.id, slot: 1 })).group_plan;
-  assert.match(done.announce_text, /^"?Board games"? is on: /);
+  assert.equal((await api("POST", `/api/g/${made.group_link.split("/g/")[1]}/answer`, { body: { name: "Priya", available: [1] } })).status, 201);
+  assert.ok((await api("GET", "/api/group-plans", { key })).data.group_plans.some((p) => p.guest_link === made.group_link && p.slots[1].count === 1));
+  assert.deepEqual((await call("check_group_link", { organizer_link: made.organizer_link })).times[1].can_make_it, ["Priya"]);
+  assert.match((await call("confirm_group_link", { organizer_link: made.organizer_link, slot: 1 })).announce_text, /^"?Board games"? is on: /);
 });
 
 test("/swish:when: the browser fallback opens the link maker with the title filled in, tagged for stats", async () => {
