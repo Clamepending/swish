@@ -250,6 +250,7 @@ h1.pitch { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing:
 .slot { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin: 0 0 8px; border-radius: 10px; background: var(--soft); cursor: pointer; }
 .slot input { width: auto; margin: 0; }
 .slot .when { flex: 1; }
+.slot .zone { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
 .slot .who { font-size: 13px; color: var(--muted); }
 .slot.best { outline: 1px solid var(--text); }
 .slot.past { opacity: .45; }
@@ -349,6 +350,18 @@ async function call(path, method, body, asOrganizer) {
 }
 let plan = null;
 let editing = false;
+// A friend in another time zone sees their own time first, then the organizer's. Where the clocks agree, just the one.
+const clock = (iso, zone) => new Date(iso).toLocaleString("en-US", Object.assign({ dateStyle: "short", timeStyle: "short" }, zone ? { timeZone: zone } : {}));
+const elsewhere = (s) => { try { return !!plan.timezone && clock(s.start) !== clock(s.start, plan.timezone); } catch (e) { return false; } };
+const theirs = (s) => {
+  const from = new Date(s.start), to = new Date(s.end), t = { hour: "numeric", minute: "2-digit" };
+  return from.toLocaleString("en-US", Object.assign({ weekday: "short", month: "short", day: "numeric" }, t)) + "–" + to.toLocaleTimeString("en-US", Object.assign({ timeZoneName: "short" }, t));
+};
+const timeText = (s) => elsewhere(s) ? theirs(s) : s.local;
+const timeEl = (s, strong) => {
+  const main = strong ? el("strong", {}, timeText(s)) : timeText(s);
+  return elsewhere(s) ? el("span", { class: "when" }, main, el("span", { class: "zone" }, "Your time. For " + plan.organizer.name + ": " + s.local)) : el("span", { class: "when" }, main);
+};
 function render() {
   const box = $("plan");
   box.textContent = "";
@@ -363,7 +376,7 @@ function render() {
   if (p.organizer_view) { renderOrganizer(box); return; }
   if (p.status === "confirmed" && p.chosen) {
     $("lede").textContent = "It's on.";
-    box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
+    box.append(el("div", { class: "slot best" }, timeEl(p.chosen, true),
       el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
     if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
     showCta();
@@ -374,7 +387,7 @@ function render() {
   if (mine && !editing) {
     box.append(el("p", { class: "label" }, "Your answer"));
     box.append(el("p", {}, mine.response === "declined" ? "None of these work for you." :
-      "You can make: " + p.slots.filter((s) => mine.available.includes(s.index)).map((s) => s.local).join(" / ")));
+      "You can make: " + p.slots.filter((s) => mine.available.includes(s.index)).map(timeText).join(" / ")));
     if (!mine.connected) box.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: () => { editing = true; render(); } }, "Change my answer")));
   }
   box.append(el("p", { class: "label" }, answering ? "Tick every time that works" : "Times so far"));
@@ -389,7 +402,7 @@ function render() {
       if (s.past) cb.disabled = true;
       kids.push(cb);
     }
-    kids.push(el("span", { class: "when" }, s.local), el("span", { class: "who" }, s.count + ": " + who));
+    kids.push(timeEl(s), el("span", { class: "who" }, s.count + ": " + who));
     box.append(el(answering ? "label" : "div", { class: "slot" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
   }
   if (!answering) { showCta(); return; }
@@ -419,7 +432,7 @@ function renderOrganizer(box) {
   const o = p.organizer_view;
   if (p.status === "confirmed" && p.chosen) {
     $("lede").textContent = "It's on. Friends who answered here have no account, so send the group the final time:";
-    box.append(el("div", { class: "slot best" }, el("span", { class: "when" }, el("strong", {}, p.chosen.local)),
+    box.append(el("div", { class: "slot best" }, timeEl(p.chosen, true),
       el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
     if (o.announce_text) box.append(shareBox(o.announce_text));
     if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
@@ -433,7 +446,7 @@ function renderOrganizer(box) {
   box.append(el("p", { class: "label" }, "Who can make what"));
   const best = new Set(p.best_slots);
   for (const s of p.slots) {
-    const kids = [el("span", { class: "when" }, s.local), el("span", { class: "who" }, s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet"))];
+    const kids = [timeEl(s), el("span", { class: "who" }, s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet"))];
     if (!s.past) kids.push(el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => confirmSlot(s) }, "Confirm this time"));
     box.append(el("div", { class: "slot org" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
   }
@@ -482,7 +495,7 @@ async function cancelIt() {
   try { await byLink("cancel"); plan = await call("/api/g/" + token, "GET", null, true); render(); } catch (e) { fail(e); }
 }
 async function confirmSlot(s) {
-  if (!window.confirm("Confirm " + s.local + "? The link will show everyone it's on.")) return;
+  if (!window.confirm("Confirm " + timeText(s) + "? The link will show everyone it's on.")) return;
   try {
     if (orgSecret) await byLink("confirm", { slot: s.index });
     else await call("/api/group-plans/" + plan.organizer_view.id + "/confirm", "POST", { slot: s.index }, true);
@@ -1094,6 +1107,12 @@ export const notifyFieldCss = `.notify { margin-top: 18px; }
 export const SHARE_LINKS_JS = `function shareLinks(text) {
   const t = encodeURIComponent(text);
   return { whatsapp: "https://wa.me/?text=" + t, sms: "sms:?&body=" + t };
+}
+// For Discord: <t:...:F> is shown to each reader in their own time zone (in messages, not in Discord's polls).
+function discordText(title, starts, link) {
+  const name = title.replace(/([\\\\*_~|>#\\[\\]\\x60])/g, "\\\\$1");
+  return "**" + name + "**: when can you make it?\\n" + starts.map((s, i) => (i + 1) + ". <t:" + Math.floor(Date.parse(s) / 1000) + ":F>").join("\\n") +
+    (link ? "\\nTap the times you can make, no account needed: " + link : "");
 }`;
 const SHARE_BUTTONS_JS = `${SHARE_LINKS_JS}
 function shareButtons(text) {

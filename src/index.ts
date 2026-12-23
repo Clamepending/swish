@@ -2,6 +2,7 @@ import { skillMarkdown, inviteMarkdown, heartbeatMarkdown, exampleSlots } from "
 import { FEEDBACK_PAGES, FEEDBACK_REASONS } from "./feedback";
 import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
+import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
@@ -267,7 +268,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -306,6 +307,7 @@ const worker = {
               : new Response(badgeSvg(status), { headers: { ...headers, "content-type": "image/svg+xml; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
           } else return new Response(playPage(origin, game), { headers: game.daily === undefined ? planHeaders : { ...planHeaders, "cache-control": "no-store", ...NOINDEX } });
         }
+        if (/^\/discord-time-poll\/?$/.test(url.pathname)) return new Response(discordPollPage(origin), { headers: planHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });
         if (url.pathname === "/embed" || url.pathname === "/embed/") return new Response(embedPage(origin), { headers: planHeaders });
         if (url.pathname === "/embed/button.svg") {
@@ -1061,11 +1063,11 @@ const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/w
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}')) AS typed
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
   ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub or from a terminal or Telegram was made by a person typing, not by an AI agent.
+  // A link from a "/when" comment on GitHub from a terminal, Telegram or /discord-time-poll was made by a person typing, not by an AI agent.
   return row.signup_via !== "try" && !row.typed;
 }
 
@@ -3737,7 +3739,7 @@ async function createGroupLink(req: Request, env: Env, origin: string): Promise<
   const secret = randomHex(16);
   const expires = me ? null : unansweredExpiry(now(), slots);
   await env.DB.prepare("UPDATE group_plans SET organizer_secret_hash = ?, expires_at = ?, friends = ?, client = ? WHERE id = ?")
-    .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, clientName(req.headers.get("user-agent")), g.id).run();
+    .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, clientName(req.headers.get("x-swish-client") ?? req.headers.get("user-agent")), g.id).run();
   return json({
     share_text: g.share_text,
     group_link: g.guest_link,
