@@ -86,3 +86,10 @@ export function splitPlan(text: string): { what: string; times: string } {
   const at = m.index! + (/^[\s,:(-]/.test(m[0]) ? 1 : 0);
   return { what: text.slice(0, at).replace(/[\s,:;(–-]+$/, "").replace(/\s+(?:on|at|for)$/i, "").trim(), times: text.slice(at).replace(/[\s.)]+$/, "") };
 }
+
+// A time zone at the end of a line: "standup tue 9am Europe/Berlin".
+const ZONE = /(?:^|[\s,(])((?:[A-Z][A-Za-z]+\/[A-Za-z_+-]+[0-9]*(?:\/[A-Za-z_]+)?)|UTC)\)?\s*$/;
+export function splitZone(text: string): { rest: string; timezone: string | null } {
+  const z = text.match(ZONE);
+  return z ? { rest: text.slice(0, z.index).trim(), timezone: z[1] } : { rest: text, timezone: null };
+}

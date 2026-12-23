@@ -17,6 +17,7 @@ import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
 import { homeLinkMaker } from "./guides";
 import { termsPage, supportPage } from "./legal";
+import { runTerminal, TerminalError, terminalPage, terminalUsage, TERMINAL_CLIENT } from "./terminal";
 import { answersEmail, emailEnabled, loginEmail, notifyConfirmEmail, sendEmail, verificationEmail } from "./email";
 import {
   ACCESS_PREFIX, authorizationServerMetadata, authorize, protectedResourceMetadata, registerClient, token as oauthToken,
@@ -180,6 +181,12 @@ const worker = {
     const env: Env = { ...bindings, defer: (p) => ctx.waitUntil(p), origin: url.origin };
     const origin = url.origin;
 
+    if (url.pathname === "/when" || url.pathname.startsWith("/when/")) {
+      if (req.method === "POST") return terminal(req, env, url);
+      if (req.method === "GET" && wantsHtml(req)) return new Response(terminalPage(origin), { headers: planHeaders });
+      if (req.method === "GET") return new Response(terminalUsage(origin), { headers: { "content-type": "text/plain; charset=utf-8", vary: "accept" } });
+    }
+
     if (url.pathname === "/discord/interactions") {
       if (!env.DISCORD_PUBLIC_KEY) return json({ error: "Not found." }, 404);
       try {
@@ -241,7 +248,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/demo</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/demo</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -1007,12 +1014,12 @@ const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/w
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client = '${GITHUB_ACTION_CLIENT}') AS by_github
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
-  ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; by_github: number }>();
+  ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub was made by a person typing a command, not by an AI agent.
-  return row.signup_via !== "try" && !row.by_github;
+  // A link from a "/when" comment on GitHub or from a terminal was made by a person typing a command, not by an AI agent.
+  return row.signup_via !== "try" && !row.typed;
 }
 
 // What the OAuth module needs from the rest of the worker.
@@ -3471,6 +3478,29 @@ const firstName = (s: string) => s.trim().split(/\s+/)[0].toLocaleLowerCase();
 function waitingFor(g: GroupPlan, answered: string[]): string[] {
   const got = new Set(answered.map(firstName));
   return g.friends ? (JSON.parse(g.friends) as string[]).filter((f) => !got.has(firstName(f))) : [];
+}
+
+// POST /when (src/terminal.ts): plain text in, plain text out, through the same handlers as /api/group-links.
+async function terminal(req: Request, env: Env, url: URL): Promise<Response> {
+  const headers = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...NOINDEX };
+  const inner = (body: unknown) => new Request(url.origin + "/api/group-links", {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": clientIp(req), "user-agent": TERMINAL_CLIENT }, body: JSON.stringify(body),
+  });
+  try {
+    const raw = await req.text();
+    if (raw.length > 2000) throw new HttpError(413, "That's too long.");
+    const out = await runTerminal(url.pathname, raw, req.headers.get("content-type") ?? "", {
+      origin: url.origin, timezone: requestTimezone(req), now: now(),
+      make: async (body) => (await createGroupLink(inner(body), env, url.origin)).json(),
+      use: async (action, body) => (await useOrganizerLink(inner(body), env, action, url.origin)).json(),
+    });
+    return new Response(out, { headers });
+  } catch (err) {
+    if (err instanceof TerminalError) return new Response(err.message, { status: 400, headers });
+    if (err instanceof HttpError) return new Response(err.message + "\n", { status: err.status, headers: { ...headers, ...err.headers } });
+    console.error(err);
+    return new Response("Something went wrong. Try again in a minute.\n", { status: 500, headers });
+  }
 }
 
 async function createGroupLink(req: Request, env: Env, origin: string): Promise<Response> {
