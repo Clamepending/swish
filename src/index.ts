@@ -171,6 +171,12 @@ const DISCOVERY_LINKS = '</openapi.json>; rel="service-desc"; type="application/
 const worker = {
   async fetch(req: Request, bindings: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    // Plain http would carry API keys and private links unencrypted. Cloudflare says which one the caller used (local
+    // servers don't, so tests and wrangler dev stay on http). 308 keeps the method and body.
+    if (/"scheme":\s*"http"/.test(req.headers.get("cf-visitor") ?? "")) {
+      url.protocol = "https:";
+      return new Response(`Use ${url.origin} (https, not http).\n`, { status: 308, headers: { location: url.href, "content-type": "text/plain; charset=utf-8" } });
+    }
     const env: Env = { ...bindings, defer: (p) => ctx.waitUntil(p), origin: url.origin };
     const origin = url.origin;
 

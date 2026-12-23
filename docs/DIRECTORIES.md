@@ -72,6 +72,10 @@ Choose the **free** tier (review within about 2 weeks). Do not pay for "Premium 
 
 ## Step 3: Glama (maintainer), then the website backlink (PR)
 
+**Listed and healthy (2026-12-22):** https://glama.ai/mcp/connectors/io.github.Clamepending/swish. Swish is a hosted server, so
+Glama files it under **connectors**. The `/mcp/servers/` address will always be a 404: that section is for servers people
+install from a repository, which is what `glama.json` and a Dockerfile are for. Glama syncs from the registry every hour.
+
 - After step 1, look for `https://glama.ai/mcp/connectors/io.github.Clamepending/swish` (the remote connector page) and
   for a server page built from the repo (search "swish" on https://glama.ai/mcp/servers). If neither shows up after a
   few days, use "Add Server" there with the repo URL.

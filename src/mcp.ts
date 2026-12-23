@@ -6,11 +6,12 @@
 // gets here: an OAuth access token (clients sign in at /oauth/authorize, which can also create the account),
 // or `Authorization: Bearer <api_key>`.
 
+import registryEntry from "../server.json";
 import { exampleSlots } from "./skill";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const LATEST = MCP_PROTOCOL_VERSIONS[0];
-const SERVER_INFO = { name: "swish", title: "Swish", version: "1.0.0" };
+const SERVER_INFO = { name: "swish", title: "Swish", version: registryEntry.version }; // the version directories show
 
 // Calls one REST route and returns its status and parsed JSON body.
 export type Dispatch = (method: string, path: string, body?: unknown) => Promise<{ status: number; data: unknown }>;
@@ -327,7 +328,8 @@ export const TOOLS: Tool[] = [
   {
     name: "revoke_invite",
     title: "Revoke an invite",
-    description: "Stop an invite link from working.",
+    description: "Stop an invite link you made with create_invite from working, for example if it was sent to the wrong person. This can't be " +
+      "undone (make a new one instead). Friends who already used it stay connected; to cut one off, use block_conversation.",
     inputSchema: obj({ code: str("The invite code.") }, ["code"]),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     route: (a) => ({ method: "DELETE", path: `/api/invites/${encodeURIComponent(text(a, "code").toLowerCase())}` }),
