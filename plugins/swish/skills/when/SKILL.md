@@ -4,6 +4,8 @@ description: Make a link that finds a time with friends. Type what you're planni
 argument-hint: board games fri 7pm, sat 6pm
 disable-model-invocation: true
 allowed-tools: mcp__plugin_swish_swish__make_group_link, mcp__plugin_swish_swish__check_group_link, Bash(date *), Bash(readlink /etc/localtime)
+metadata:
+  internal: true
 ---
 
 # /swish:when
