@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { BASE, STATS_BASE, api, register, uniq } from "./helpers.mjs";
+import { BASE, api, register, uniq } from "./helpers.mjs";
 
 // Group links made with no account: POST /api/group-links and the open MCP tools.
+const LINKS_BASE = process.env.SWISH_TEST_URL_LINKS; // a server of its own, because sql() below can lock its database
 let n = 0;
 const ip = () => `10.88.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
 const day = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
@@ -20,8 +21,16 @@ const tool = async (name, args, { base = BASE, key, ua = "test-assistant/1.0" } 
   return { status: res.status, ...(await res.json()) };
 };
 // Async on purpose: a synchronous call would stall this process long enough for its open connections to be dropped.
-const sql = async (q) => JSON.parse((await promisify(execFile)("npx", ["wrangler", "d1", "execute", "swish", "--local", "--persist-to", process.env.SWISH_TEST_STATS_DB, "--json", "--command", q], { encoding: "utf8" })).stdout)[0].results;
-const stats = async () => (await api("GET", "/api/admin/stats", { base: STATS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
+const sql = async (q) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return JSON.parse((await promisify(execFile)("npx", ["wrangler", "d1", "execute", "swish", "--local", "--persist-to", process.env.SWISH_TEST_LINKS_DB, "--json", "--command", q], { encoding: "utf8" })).stdout)[0].results;
+    } catch (err) {
+      if (attempt === 5 || !/SQLITE_BUSY|locked/.test(String(err.stderr ?? "") + String(err.stdout ?? "") + err)) throw err;
+    }
+  }
+};
+const stats = async () => (await api("GET", "/api/admin/stats", { base: LINKS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
 
 test("an assistant with no sign-in makes a link on its first call, follows it up and confirms a time, all over MCP", async () => {
   const made = await tool("make_group_link", want({ where: "Maya's place", friends: ["Priya", "Jo", "Sam", "sam"] }));
@@ -139,17 +148,19 @@ test("the placeholder organizer isn't an account: not found, not counted, nothin
 });
 
 test("links expire: deleted with their placeholder, while answered, kept and account plans stay; the funnel keeps its counts", async () => {
-  const at = { base: STATS_BASE };
+  const at = { base: LINKS_BASE };
   const ua = uniq("Assist");
   const before = await stats();
   const b0 = before.links_without_sign_in;
-  const mk = async (extra) => (await tool("make_group_link", want(extra), { base: STATS_BASE, ua: `${ua}/2.0 (+https://x.example)` })).result.structuredContent;
+  const mk = async (extra) => (await tool("make_group_link", want(extra), { base: LINKS_BASE, ua: `${ua}/2.0 (+https://x.example)` })).result.structuredContent;
   const [dead, answered, keptOne, over] = [await mk(), await mk(), await mk(), await mk()];
   const days = (iso) => Math.round((Date.parse(iso) - Date.now()) / 86400000);
-  assert.ok(days(dead.expires_at) <= 6, "unanswered: soon after the last time, 14 days at most");
+  // Compared exactly rather than in days from now, which would depend on the hour the test runs.
+  const lastEnd = Date.parse((await api("GET", `/api/g/${tokenOf(dead.group_link)}`, at)).data.slots.at(-1).end);
+  assert.equal(Date.parse(dead.expires_at), lastEnd + 86400000, "unanswered: a day after the last time");
   assert.ok(days((await mk({ times: [`${day(40)}T19:00`, `${day(41)}T19:00`] })).expires_at) === 14);
-  await fetch(`${STATS_BASE}/g/${tokenOf(answered.group_link)}`, { headers: { accept: "text/html" } });
-  for (const l of [answered, over]) assert.equal((await answer(l.group_link, { name: "Priya", available: [0] }, STATS_BASE)).status, 201);
+  await fetch(`${LINKS_BASE}/g/${tokenOf(answered.group_link)}`, { headers: { accept: "text/html" } });
+  for (const l of [answered, over]) assert.equal((await answer(l.group_link, { name: "Priya", available: [0] }, LINKS_BASE)).status, 201);
   await use("confirm", over.organizer_link, { slot: 0 }, at);
   const kept = (await use("claim", keptOne.organizer_link, {}, at)).data;
   let s = (await stats()).links_without_sign_in;
@@ -182,9 +193,9 @@ test("a site-wide daily ceiling stops a flood from many addresses, and accounts 
   const saved = (await sql("SELECT count, window_start FROM rate_limits WHERE bucket = 'openlink:all'"))[0];
   await sql(`INSERT INTO rate_limits (bucket, window_start, count) VALUES ('openlink:all', ${start}, 1000) ON CONFLICT (bucket) DO UPDATE SET count = 1000, window_start = ${start}`);
   try {
-    assert.equal((await make({}, { base: STATS_BASE })).status, 429);
-    const me = await register({ name: "Mark" }, { base: STATS_BASE });
-    assert.equal((await make({}, { base: STATS_BASE, key: me.key })).status, 201);
+    assert.equal((await make({}, { base: LINKS_BASE })).status, 429);
+    const me = await register({ name: "Mark" }, { base: LINKS_BASE });
+    assert.equal((await make({}, { base: LINKS_BASE, key: me.key })).status, 201);
   } finally {
     await sql(`UPDATE rate_limits SET count = ${saved?.count ?? 0} WHERE bucket = 'openlink:all'`);
   }

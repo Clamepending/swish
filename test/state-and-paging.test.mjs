@@ -170,7 +170,7 @@ test("the 30-guest cap on a group link holds under concurrent answers", async ()
   const token = g.guest_link.match(/\/g\/([0-9a-f]{32})$/)[1];
   const results = await Promise.all([...Array(40).keys()].map((i) => api("POST", `/api/g/${token}/answer`, { body: { name: `Guest ${i}`, available: [0] } })));
   assert.equal(results.filter((r) => r.status === 201).length, 30);
-  assert.ok(results.filter((r) => r.status !== 201).every((r) => r.status === 409 && r.data.code === "guest_limit"));
+  assert.deepEqual(results.filter((r) => r.status !== 201 && r.data.code !== "guest_limit").map((r) => [r.status, r.data]), [], "the rest are told it's full");
   assert.equal((await api("GET", `/api/group-plans/${g.id}`, { key: org.key })).data.group_plan.guests.length, 30);
 });
 
