@@ -1,4 +1,4 @@
-# `/when`: find a time, right in a GitHub issue
+# `/when` and `/fair`: find a time, right in a GitHub issue
 
 Comment on an issue or pull request:
 
@@ -16,21 +16,40 @@ sessions, study groups, hack nights and anything else a group plans in an issue.
 
 Times are a day and a time, up to 5: `fri 5pm`, `tomorrow 18:30`, `2027-01-09 19:00`, separated by commas.
 
+## `/fair`: who has it worst?
+
+When the people in a thread are in different time zones, comment `/fair`:
+
+> ### 22:00 UTC is the fairest time for 3 people here
+> **jo has it worst: 7 AM.** Next time, take 23:00 UTC: then it's sam's turn, at 11 PM.
+
+It lists the time for each person, and ends with a `/when` line to paste, so everyone can pick a day.
+
+- `/fair Tokyo` says where you are: a big city, or a time zone like `UTC+2`. It counts from then on in that thread.
+- `/fair skip` leaves you out, and takes you out of the answer that's there. Anyone can use it.
+- There's one answer per thread. A new one replaces the old one.
+
+**Guesses.** For contributors in the thread who haven't said, it looks at the clock on their own recent commits in this repository, and
+marks the time as a guess. It doesn't look up anyone else, doesn't guess from commits GitHub made or from machines set to UTC, and never
+says where someone is. A local time does hint at it, though, so if your project would rather not, set `guess: off`: then only people
+who say are counted.
+
 ## Set it up
 
 Add `.github/workflows/when.yml` to your default branch:
 
 ```yaml
-name: /when
+name: /when and /fair
 on:
   issue_comment:
     types: [created]
 permissions: {}
 jobs:
   when:
-    if: startsWith(github.event.comment.body, '/when')
+    if: startsWith(github.event.comment.body, '/when') || startsWith(github.event.comment.body, '/fair')
     runs-on: ubuntu-latest
     permissions:
+      contents: read # for /fair's guesses
       issues: write
       pull-requests: write
     steps:
@@ -39,13 +58,14 @@ jobs:
           timezone: America/New_York
 ```
 
-To pin it, replace `main` with a commit.
+To pin it, replace `main` with a commit. **Already using `/when`?** Update the `if:` line and add `contents: read`.
 
 | Input | Default | |
 |---|---|---|
 | `timezone` | `UTC` | The zone times are typed in |
 | `minutes` | `60` | How long each option is |
 | `who` | `contributors` | Who can use it. Contributors, members and collaborators, or `everyone` |
+| `guess` | `on` | `off` stops `/fair` guessing from commits |
 | `key` | none | Optional, see below |
 
 **Who can settle a time:** whoever started the poll, and the repository's owner, members and collaborators.
@@ -62,7 +82,7 @@ Then add `key: ${{ secrets.SWISH_WHEN_KEY }}` under `with:`. It applies to polls
 
 ## What it sends
 
-To [Swish](https://swish.vibe-research.net), which hosts the link: your GitHub display name (or login), the title, and the
+**`/fair` sends nothing** outside GitHub: it's worked out inside your workflow. `/when` sends, to [Swish](https://swish.vibe-research.net), which hosts the link: your GitHub display name (or login), the title, and the
 times. **In a private repository, that includes the issue's title if you don't type one.** Anyone with the link can see the
 plan and who answered, and the bot repeats those names in the thread. Links are deleted after 14 days with no answer, or
 30 days after the last time. [Privacy](https://swish.vibe-research.net/privacy).

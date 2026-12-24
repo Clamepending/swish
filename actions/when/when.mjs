@@ -2,6 +2,7 @@
 //   /when contributor call fri 5pm, mon 6pm   makes a Swish link where everyone taps the times they can make
 //   /when                                     shows who can make each time
 //   /when confirm 2                           settles it
+// "/fair" is in fair.mjs.
 //
 // Issues are public, and so are their logs, so the organizer's private link is never written anywhere readable. The tally
 // comes from the group link, which needs no secret. With the optional `key`, the private link is kept encrypted in the
@@ -9,6 +10,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { typedName } from "../../src/names.ts";
 import { parseTimes, splitPlan, splitZone } from "../../src/times.ts";
+import { fair, parseFair } from "./fair.mjs";
+import { plain } from "./text.mjs";
 
 const AGENT = "swish-when-action"; // the server knows this name: links made here aren't made by an AI agent
 const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"];
@@ -31,9 +34,7 @@ export function parseComment(body) {
 
 // ---------- writing replies ----------
 
-// Other people's words in the bot's comment: no pings, links, images or formatting. A zero-width space after "@" stops
-// GitHub reading it as a mention.
-export const plain = (s) => String(s).replace(/\s+/g, " ").replace(/[\\`*_{}[\]()<>#|~!]/g, "\\$&").replace(/@/g, "@\u200b").replace(/:\/\//g, ":\u200b//").replace(/\bwww\./gi, "www\u200b.");
+export { plain };
 const utc = (iso) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)) + " UTC";
 const option = (s) => `${plain(s.local)}${/UTC$/.test(s.local) ? "" : ` · ${utc(s.start)}`}`;
 const people = (list) => (list.length ? list.map(plain).join(", ") : "no one yet");
@@ -80,10 +81,10 @@ export function unseal(sealed, key, thread) {
 // Swish wants a person's name: letters, spaces and . ' - only.
 export const personName = (name, login) => typedName([name, login], "The organizer");
 
-export async function run({ event, api, token, swish, timezone, minutes, who, key, fetch: get = fetch, now = Date.now() }) {
+export async function run({ event, api, token, swish, timezone, minutes, who, key, guess = true, fetch: get = fetch, now = Date.now() }) {
   const comment = event.comment, issue = event.issue, repo = event.repository?.full_name;
   if (event.action !== "created" || !comment || !issue || !repo || comment.user?.type === "Bot") return "ignored";
-  const cmd = parseComment(comment.body);
+  const cmd = parseComment(comment.body) ?? parseFair(comment.body);
   if (!cmd) return "ignored";
 
   const thread = `${repo}#${issue.number}`;
@@ -102,8 +103,9 @@ export async function run({ event, api, token, swish, timezone, minutes, who, ke
   };
 
   const login = comment.user.login, role = comment.author_association;
-  const trusted = TRUSTED.includes(role);
-  if (who !== "everyone" && !trusted && role !== "CONTRIBUTOR") {
+  const trusted = TRUSTED.includes(role), allowed = who === "everyone" || trusted || role === "CONTRIBUTOR";
+  if (parseFair(comment.body)) return fair({ cmd, event, allowed, gh, say, react, guess, now, patch: (sha) => get(`${api}/repos/${repo}/commits/${sha}`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github.patch", "user-agent": AGENT } }) });
+  if (!allowed) {
     await react("confused"); // no reply: a stranger must not be able to make the bot fill a thread
     return "not allowed";
   }

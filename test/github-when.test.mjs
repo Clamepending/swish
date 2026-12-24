@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BASE, api } from "./helpers.mjs";
+import { readFileSync } from "node:fs";
+import { api } from "./helpers.mjs";
+import { fakeGitHub } from "./fake-github.mjs";
 import { parseComment, plain, personName, seal, unseal, readNote, note } from "../actions/when/when.mjs";
 import { parseTimes, splitPlan } from "../src/times.ts";
 
@@ -56,39 +54,6 @@ test("/when: the private link is sealed to one thread and one key", () => {
   assert.equal(readNote(note({ link: "nope", by: "x" })), null);
 });
 
-// A stand-in for GitHub: one issue with comments. Each run() starts the real action file, as GitHub does.
-async function fakeGitHub({ title = "Q1 planning", names = {} } = {}) {
-  const comments = [], reactions = [], bad = [];
-  const server = createServer(async (req, res) => {
-    let b = ""; for await (const c of req) b += c;
-    const send = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
-    if (req.headers.authorization !== "Bearer gh-token") { bad.push(req.url); return send(401, {}); }
-    const u = new URL(req.url, "http://x");
-    if (u.pathname.startsWith("/users/")) return send(200, { name: names[decodeURIComponent(u.pathname.slice(7))] ?? null });
-    if (u.pathname.endsWith("/reactions")) { reactions.push(JSON.parse(b).content); return send(201, {}); }
-    if (u.pathname === "/repos/acme/app/issues/7/comments") {
-      if (req.method === "POST") { comments.push({ id: comments.length + 1, body: JSON.parse(b).body, user: { login: "github-actions[bot]", type: "Bot" } }); return send(201, {}); }
-      const page = Number(u.searchParams.get("page")), per = Number(u.searchParams.get("per_page"));
-      return send(200, comments.slice((page - 1) * per, page * per));
-    }
-    send(404, {});
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const add = (login, body, type = "User") => { const c = { id: comments.length + 1, body, user: { login, type }, author_association: "NONE" }; comments.push(c); return c; };
-  const say = async (login, body, { role = "CONTRIBUTOR", inputs = {}, swish = BASE } = {}) => {
-    const c = { ...add(login, body), author_association: role };
-    const path = join(mkdtempSync(join(tmpdir(), "when-")), "event.json");
-    writeFileSync(path, JSON.stringify({ action: "created", comment: c, issue: { number: 7, title, comments: comments.length, html_url: "https://github.com/acme/app/issues/7" }, repository: { full_name: "acme/app" } }));
-    const before = comments.length;
-    assert.match(swish, /^http:\/\/(localhost|127\.0\.0\.1):/, "tests never talk to the live site");
-    const env = { PATH: process.env.PATH, GITHUB_EVENT_PATH: path, GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, INPUT_TOKEN: "gh-token", INPUT_TIMEZONE: "America/New_York", INPUT_MINUTES: "60", INPUT_WHO: "contributors", INPUT_KEY: "", INPUT_SERVER: swish,
-      ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v])) };
-    let log = "";
-    const code = await new Promise((r) => { const p = spawn("node", [root + "actions/when/index.mjs"], { env }); p.stdout.on("data", (d) => (log += d)); p.stderr.on("data", (d) => (log += d)); p.on("close", r); });
-    return { code, log, replies: comments.slice(before).map((x) => x.body) };
-  };
-  return { say, add, comments, reactions, bad, close: () => server.close() };
-}
 const linkIn = (body) => body.match(/\/g\/([0-9a-f]{32})\)/)[1];
 const answer = (link, body) => api("POST", `/api/g/${link}/answer`, { body });
 
@@ -191,7 +156,8 @@ test("/when: if Swish can't be reached, or doesn't have this yet, the reply has 
 
 test("our own workflow stays off until switched on, asks for little, and passes no comment text to a shell", () => {
   const yml = readFileSync(root + ".github/workflows/when.yml", "utf8");
-  assert.match(yml, /if: vars\.SWISH_WHEN == 'on' && startsWith\(github\.event\.comment\.body, '\/when'\)/);
+  assert.match(yml, /if: vars\.SWISH_WHEN == 'on' && \(startsWith\(github\.event\.comment\.body, '\/when'\) \|\| startsWith\(github\.event\.comment\.body, '\/fair'\)\)/);
+  assert.match(yml, /^ {6}contents: read$/m);
   assert.match(yml, /^permissions: \{\}$/m);
   assert.deepEqual([...yml.matchAll(/^ {6}(\S+): write$/gm)].map((m) => m[1]), ["issues", "pull-requests"]);
   assert.doesNotMatch(yml, /\brun:|actions\/checkout/);
@@ -201,5 +167,5 @@ test("our own workflow stays off until switched on, asks for little, and passes 
   assert.match(action, /using: node24\n\s+main: index\.mjs/);
   const readme = readFileSync(root + "actions/when/README.md", "utf8");
   for (const name of [...action.slice(action.indexOf("inputs:"), action.indexOf("runs:")).matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]).filter((n) => !["token", "server"].includes(n))) assert.ok(readme.includes(`\`${name}\``), name);
-  for (const f of ["README.md", "when.mjs", "action.yml"]) assert.ok(!readFileSync(root + "actions/when/" + f, "utf8").includes("\u2014"), f);
+  for (const f of ["README.md", "when.mjs", "fair.mjs", "text.mjs", "action.yml"]) assert.ok(!readFileSync(root + "actions/when/" + f, "utf8").includes("\u2014"), f);
 });

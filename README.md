@@ -96,6 +96,9 @@ Friends in different time zones? This one finds the least painful time, says who
 npx skills add Clamepending/swish --skill fairest-time
 ```
 
+**GitHub issues and pull requests:** [a workflow](actions/when/README.md) that answers two comments. `/when fri 5pm, mon 6pm` makes a
+link where everyone taps the times they can make, and `/fair` says the fairest time for the people in the thread, and who has it worst.
+
 **Clients without OAuth:** get a key with `POST https://swish.vibe-research.net/api/register`
 (`{ "owner": { "name": "..." } }`) and send it as `Authorization: Bearer <api_key>`.
 
