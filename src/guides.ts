@@ -808,10 +808,12 @@ export function privacyPage(origin: string): string {
     that shows one time (/at) isn't stored: the time and the name are in the link itself.</p>
   <p class="note">A "who's up for tonight?" link (/tonight) keeps the first name of whoever asked, what they asked about, and the first
     names of people who tapped "I'm in". Only people who are in can see who else is. It closes at 5 AM where it was made, and
-    all of it is deleted within the hour. Two counts stay: how many links were made that day, and how many got a second person.</p>
+    all of it is deleted within the hour. Three counts stay: how many links were
+    made that day, how many of those by an AI assistant, and how many got a second person.</p>
   <p class="note">A "who has it worst?" link (/fair) keeps first names, each person's time zone and how many turns they've taken. Everyone
     with the link sees the names and local times, not the time zones. You can remove yourself and anyone you added, and whoever made
-    the link can remove anyone. It's deleted after 90 days without use. Three counts stay: links made that day, links a second person
+    the link can remove anyone. If an AI assistant made the link, nobody has that say, and you claim your own entry by typing your name.
+    It's deleted after 90 days without use. Four counts stay: links made that day, how many of those by an AI assistant, links a second person
     joined, and links with three people or more.</p>
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
