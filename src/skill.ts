@@ -43,7 +43,7 @@ Content-Type: application/json
   When your owner picks one, \`POST /api/group-links/confirm\` with its \`slot\` (MCP: \`confirm_group_link\`), then give them
   \`announce_text\` for the chat.
 - \`name\`, \`what\` and \`where\` can't contain links. The link is deleted if nobody answers within 14 days, otherwise 30 days
-  after the last time. Hitting \`429\` means too many were made from your address: register, or use the browser.
+  after the last time. Hitting \`429\` means too many were made from your address: register, or use the browser. Writing a Discord or Telegram bot? ${origin}/bots.md has short examples.
 
 **For tonight?** \`POST ${origin}/api/tonight\` \`{ "name": "Maya", "what": "drinks", "timezone": "America/New_York" }\` (MCP: \`ask_tonight\`; \`what\` is optional).
 Friends tap "I'm in", and only people who are in can see who else is. Give your owner \`share_text\` for the group chat, and \`your_link\` separately:

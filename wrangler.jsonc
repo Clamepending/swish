@@ -14,5 +14,6 @@
   "triggers": { "crons": ["10 * * * *"] },
   "observability": { "enabled": true },
   // assets/*.png are bundled into the worker as ArrayBuffers (served at /og.png).
-  "rules": [{ "type": "Data", "globs": ["**/*.png"], "fallthrough": false }]
+  // docs/bots.md is bundled as text (the /bots page).
+  "rules": [{ "type": "Data", "globs": ["**/*.png"], "fallthrough": false }, { "type": "Text", "globs": ["**/*.md"], "fallthrough": false }]
 }

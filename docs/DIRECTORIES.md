@@ -14,6 +14,7 @@ keeps the research behind them.
 | LobeHub | Listed, "Unvalidated" | Needs a LobeHub login. It refuses automated reads (402), so how it validates isn't confirmed |
 | skills.sh | `find-a-time` listed: https://skills.sh/clamepending/swish/find-a-time | No form. The page appeared after one real install with `npx skills add`; `fairest-time` needs one too once it is on main. Ranked by installs, so don't repeat them |
 | SkillsMP | Not listed. Two skills from another of our repos are, with 0 stars, so stars don't seem to be needed | Wait for its crawler |
+| Context7 (docs index for coding assistants) | Not listed | Needs a signed-in account (checked 2026-12-24): its form says "Please sign in to add libraries", and its API needs a key with write access, which comes from an account. Once signed in: https://context7.com/add-library, GitHub tab, paste the repository URL. `context7.json` is what it reads, so merge that first |
 | ClawHub | Not listed | `clawhub login`, then `clawhub skill publish ./skills/find-a-time --categories productivity,communication`: needs a signed-in account |
 
 Everything needed to list Swish in MCP directories, in the order that works.

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Swish: group scheduling polls for bots and AI assistants",
+  "description": "Find a time that works for a group. A free API with no key makes a link where friends tap the times they can make, without an account. Examples for Discord bots (discord.js), Telegram bots (grammY) and shell scripts, plus an MCP server and a GitHub Action.",
+  "folders": ["docs", "skills", "actions"],
+  "excludeFiles": ["DIRECTORIES.md", "LISTING.md", "SUBMIT_CHECKLIST.md"],
+  "rules": [
+    "POST /api/group-links needs no API key or account.",
+    "Send timezone as an IANA name such as Europe/Berlin. Times are read in it.",
+    "times can be text as people type it, such as \"fri 7pm, sat 2pm\", or a list of up to 5 ISO 8601 times.",
+    "organizer_link is private: show it only to the person who asked, and post group_link or share_text in the group.",
+    "Name a bot in the X-Swish-Client header, starting with bot-."
+  ]
+}

@@ -1,3 +1,7 @@
+import { mkdirSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 export const BASE = process.env.SWISH_TEST_URL ?? "http://localhost:8787";
 
 let ipCounter = 0;
@@ -9,6 +13,15 @@ export const PROD_BASE = process.env.SWISH_TEST_URL_PROD;
 
 // A worker with STATS_TOKEN set and nothing else running against it, for tests that compare stats counters.
 export const STATS_BASE = process.env.SWISH_TEST_URL_STATS;
+// Test files run side by side. Those that count /tonight and /fair links there take turns, or they'd count each other's.
+export async function countingAlone(run) {
+  const turn = join(tmpdir(), `swish-test-turn-${process.env.SWISH_TEST_STATS_TOKEN.slice(0, 16)}`); // the token is new for each run
+  for (let i = 0; ; i++) {
+    try { mkdirSync(turn); break; } catch (e) { if (e.code !== "EEXIST" || i > 400) throw e; }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  try { return await run(); } finally { rmdirSync(turn); }
+}
 export const MAIL_BASE = process.env.SWISH_TEST_URL_MAIL;
 export const RESEND_URL = process.env.SWISH_TEST_RESEND_URL;
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { BASE, STATS_BASE, api } from "./helpers.mjs";
+import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 
 // /tonight and /fair for people who ask an AI assistant: two MCP tools and two API calls that need no account and no browser.
 const me = () => randomBytes(16).toString("hex");
@@ -89,7 +89,7 @@ test("assistants share addresses: more links per address than a browser gets, bu
   }
 });
 
-test("stats say how many links came from assistants", async () => {
+test("stats say how many links came from assistants", () => countingAlone(async () => {
   const stats = async () => (await api("GET", "/api/admin/stats", { base: STATS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
   const s = { base: STATS_BASE }, before = await stats();
   await tool("ask_tonight", { name: "Maya", timezone: NY }, s);
@@ -98,7 +98,7 @@ test("stats say how many links came from assistants", async () => {
   await post("/api/fair", { me: me(), name: "Maya", timezone: NY }, s);
   const after = await stats(), up = (k, f) => after[k][f] - before[k][f];
   assert.deepEqual([up("tonight", "made"), up("tonight", "by_assistant"), up("fair", "made"), up("fair", "by_assistant"), up("fair", "three")], [2, 1, 2, 1, 0], "three counts people who came, not names typed in");
-});
+}));
 
 test("every place an assistant looks says these exist: tools, guide, API description", async () => {
   const list = (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).data.result.tools, by = Object.fromEntries(list.map((t) => [t.name, t]));
