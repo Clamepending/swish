@@ -24,7 +24,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients, demoPage, play, tonight, fair] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients, demoPage, play, tonight, fair, decide, decideRefs] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -206,6 +206,9 @@ export async function collectStats(db: D1Database, nowMs: number) {
          COALESCE(SUM(CASE WHEN day > ?1 THEN made END), 0) AS made_7d, COALESCE(SUM(CASE WHEN day > ?1 THEN three END), 0) AS three_7d, COALESCE(SUM(by_assistant), 0) AS by_assistant FROM fair_days`,
       new Date(since(7)).toISOString().slice(0, 10),
     ),
+    // /decide: browsers that opened it, polls made, people who answered, and what came of them.
+    one("SELECT SUM(home) AS home, SUM(link) AS link, SUM(shared) AS shared, SUM(made) AS made, SUM(answers) AS answers, SUM(with_company) AS with_company, SUM(settled) AS settled FROM decide_days"),
+    all("SELECT ref, SUM(opened) AS opened, SUM(made) AS made FROM decide_refs GROUP BY ref ORDER BY made DESC, opened DESC LIMIT 50"),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -261,6 +264,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     play_pages: num(play),
     tonight: num(tonight),
     fair: num(fair),
+    decide: { ...num(decide), by_ref: decideRefs.map((r) => ({ ref: String(r.ref), opened: Number(r.opened), made: Number(r.made) })) },
     guest_links: num(guests),
     public_pages: num(pages),
     playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },
