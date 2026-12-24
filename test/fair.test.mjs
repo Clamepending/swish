@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { BASE, STATS_BASE, api } from "./helpers.mjs";
+import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 import { fairest } from "../src/fair-time.ts";
 
 const LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
@@ -123,7 +123,7 @@ test("typing a place: cities, common names that aren't zones, and nothing guesse
   for (const [typed, want] of [["Tokyo", "Asia/Tokyo"], [" new york ", "America/New_York"], ["Mumbai", "Asia/Kolkata"], ["San Francisco", "America/Los_Angeles"], ["buenos aires", "America/Argentina/Buenos_Aires"], ["Europe/London", "Europe/London"], ["Lond", "Europe/London"], ["Atlantis", null], ["", null], ["constructor", null]]) assert.equal(zone(typed), want, typed);
 });
 
-test("stats count links, links a second person joined, and links with three or more, once each", async () => {
+test("stats count links, links a second person joined, and links with three or more, once each", () => countingAlone(async () => {
   const stats = async () => (await api("GET", "/api/admin/stats", { base: STATS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
   const s = { base: STATS_BASE }, before = (await stats()).fair, maya = me();
   const { token } = (await make({ me: maya, name: "Zelda" }, s)).data;
@@ -133,4 +133,4 @@ test("stats count links, links a second person joined, and links with three or m
   const all = await stats();
   assert.deepEqual(["made", "second", "three", "made_7d", "three_7d"].map((k) => all.fair[k] - before[k]), [2, 1, 1, 2, 1]);
   assert.ok(!/Zelda|Xavier/.test(JSON.stringify(all)));
-});
+}));

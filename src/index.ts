@@ -4,13 +4,15 @@ import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
 import { AT_WHAT_MAX, atIcs, atMakerPage, atPage } from "./at";
 import { readAt } from "./at-time";
-import { morningAfter } from "./times";
+import { morningAfter, parseTimes } from "./times";
 import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
 import { TONIGHT_MAX_PEOPLE, TONIGHT_WHAT_MAX, tonightMakerPage, tonightPage, tonightShareText, type TonightLink } from "./tonight";
 import { FAIR_MAX_PEOPLE, fairMakerPage, fairPage, fairShareText, type FairView } from "./fair";
 import { fairest } from "./fair-time";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
+import { botsMarkdown, botsPage, isBotClient } from "./bots";
+import { typedName } from "./names";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
@@ -246,7 +248,7 @@ const worker = {
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
           // Browser-based MCP clients are blocked before reaching us if they send a header that isn't listed. Spec
           // 2026-07-28 requires Mcp-Method and Mcp-Name; older clients may send a session id or Last-Event-ID.
-          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, last-event-id",
+          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, last-event-id, x-swish-client",
         },
       });
     }
@@ -257,6 +259,8 @@ const worker = {
         if (url.pathname === "/skill.md" || url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt" || url.pathname === "/agents.md") {
           return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
         }
+        if (url.pathname === "/bots" || url.pathname === "/bots/") return new Response(botsPage(origin), { headers: planHeaders });
+        if (url.pathname === "/bots.md") return new Response(botsMarkdown, { headers: { "content-type": "text/markdown; charset=utf-8", "access-control-allow-origin": "*" } });
         // The tab icon (browsers ask for /favicon.ico on their own; a PNG there works everywhere) and the iOS
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
@@ -283,7 +287,7 @@ const worker = {
           );
         }
         if (url.pathname === "/sitemap.xml") {
-          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
+          const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
             `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/fair</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
@@ -1119,6 +1123,9 @@ async function markAgentUsed(env: Env, agent: Agent) {
 // that no agent has used yet: its group links then say "<name> is picking a time", not that an AI agent organizes it.
 const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/when
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
+  // Someone else's bot (docs/bots.md): a person typed the command. Unless an agent has used the account since.
+  const bot = await env.DB.prepare("SELECT 1 FROM group_plans g JOIN agents a ON a.id = g.organizer_id WHERE a.id = ? AND a.agent_used_at IS NULL AND g.client LIKE 'bot-%'").bind(agentId).first();
+  if (bot) return false;
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
        EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}')) AS typed
@@ -4026,7 +4033,9 @@ async function terminal(req: Request, env: Env, url: URL): Promise<Response> {
 async function createGroupLink(req: Request, env: Env, origin: string): Promise<Response> {
   const me = req.headers.get("authorization") ? await authenticate(req, env) : null;
   const body = await readJson(req, ["name", "what", "times", "timezone", "where", "duration_minutes", "friends"]);
-  const name = me ? me.name : personName(body.name, 60);
+  const client = clientName(req.headers.get("x-swish-client") ?? req.headers.get("user-agent"));
+  // A bot passes on whatever its chat app calls someone, emoji and all. Refusing that would only confuse them.
+  const name = me ? me.name : isBotClient(client) && typeof body.name === "string" ? typedName([body.name], "Someone") : personName(body.name, 60);
   if (!name) throw new HttpError(400, '"name" is required: the organizer\'s first name, the way friends know them.');
   if (!me && reservedName(name)) {
     throw new HttpError(400, `"${name}" is reserved: names that look like Swish or its staff can't be used. Use the organizer's own name.`, {}, { code: "name_reserved" });
@@ -4043,7 +4052,9 @@ async function createGroupLink(req: Request, env: Env, origin: string): Promise<
     .filter((f, i, all) => all.findIndex((x) => x.toLocaleLowerCase() === f.toLocaleLowerCase()) === i);
   let read: { slots: unknown[]; timezone: string };
   try {
-    read = readTimes(body.times, body.timezone === undefined || body.timezone === null || body.timezone === "" ? null : checkTimezone(body.timezone), exampleSlots().thu);
+    // Text is times as people type them ("fri 7pm, sat 2pm"), which mean nothing without a time zone.
+    if (typeof body.times === "string") { const timezone = checkTimezone(body.timezone); read = { slots: parseTimes(body.times, timezone, now()), timezone }; }
+    else read = readTimes(body.times, body.timezone === undefined || body.timezone === null || body.timezone === "" ? null : checkTimezone(body.timezone), exampleSlots().thu);
   } catch (err) {
     throw err instanceof HttpError ? err : new HttpError(400, (err as Error).message);
   }
@@ -4070,17 +4081,18 @@ async function createGroupLink(req: Request, env: Env, origin: string): Promise<
     organizer = await createPlaceholder(env, name);
   }
   const made = await createGroupPlan(internalJson(req, origin, "/api/group-plans", plan), env, organizer, origin);
-  const { group_plan: g } = (await made.json()) as { group_plan: { id: number; guest_link: string; share_text: string; slots: { index: number; local: string }[] } };
+  const { group_plan: g } = (await made.json()) as { group_plan: { id: number; guest_link: string; share_text: string; slots: { index: number; start: string; local: string }[] } };
   const secret = randomHex(16);
   const expires = me ? null : unansweredExpiry(now(), slots);
   await env.DB.prepare("UPDATE group_plans SET organizer_secret_hash = ?, expires_at = ?, friends = ?, client = ? WHERE id = ?")
-    .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, clientName(req.headers.get("x-swish-client") ?? req.headers.get("user-agent")), g.id).run();
+    .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, client, g.id).run();
   return json({
-    share_text: g.share_text,
+    // Written again now that the plan knows which client made it: that decides whether an AI agent is mentioned.
+    share_text: guestShareText(name, what, g.guest_link, await organizerUsesAgent(env, organizer.id)),
     group_link: g.guest_link,
     organizer_link: organizerLink(origin, g.guest_link.split("/g/")[1], secret),
     what, organizer: name,
-    times: g.slots.map((s) => ({ slot: s.index, local: s.local })),
+    times: g.slots.map((s) => ({ slot: s.index, start: s.start, local: s.local })),
     expires_at: expires === null ? null : new Date(expires).toISOString(),
     next_step: "Show share_text to your owner on its own, ready to copy into the group chat. Separately, give them organizer_link and say it's private: " +
       "whoever has it can see the answers and confirm a time. List the times you used so a mistake is easy to spot. Keep organizer_link: when they ask " +
@@ -4165,7 +4177,7 @@ async function useOrganizerLink(req: Request, env: Env, action: "check" | "confi
   const best = new Set(v.best_slots);
   return json({
     what: v.title, where: v.location, status: v.status,
-    times: v.slots.map((s) => ({ slot: s.index, local: s.local, count: s.count, can_make_it: s.available, best: best.has(s.index) && s.count > 0 })),
+    times: v.slots.map((s) => ({ slot: s.index, start: s.start, local: s.local, count: s.count, can_make_it: s.available, best: best.has(s.index) && s.count > 0 })),
     answers: people.map((p) => ({ name: p.name, response: p.response, note: p.note })),
     waiting_for: waitingFor(g, people.map((p) => p.name)),
     ...(v.chosen ? { final_time: v.chosen.local, going: [organizer.name, ...v.chosen.available] } : {}),

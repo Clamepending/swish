@@ -107,7 +107,7 @@ const OPS: Op[] = [
     body: o({
       name: s("The organizer's first name."),
       what: s('e.g. "Board games". No links.'),
-      times: { type: "array", minItems: 1, maxItems: 5, items: s("ISO 8601 start time, with an offset or read in timezone.") },
+      times: { oneOf: [{ type: "array", minItems: 1, maxItems: 5, items: s("ISO 8601 start time, with an offset or read in timezone.") }, s('Up to 5 as people type them, e.g. "fri 7pm, sat 2pm". Needs timezone.')] },
       timezone: s('IANA time zone, e.g. "America/New_York".'),
       where: s("Place. No links."),
       duration_minutes: i("Default 120.", { minimum: 5, maximum: 1440 }),

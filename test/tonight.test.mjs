@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { BASE, STATS_BASE, api } from "./helpers.mjs";
+import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 import { morningAfter } from "../src/times.ts";
 
 const me = () => randomBytes(16).toString("hex");
@@ -109,7 +109,7 @@ test("the pages: who can see what, one form at a time, private and out of search
   assert.equal((await fetch(BASE + "/og-tonight.png")).headers.get("content-type"), "image/png");
 });
 
-test("stats count links made and links where a second person joined, once each", async () => {
+test("stats count links made and links where a second person joined, once each", () => countingAlone(async () => {
   const stats = async () => (await api("GET", "/api/admin/stats", { base: STATS_BASE, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data;
   const s = { base: STATS_BASE }, before = (await stats()).tonight, jo = me();
   const { token } = (await make({ name: "Zelda" }, s)).data;
@@ -119,4 +119,4 @@ test("stats count links made and links where a second person joined, once each",
   const all = await stats(), after = all.tonight;
   assert.deepEqual([after.made - before.made, after.matched - before.matched, after.made_7d - before.made_7d, after.matched_7d - before.matched_7d], [2, 1, 2, 1]);
   assert.ok(!/Zelda|Xavier/.test(JSON.stringify(all)));
-});
+}));

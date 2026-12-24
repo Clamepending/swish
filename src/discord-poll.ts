@@ -63,6 +63,7 @@ export function discordPollPage(origin: string): string {
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
   <p style="margin-top:20px">Already know the time? <a href="/at">Share one link</a> that shows it in everyone's own time zone. No idea what's fair? See <a href="/fair">who has it worst</a>.</p>
+  <p style="margin-top:12px">Run your own bot? <a href="/bots">Add this poll to it</a> with one request and no API key.</p>
   ${feedbackHtml("plan", "discord-time-poll", "Not what you need? Tell us why")}
   ${footer}
 <script>

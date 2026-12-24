@@ -73,7 +73,7 @@ test("times: local with a zone, with offsets, and clear errors instead of guesse
   for (const [extra, re] of [
     [{ timezone: undefined }, /times\[0\].*has no time zone.*"timezone"/], [{ timezone: "Mars/Base" }, /not a known IANA/],
     [{ times: ["2027-02-30T19:00", "2027-03-01T19:00"] }, /times\[0\].*not a real date/], [{ times: ["2020-01-01T19:00", "2027-03-01T19:00"] }, /times\[0\].*in the past/],
-    [{ times: "friday" }, /"times" must be a list/], [{ times: ["friday 7pm"] }, /times\[0\] must be an ISO 8601/], [{ times: Array(6).fill(`${day(3)}T19:00`) }, /"times" must be a list of 1 to 5/],
+    [{ times: "friday" }, /couldn't read "friday"/], [{ times: { a: 1 } }, /"times" must be a list/], [{ times: ["friday 7pm"] }, /times\[0\] must be an ISO 8601/], [{ times: Array(6).fill(`${day(3)}T19:00`) }, /"times" must be a list of 1 to 5/],
     [{ name: "" }, /"name" is required/], [{ what: " " }, /"what" is required/], [{ duration_minutes: 1 }, /duration_minutes/],
   ]) {
     const r = await make(extra);
