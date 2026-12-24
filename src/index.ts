@@ -4229,11 +4229,12 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
   return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name, usesAgent }, GUEST_HOST_WIDGET), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
 
-// Shown on the guest page once a guest has answered: make your own link in one step. Signups are tagged guest-host, so
+// Shown on the guest page once a guest has answered: ask the same group about something else in one step. The page fills in
+// this plan's days and times, moved on by whole weeks (showCta in src/pages.ts). Signups are tagged guest-host, so
 // stats.playground.by_ref counts organizers who started as guests.
 const GUEST_HOST_WIDGET = {
-  html: groupLinkWidget({ what: "Dinner", ref: "guest-host", days: "evenings", hour: 19, minutes: 120, heading: "Planning something yourself?",
-    intro: "Make a link like this for your own group chat, right here. Free, no app, and your friends don't need an account either." }),
+  html: groupLinkWidget({ what: "", ref: "guest-host", days: "evenings", hour: 19, minutes: 120, ideas: ["Dinner", "Board games", "Movie night", "Coffee"], heading: "Ask this group about something else",
+    intro: "Same days and times, later on. You get a link and a message for the chat. Free, and nobody needs an account to answer." }),
   css: widgetStyles,
 };
 
