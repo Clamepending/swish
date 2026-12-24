@@ -177,6 +177,16 @@ test("links expire: deleted with their placeholder, while answered, kept and acc
   assert.ok((await row(answered)).expires_at > Date.now() + 30 * 86400000, "an answer keeps it until 30 days after the last time");
   assert.equal((await row(keptOne)).expires_at, null);
   const ids = [await row(dead), await row(over)];
+  // Answers read again from the chat: not in the first minute (the card's own first look), and not from the browser.
+  const checked = async () => (await stats()).links_without_sign_in.chat_checked - b0.chat_checked;
+  const check = (l) => tool("check_group_link", { organizer_link: l.organizer_link }, { base: LINKS_BASE });
+  await check(over);
+  assert.equal(await checked(), 0);
+  await sql(`UPDATE group_plans SET created_at = created_at - 120000 WHERE id = ${ids[1].id}`);
+  await use("check", over.organizer_link, {}, at);
+  assert.equal(await checked(), 0);
+  await check(over); await check(over);
+  assert.equal(await checked(), 1);
   await sql(`UPDATE group_plans SET expires_at = ${Date.now() - 1000} WHERE id IN (${ids.map((r) => r.id).join(",")})`);
   assert.deepEqual([(await api("GET", `/api/g/${tokenOf(dead.group_link)}`, at)).data.code, (await use("check", dead.organizer_link, {}, at)).status], ["guest_link_expired", 404], "closed at once");
   await mk(); // making a link cleans up
@@ -185,7 +195,7 @@ test("links expire: deleted with their placeholder, while answered, kept and acc
   assert.equal(left, 0, "plan, answers and placeholder are gone");
   assert.equal((await api("GET", `/api/g/${tokenOf(answered.group_link)}`, at)).status, 200);
   s = (await stats()).links_without_sign_in;
-  assert.deepEqual(["created", "opened", "answered", "confirmed", "kept"].map((k) => s[k] - b0[k]), [6, 1, 2, 1, 1], "deleted links still count");
+  assert.deepEqual(["created", "opened", "answered", "confirmed", "kept", "chat_checked"].map((k) => s[k] - b0[k]), [6, 1, 2, 1, 1, 1], "deleted links still count");
 });
 
 test("a site-wide daily ceiling stops a flood from many addresses, and accounts can still make plans", async () => {

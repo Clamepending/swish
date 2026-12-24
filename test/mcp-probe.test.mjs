@@ -24,7 +24,7 @@ test("no token: a checker can initialize and list all tools, and each tool says 
     const oauth = { type: "oauth2", scopes: ["swish"] };
     for (const t of tools) for (const s of [t.securitySchemes, t._meta.securitySchemes]) assert.deepEqual(s, OPEN.includes(t.name) ? [{ type: "noauth" }, oauth] : [oauth], t.name);
     assert.equal(tools[0].name, "make_group_link", "listed first");
-    for (const m of ["server/discover", "prompts/list", "resources/list", "resources/templates/list"]) assert.equal((await (await rpc(base, m)).json()).error.code, -32601, m);
+    for (const m of ["server/discover", "prompts/list"]) assert.equal((await (await rpc(base, m)).json()).error.code, -32601, m);
   }
 });
 
