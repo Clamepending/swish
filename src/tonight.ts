@@ -193,7 +193,7 @@ export function tonightMakerPage(origin: string, over = false): string {
   <p id="t-say" role="alert"></p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Planning further ahead? <a href="/plan/find-a-time-with-friends">Offer the group a few times</a>.</p>
+  <p style="margin-top:22px">Planning further ahead? <a href="/plan/find-a-time-with-friends">Offer the group a few times</a>. Can't agree what to do? <a href="/decide?ref=tonight">Give everyone one veto</a>.</p>
   ${feedbackHtml("plan", "tonight-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

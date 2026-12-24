@@ -24,6 +24,8 @@ import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
 import ogFair from "../assets/og-fair.png";
+import ogDecide from "../assets/og-decide.png";
+import { DECIDE_MAX, DECIDE_MAX_PEOPLE, DECIDE_MIN, DECIDE_STEPS, DECIDE_TEXT_MAX, decideMakerPage, decidePage, decideShareText, tally, type DecideLink } from "./decide";
 import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
@@ -160,6 +162,10 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
+  decideLinksPerIp: [10, DAY], // /decide links made, per client IP
+  decideLinksTotal: [1000, DAY],
+  decideAnswersPerIp: [60, 60 * MINUTE], // answers and settling, per client IP
+  decideCountsPerIp: [120, 60 * MINUTE], // opens and shares counted, per client IP
   fairLinksPerIp: [10, DAY], // /fair links made, per client IP
   fairLinksTotal: [1000, DAY],
   fairChangesPerIp: [60, 60 * MINUTE], // people added or removed and turns marked, per client IP
@@ -276,7 +282,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -300,7 +306,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -351,6 +357,13 @@ const worker = {
           const what = said && !looksLikeLink(said) && !reservedName(said) ? said : null;
           if (atLink[2]) return new Response(atIcs(t, what, origin).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="time.ics"', "x-content-type-options": "nosniff", ...NOINDEX } });
           return new Response(atPage(origin, t, what, now()), { headers: { ...planHeaders, ...NOINDEX } });
+        }
+        const decide = url.pathname.match(/^\/decide(?:\/([^/]+))?\/?$/);
+        if (decide && !decide[1]) return new Response(decideMakerPage(origin), { headers: planHeaders });
+        if (decide) {
+          const d = await decideByToken(env, decide[1]);
+          return d ? new Response(decidePage(origin, d), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(decideMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const tonight = url.pathname.match(/^\/tonight(?:\/([^/]+))?\/?$/);
         if (tonight && !tonight[1]) return new Response(tonightMakerPage(origin), { headers: planHeaders });
@@ -455,7 +468,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([sweepTonight(env), sweepFair(env), sweepFediverse(env)]);
+    await Promise.all([sweepTonight(env), sweepDecide(env), sweepFair(env), sweepFediverse(env)]);
   },
 } satisfies ExportedHandler<Env>;
 export default worker;
@@ -514,6 +527,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const pd = path.match(/^\/api\/play\/([a-z0-9-]{1,60})\/delete$/);
   if (pd && m === "POST") return deletePlayPage(req, env, pd[1]);
   if (m === "POST" && path === "/api/tonight") return createTonight(req, env, url.origin);
+  if (m === "POST" && path === "/api/decide") return createDecide(req, env, url.origin);
+  if (m === "POST" && path === "/api/decide/count") return countDecide(req, env);
+  const dc = path.match(/^\/api\/decide\/([0-9a-f]{16})$/);
+  if (dc && m === "POST") return decideAnswer(req, env, dc[1]);
   const tn = path.match(/^\/api\/tonight\/([0-9a-f]{16})$/);
   if (tn && m === "POST") return tonightTap(req, env, tn[1]);
   if (m === "POST" && path === "/api/fair") return createFair(req, env, url.origin);
@@ -3481,7 +3498,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "tonight" | "fair", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "tonight" | "fair" | "decide", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -3586,6 +3603,110 @@ async function sweepTonight(env: Env): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM tonight_people WHERE token IN (SELECT token FROM tonight_links WHERE expires_at <= ?)").bind(at),
     env.DB.prepare("DELETE FROM tonight_links WHERE expires_at <= ?").bind(at),
+  ]);
+}
+
+// ---------- /decide links (src/decide.ts) ----------
+
+const decideByToken = async (env: Env, token: string) =>
+  /^[0-9a-f]{16}$/.test(token) ? await env.DB.prepare("SELECT token, question, options, maker_hash, settled, created_at FROM decide_links WHERE token = ? AND expires_at > ?").bind(token, now()).first<DecideLink>() : null;
+const decideOver = () => new HttpError(404, "That one's over. These links last two weeks.");
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+// Adds one to a daily count. The names are fixed in code, never taken from a request.
+const addDecide = (env: Env, step: (typeof DECIDE_STEPS)[number] | "made" | "answers" | "with_company" | "settled") =>
+  env.DB.prepare(`INSERT INTO decide_days (day, ${step}) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET ${step} = ${step} + 1`).bind(dayOf(now()));
+// Where people came from: the ?ref= on the address. Anyone can write one, so only plain short ones, and 200 a day.
+const addDecideRef = (env: Env, ref: unknown, column: "opened" | "made") => typeof ref !== "string" || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref) ? [] : [env.DB.prepare(
+  `INSERT INTO decide_refs (day, ref, ${column}) SELECT ?1, ?2, 1 WHERE (SELECT COUNT(*) FROM decide_refs WHERE day = ?1) < 200 OR EXISTS (SELECT 1 FROM decide_refs WHERE day = ?1 AND ref = ?2)
+   ON CONFLICT (day, ref) DO UPDATE SET ${column} = ${column} + 1`,
+).bind(dayOf(now()), ref.toLowerCase())];
+
+// POST /api/decide/count { step, ref? }: a browser opened a page or shared a link. A count, nothing about who.
+async function countDecide(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `decidecount:ip:${ipKey(clientIp(req))}`, LIMITS.decideCountsPerIp, "that's a lot of visits");
+  const body = await readJson(req, ["step", "ref"]), step = DECIDE_STEPS.find((s) => s === body.step);
+  if (!step) throw new HttpError(400, `"step" must be one of: ${DECIDE_STEPS.join(", ")}.`);
+  await env.DB.batch([addDecide(env, step), ...(step === "home" ? addDecideRef(env, body.ref, "opened") : [])]);
+  return new Response(null, { status: 204 });
+}
+
+// POST /api/decide { me, question?, options, ref? }: a link that settles something for a group. No account.
+async function createDecide(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "question", "options", "ref"]);
+  const token = randomHex(8), maker = await browserHash("decide", token, body.me), at = now();
+  const question = optionalLine(body.question, "question", DECIDE_TEXT_MAX * 2) ?? "What should we pick?";
+  if (!Array.isArray(body.options) || body.options.length < DECIDE_MIN || body.options.length > DECIDE_MAX) throw new HttpError(400, `"options" must be a list of ${DECIDE_MIN} to ${DECIDE_MAX}.`);
+  const options = body.options.map((o, i) => optionalLine(o, `options[${i}]`, DECIDE_TEXT_MAX));
+  if (options.some((o) => !o)) throw new HttpError(400, "Every option needs some words.");
+  if (new Set(options.map((o) => o!.toLocaleLowerCase())).size < options.length) throw new HttpError(400, "One option is in there twice.");
+  if ([question, ...options].some((t) => looksLikeLink(t!))) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  await rateLimit(env, `decide:ip:${ipKey(clientIp(req))}`, LIMITS.decideLinksPerIp, "that's enough links for today");
+  await rateLimit(env, "decide:all", LIMITS.decideLinksTotal, "too many links were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO decide_links (token, question, options, maker_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(token, question, JSON.stringify(options), maker, at, at + 14 * DAY),
+    addDecide(env, "made"), ...addDecideRef(env, body.ref, "made"),
+  ]);
+  const link = `${origin}/decide/${token}`;
+  return json({ token, link, share_text: decideShareText(question, link) }, 201);
+}
+
+// POST /api/decide/<token> { me, yes?, veto?, settle? }: answer (again), settle it or open it again, or just look.
+async function decideAnswer(req: Request, env: Env, token: string): Promise<Response> {
+  const body = await readJson(req, ["me", "yes", "veto", "settle"]), person = await browserHash("decide", token, body.me);
+  const d = await decideByToken(env, token);
+  if (!d) throw decideOver();
+  const count = (JSON.parse(d.options) as string[]).length, isOption = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < count;
+  if (body.yes !== undefined || body.veto !== undefined || body.settle !== undefined) await rateLimit(env, `decideanswer:ip:${ipKey(clientIp(req))}`, LIMITS.decideAnswersPerIp, "that's a lot of answers");
+  if (body.settle !== undefined) {
+    if (typeof body.settle !== "boolean") throw new HttpError(400, '"settle" must be true or false.');
+    if (person !== d.maker_hash) throw new HttpError(403, "Only whoever made the link can settle it, in the browser they made it in.");
+    const lead = tally(count, await decideVotes(env, token)).lead;
+    if (body.settle && lead === null) throw new HttpError(409, "Nobody has answered yet.");
+    const done = await env.DB.prepare("UPDATE decide_links SET settled = ?1 WHERE token = ?2 AND (settled IS NULL) = (?1 IS NOT NULL)").bind(body.settle ? lead : null, token).run();
+    if (body.settle && done.meta.changes) await addDecide(env, "settled").run();
+  } else if (body.yes !== undefined || body.veto !== undefined) {
+    const { yes, veto } = body;
+    if (!Array.isArray(yes) || !yes.every(isOption) || !(veto === null || isOption(veto)) || (veto !== null && yes.includes(veto))) {
+      throw new HttpError(400, `"yes" must be a list of option numbers from 0 to ${count - 1}, and "veto" one that isn't in it, or null.`);
+    }
+    const known = await env.DB.prepare("SELECT 1 FROM decide_votes WHERE token = ? AND person_hash = ?").bind(token, person).first();
+    // "Still open" and the cap are checked inside the statement, so answers arriving together can't get past them.
+    const saved = await env.DB.prepare(
+      `INSERT INTO decide_votes (token, person_hash, yes, veto) SELECT ?1, ?2, ?3, ?4
+       WHERE EXISTS (SELECT 1 FROM decide_links WHERE token = ?1 AND settled IS NULL)
+         AND ((SELECT COUNT(*) FROM decide_votes WHERE token = ?1) < ${DECIDE_MAX_PEOPLE} OR EXISTS (SELECT 1 FROM decide_votes WHERE token = ?1 AND person_hash = ?2))
+       ON CONFLICT (token, person_hash) DO UPDATE SET yes = ?3, veto = ?4`,
+    ).bind(token, person, JSON.stringify([...new Set(yes)].sort((a, b) => a - b)), veto).run();
+    if (!saved.meta.changes) throw new HttpError(409, (await decideByToken(env, token))?.settled === null ? "This one is full." : "This one is already settled.");
+    if (!known) {
+      const people = (await env.DB.prepare("SELECT COUNT(*) AS n FROM decide_votes WHERE token = ?").bind(token).first<{ n: number }>())!.n;
+      await env.DB.batch([addDecide(env, "answers"), ...(people === 2 ? [addDecide(env, "with_company")] : [])]);
+    }
+  }
+  return json(await decideView(env, token, person), 200, { "cache-control": "no-store" });
+}
+
+const decideVotes = async (env: Env, token: string) =>
+  (await env.DB.prepare("SELECT person_hash, yes, veto FROM decide_votes WHERE token = ?").bind(token).all<{ person_hash: string; yes: string; veto: number | null }>()).results
+    .map((v) => ({ person: v.person_hash, yes: JSON.parse(v.yes) as number[], veto: v.veto }));
+
+// What a browser may see: the counts only once it has answered, and never whose they are.
+async function decideView(env: Env, token: string, person: string) {
+  const d = await decideByToken(env, token);
+  if (!d) throw decideOver();
+  const options = JSON.parse(d.options) as string[], votes = await decideVotes(env, token), mine = votes.find((v) => v.person === person);
+  const base = { question: d.question, me: mine ? { yes: mine.yes, veto: mine.veto } : null, maker: person === d.maker_hash, settled: d.settled };
+  if (!mine) return { ...base, options: options.map((text) => ({ text })) };
+  const t = tally(options.length, votes);
+  return { ...base, people: votes.length, lead: t.lead, all_vetoed: t.allVetoed, options: options.map((text, i) => ({ text, yes: t.yes[i], vetoes: t.vetoes[i] })) };
+}
+
+async function sweepDecide(env: Env): Promise<void> {
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM decide_votes WHERE token IN (SELECT token FROM decide_links WHERE expires_at <= ?)").bind(at),
+    env.DB.prepare("DELETE FROM decide_links WHERE expires_at <= ?").bind(at),
   ]);
 }
 
