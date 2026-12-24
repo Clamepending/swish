@@ -8,7 +8,7 @@ import { qrMatrix } from "./qr";
 
 export const NOTICE_CLIENT = "notice"; // as links made here are marked, and counted in stats
 export const NOTICE_MAX_GUESTS = 150;
-// The end of the group link, short enough to type from a wall. It only opens notices, and those hang in public anyway.
+// The start of the group link's code, short enough to type from a wall. It only opens notices, and those hang in public anyway.
 export const noticeCode = (token: string) => `${token.slice(0, 4)}-${token.slice(4, 8)}`;
 
 const CALL = `const post = async (path, body) => {
