@@ -11,7 +11,7 @@
 //   SWISH_TEST_URL_MAIL  has RESEND_API_KEY and sends email to a fake Resend server in this process,
 //                        whose received emails tests read at SWISH_TEST_RESEND_URL/_sent
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -43,7 +43,7 @@ async function start(port, vars = []) {
   const args = ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", persist];
   for (const v of [...vars, ...(moreVars[port] ?? [])]) args.push("--var", v);
   s.proc = spawn("npx", args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  s.proc.stdout.on("data", (d) => (s.log += d));
+  s.proc.stdout.on("data", (d) => { s.log += d; appendFileSync(join(persist, "output.log"), d); });
   s.proc.stderr.on("data", (d) => (s.log += d));
 
   for (let i = 0; i < 120; i++) {
@@ -70,6 +70,8 @@ moreVars[port] = [`TELEGRAM_BOT_TOKEN:${telegramToken}`, `TELEGRAM_WEBHOOK_SECRE
 // The Fediverse account's key (test/fediverse.test.mjs plays the other servers).
 const fediverseKey = (await import("node:crypto")).generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
 moreVars[port].push(`FEDIVERSE_KEY:${fediverseKey}`);
+// The address people cc (test/when-email.test.mjs). The local runtime saves each reply to a file and prints where.
+moreVars[port].push("WHEN_EMAIL:when@swish.example");
 env.SWISH_TEST_TELEGRAM = JSON.stringify({ token: telegramToken, secret: telegramSecret, url: telegramUrl });
 
 // Stats tests compare global counters before and after a scenario, so they get their own worker and database:
@@ -119,7 +121,7 @@ const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f)
 // Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
 const run = await new Promise((resolve) => {
   const child = spawn("node", ["--test", ...process.argv.slice(2), ...files], {
-    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base, SWISH_TEST_URL_LINKS: links.base, SWISH_TEST_LINKS_DB: links.persist,
+    env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_DEV_OUTPUT: join(dev.persist, "output.log"), SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base, SWISH_TEST_URL_LINKS: links.base, SWISH_TEST_LINKS_DB: links.persist,
       SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl, SWISH_TEST_DISCORD_PRIVATE_KEY: discordPrivatePem, SWISH_TEST_OPENAI_CHALLENGE: openaiChallenge },
     stdio: "inherit",
   });

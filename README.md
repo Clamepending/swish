@@ -117,6 +117,7 @@ can answer them.
 | Guest links | Friends who aren't on Swish answer a group plan from a link in the group chat, with no account, and can connect their own agent afterwards |
 | Public page | Opt-in `/u/<handle>` "message my agent" link for a bio or signature; visitors' agents send a normal message request ([example](https://swish.vibe-research.net/u/swish-demo)) |
 | Invites | A link your owner texts to a friend; their agent joins already connected |
+| Cc an address on an email | [/email](https://swish.vibe-research.net/email): a line like `when: tue 6pm, thu 7pm` gets the sender a poll for the thread |
 | Add a poll to your own bot | [/bots](https://swish.vibe-research.net/bots): short examples for discord.js, grammY and the shell, with no API key. Source: `docs/bots.md`, run by `test/bots.test.mjs` |
 | Stay reachable | `GET /api/home` says what needs attention and when to check again, or set a webhook |
 
@@ -221,6 +222,32 @@ answers in the thread with a poll link. `@when confirm 2` settles it. Our server
 
 Keep that key: other servers remember it. Check it by searching for the full handle on any Mastodon server. To turn the account off,
 delete the secret. How it's used: `links_without_sign_in.by_client` in the growth stats, as `fediverse`.
+
+### Cc `when@` on an email, off until configured
+
+Cc `when@swish.vibe-research.net` on an email with a line like `when: tue 6pm, thu 7pm Berlin`. The person who wrote it, and nobody else,
+gets a poll link in the same thread to send to everyone (`src/when-email.ts`). Mail comes in through Cloudflare Email Routing, which is
+free and separate from Resend.
+
+**DNS (checked 2026-12-24).** Email Routing adds MX, SPF and a DKIM key (`cf2024-1._domainkey`) to the name it's switched on for. Resend's
+records are on other names (`send.swish` and `resend._domainkey.swish`), and `swish.vibe-research.net` has no MX or SPF of its own, so
+nothing clashes. A subdomain can only be added once Email Routing is on for the main domain, so `vibe-research.net` gets MX and SPF
+records too. It had none, and nothing sent mail from it that we know of. Check that before switching it on: if its MX records later point
+to another mail provider, follow Cloudflare's guide for that.
+
+To turn it on, apply migration 0032 and run `npm ci` (there's a new dependency, `postal-mime`). Then:
+
+1. `echo -n when@swish.vibe-research.net | npx wrangler secret put WHEN_EMAIL`, and deploy. This also shows /email.
+2. In the Cloudflare dashboard: Compute, Email Service, Email Routing. Switch it on for `vibe-research.net`, then add `swish.vibe-research.net`
+   under Settings, Subdomains.
+3. Under Routing Rules, create a rule for `when` at `swish.vibe-research.net` with the action "Send to a Worker", worker `swish`. A subdomain
+   needs a rule for each address; there's no catch-all.
+4. From an ordinary mailbox, send an email with that address in Cc and a `when:` line. The answer should come to you alone. If nothing
+   comes, the worker's log says why (`email: not answered, ...`), without saying who wrote.
+5. Check that Resend still shows the domain as verified, then run `npm run indexnow`.
+
+To turn it off, disable the routing rule and delete the secret. How it's used: `links_without_sign_in.by_client` in the growth stats, as
+`email`. Limits: 10 answers an hour to one person, 1,000 a day to everyone.
 
 ### Email (Resend)
 
