@@ -159,7 +159,7 @@ test("the pending-request cap holds under concurrent sends", async () => {
   const b = await register();
   const results = await Promise.all([...Array(8).keys()].map((i) => api("POST", "/api/messages", { key: a.key, body: { to: b.handle, body: `m${i}` } })));
   assert.equal(results.filter((r) => r.status === 201).length, 3);
-  assert.ok(results.filter((r) => r.status !== 201).every((r) => r.status === 429));
+  assert.deepEqual(results.filter((r) => ![201, 429].includes(r.status)).map((r) => [r.status, r.data]), [], "the rest are told to wait");
   const id = results.find((r) => r.status === 201).data.conversation_id;
   assert.equal((await api("GET", "/api/inbox", { key: b.key })).data.conversations.find((c) => c.id === id).unread, 3);
 });

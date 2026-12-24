@@ -3213,7 +3213,11 @@ async function groupIcsResponse(env: Env, g: GroupPlan, members: GroupMember[], 
   const guests = await groupGuests(env, g.id);
   const going = [...members, ...guests].filter((m) => m.response === "available" && availableOf(m).includes(g.chosen_slot!)).map((m) => m.name);
   const host = new URL(origin).hostname;
-  const description = [`With ${[organizer.name, ...going].join(", ")}.`, g.notes ?? "", `Arranged by their AI agents on Swish (group plan #${g.id}).`, icsInvite(origin)]
+  // An AI agent is only named when one is behind the organizer's account, as on the group link's own page.
+  const byAgent = await organizerUsesAgent(env, g.organizer_id);
+  const description = [`With ${[organizer.name, ...going].join(", ")}.`, g.notes ?? "",
+    byAgent ? `Arranged by ${organizer.name}'s AI agent on Swish (group plan #${g.id}).` : "Arranged on Swish.",
+    byAgent ? icsInvite(origin) : `Planning something with friends? Make a link for the group chat in 30 seconds: ${icsTryUrl(origin)}`]
     .filter(Boolean)
     .join("\n");
   const lines = [

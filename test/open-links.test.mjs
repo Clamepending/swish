@@ -203,7 +203,7 @@ test("a site-wide daily ceiling stops a flood from many addresses, and accounts 
 
 test("the page takes the secret out of the address bar, and only offers what works", async () => {
   const m = (await make()).data;
-  const page = await (await fetch(`${BASE}/g/${tokenOf(m.group_link)}`, { headers: { accept: "text/html" } })).text();
+  const page = await (await fetch(`${BASE}/g/${tokenOf(m.group_link)}`, { headers: { accept: "text/html", "cf-connecting-ip": ip() } })).text(); // views are limited per address
   assert.ok(page.includes('history.replaceState(null, "", location.pathname + location.search)'));
   assert.ok(page.includes("!plan.can_connect"));
   assert.ok(!page.includes(secretOf(m.organizer_link)));
