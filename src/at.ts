@@ -118,7 +118,7 @@ export function atMakerPage(origin: string, unreadable = false): string {
   <div id="a-link"></div>
   <div class="a-row"><button class="a-btn primary" id="a-copy">Copy link</button><a class="a-btn" id="a-open" target="_blank" rel="noopener">See it</a></div>
   <p id="a-say" role="status"></p>
-  <p>Not sure when everyone's free? <a href="/plan/find-a-time-with-friends">Offer a few times instead</a>, or make a <a href="/discord-time-poll">time poll for Discord</a>.</p>
+  <p>Not sure when everyone's free? <a href="/plan/find-a-time-with-friends">Offer a few times instead</a>, or make a <a href="/discord-time-poll">time poll for Discord</a>. Friends far apart? See <a href="/fair">who has it worst</a>.</p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
   ${feedbackHtml("plan", "at-maker", "Not what you need? Tell us why")}
