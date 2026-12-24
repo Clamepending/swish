@@ -28,6 +28,7 @@ import favicon from "../assets/favicon.png";
 import touchIcon from "../assets/apple-touch-icon.png";
 import { homeLinkMaker } from "./guides";
 import { termsPage, supportPage } from "./legal";
+import { FEDIVERSE_CLIENT, fediversePage, handleFediverseGet, handleInbox, type FediverseDeps, type FediverseRow } from "./fediverse";
 import { handleTelegram, render, showPoll, TELEGRAM_CLIENT, type TelegramDeps, type TelegramView } from "./telegram";
 import { runTerminal, TerminalError, terminalPage, terminalUsage, TERMINAL_CLIENT } from "./terminal";
 import { answersEmail, emailEnabled, loginEmail, notifyConfirmEmail, sendEmail, verificationEmail } from "./email";
@@ -65,6 +66,8 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   DEV_TELEGRAM_API_BASE?: string; // tests only: a stand-in for api.telegram.org
+  // An RSA private key (PEM) that signs what @when@<our domain> says on the Fediverse. Unset, the account doesn't exist (404).
+  FEDIVERSE_KEY?: string;
   // LOCAL TESTS ONLY: accept http:// OAuth client metadata URLs. Never set in production.
   DEV_ALLOW_HTTP_CLIENT_METADATA?: string;
   // Not a binding: set per request from ExecutionContext.waitUntil, for work that runs after the response.
@@ -170,6 +173,9 @@ const LIMITS = {
   openLinksPerIpHour: [30, 60 * MINUTE],
   openLinksPerIpDay: [150, DAY],
   openLinksTotal: [1000, DAY],
+  fediversePerIp: [600, 60 * MINUTE], // big servers deliver for thousands of people from a few addresses
+  fediversePerAuthor: [20, 60 * MINUTE], // answers to one person
+  fediversePerServer: [200, 60 * MINUTE], // anyone can run a server and make accounts on it
   // The same for /tonight and /fair links, counted apart. The site-wide ceilings above cover both kinds.
   assistantLinksPerIpHour: [30, 60 * MINUTE],
   assistantLinksPerIpDay: [150, DAY],
@@ -222,6 +228,11 @@ const worker = {
     if (url.pathname === "/telegram/webhook") {
       if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return json({ error: "Not found." }, 404);
       return handleTelegram(req, telegramDeps(env, origin));
+    }
+
+    if (url.pathname === "/fediverse/inbox") {
+      if (!env.FEDIVERSE_KEY) return json({ error: "Not found." }, 404);
+      return handleInbox(req, fediverseDeps(env, origin));
     }
 
     if (url.pathname === "/discord/interactions") {
@@ -285,7 +296,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/fair</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -350,6 +361,11 @@ const worker = {
           const link = await fairByToken(env, fair[1]);
           return link ? new Response(fairPage(origin, link.token, await fairView(env, link, "", origin)), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(fairMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        if (env.FEDIVERSE_KEY && /^\/fediverse(?:\/|$)|^\/nodeinfo\/|^\/\.well-known\/(?:webfinger|nodeinfo)$/.test(url.pathname)) {
+          if (/^\/fediverse\/?$/.test(url.pathname)) return new Response(fediversePage(origin), { headers: planHeaders });
+          const found = await handleFediverseGet(url, wantsHtml(req), { origin, key: env.FEDIVERSE_KEY, noteFor: (id) => fediverseNote(env, id, origin) });
+          if (found) return found;
         }
         if (/^\/discord-time-poll\/?$/.test(url.pathname)) return new Response(discordPollPage(origin), { headers: planHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });
@@ -435,7 +451,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([sweepTonight(env), sweepFair(env)]);
+    await Promise.all([sweepTonight(env), sweepFair(env), sweepFediverse(env)]);
   },
 } satisfies ExportedHandler<Env>;
 export default worker;
@@ -1117,11 +1133,11 @@ const GITHUB_ACTION_CLIENT = "swish-when-action"; // the User-Agent of actions/w
 async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}')) AS typed
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}', '${FEDIVERSE_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
   ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub from a terminal, Telegram or /discord-time-poll was made by a person typing, not by an AI agent.
+  // A link from a "/when" comment on GitHub from a terminal, Telegram, the Fediverse or /discord-time-poll was made by a person typing, not by an AI agent.
   return row.signup_via !== "try" && !row.typed;
 }
 
@@ -3995,6 +4011,71 @@ function telegramDeps(env: Env, origin: string): TelegramDeps {
   };
 }
 
+// ---------- the Fediverse (src/fediverse.ts) ----------
+
+// Our public answer in a thread, and the poll it's about.
+async function fediverseNote(env: Env, id: string, origin: string): Promise<{ note: string; link: string | null } | null> {
+  const r = await env.DB.prepare("SELECT f.note, g.guest_token AS token FROM fediverse_posts f LEFT JOIN group_plans g ON g.id = f.group_plan_id WHERE f.id = ? AND f.note IS NOT NULL")
+    .bind(id).first<{ note: string; token: string | null }>();
+  return r && { note: r.note, link: r.token ? guestLink(origin, r.token) : null };
+}
+
+async function sweepFediverse(env: Env): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM fediverse_posts WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY),
+    env.DB.prepare("DELETE FROM fediverse_users WHERE updated_at < ?").bind(now() - 365 * DAY),
+  ]);
+}
+
+function fediverseDeps(env: Env, origin: string): FediverseDeps {
+  // Each post comes from someone else's server, so the per-address limits count that server instead.
+  const as = (server: string, path: string, body: unknown) => new Request(origin + path, {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `fediverse/${server.replaceAll(":", "_")}`, "user-agent": FEDIVERSE_CLIENT }, body: JSON.stringify(body),
+  });
+  const plan = (id: number) => env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(id).first<GroupPlan>();
+  const organizer = async (g: GroupPlan) => (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
+  return {
+    origin, key: env.FEDIVERSE_KEY!, now: now(), newId: () => randomHex(8),
+    defer: (p) => env.defer!(p.catch((err) => console.error("fediverse answer failed", err))),
+    safeUrl: (u) => { try { return validateWebhookUrl(env, u, origin) === u; } catch { return false; } },
+    allow: async (what, who) => {
+      const limit = { ip: LIMITS.fediversePerIp, author: LIMITS.fediversePerAuthor, server: LIMITS.fediversePerServer }[what];
+      try { await rateLimit(env, `fediverse:${what}:${what === "ip" ? ipKey(who) : await sha256(who)}`, limit, "too many posts"); return true; } catch (err) { if (err instanceof HttpError) return false; throw err; }
+    },
+    timezoneOf: async (actor) => (await env.DB.prepare("SELECT timezone FROM fediverse_users WHERE actor = ?").bind(actor).first<{ timezone: string }>())?.timezone ?? null,
+    setTimezone: async (actor, tz) => { await env.DB.prepare("INSERT INTO fediverse_users (actor, timezone, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (actor) DO UPDATE SET timezone = ?2, updated_at = ?3").bind(actor, tz, now()).run(); },
+    claim: async (r) => (await env.DB.prepare("INSERT OR IGNORE INTO fediverse_posts (id, mention, author, conversation, draft, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(r.id, r.mention, r.author, r.conversation, r.draft, now()).run()).meta.changes > 0,
+    update: async (id, set) => {
+      const keys = Object.keys(set) as (keyof typeof set)[]; // column names from src/fediverse.ts, never from a request
+      await env.DB.prepare(`UPDATE fediverse_posts SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).bind(...keys.map((k) => set[k] ?? null), id).run();
+    },
+    answered: (mention) => env.DB.prepare("SELECT * FROM fediverse_posts WHERE mention = ?").bind(mention).first<FediverseRow>(),
+    thread: (id, post, conversation, author) => env.DB.prepare(
+      `SELECT * FROM fediverse_posts WHERE (group_plan_id IS NOT NULL OR draft IS NOT NULL) AND (id = ?1 OR mention = ?2 OR conversation = ?3)
+       ORDER BY id = ?1 DESC, mention = ?2 DESC, author = ?4 DESC, created_at DESC LIMIT 1`,
+    ).bind(id, post, conversation, author).first<FediverseRow>(),
+    make: async (server, _actor, body) => {
+      const made = (await (await createGroupLink(as(server, "/api/group-links", body), env, origin)).json()) as { group_link: string; organizer_link: string; what: string; times: { local: string }[] };
+      const { id } = (await env.DB.prepare("SELECT id FROM group_plans WHERE guest_token = ?").bind(made.group_link.split("/g/")[1]).first<{ id: number }>())!;
+      return { planId: id, group_link: made.group_link, organizer_link: made.organizer_link, what: made.what, times: made.times.map((t) => t.local) };
+    },
+    confirm: async (id, slot) => {
+      const g = (await plan(id))!;
+      await confirmGroupPlan(internalJson(as("settle", "/", {}), origin, "/confirm", { slot }), env, await organizer(g), id, origin);
+      await env.DB.prepare("UPDATE group_plans SET expires_at = ? WHERE id = ?").bind(answeredExpiry(groupSlots(g)), id).run();
+    },
+    cancel: async (id) => { await cancelGroupPlan(internalJson(as("settle", "/", {}), origin, "/cancel", {}), env, await organizer((await plan(id))!), id, origin); },
+    plan: async (id) => {
+      const g = await plan(id);
+      if (!g || !g.guest_token) return null;
+      const v = (await groupPlanView(env, g, origin, await organizer(g))) as unknown as TelegramView & { slots: { local: string }[] };
+      return { what: g.title, status: g.status, times: v.slots.map((s) => s.local), final: g.chosen_slot === null ? null : v.slots[g.chosen_slot].local, link: guestLink(origin, g.guest_token) };
+    },
+    problem: (err) => !(err instanceof HttpError) ? null : err.status === 429 ? "Too many polls from your server just now. Try again in an hour."
+      : err.extra?.code === "slot_in_past" ? "That time is in the past." : `I couldn't do that: ${err.message}`,
+  };
+}
+
 // POST /when (src/terminal.ts): plain text in, plain text out, through the same handlers as /api/group-links.
 async function terminal(req: Request, env: Env, url: URL): Promise<Response> {
   const headers = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...NOINDEX };
@@ -4124,6 +4205,7 @@ async function sweepExpiredLinks(env: Env): Promise<void> {
     ),
     env.DB.prepare(`DELETE FROM group_plan_guests WHERE group_plan_id IN (${plans})`),
     env.DB.prepare(`DELETE FROM telegram_polls WHERE group_plan_id IN (${plans})`),
+    env.DB.prepare(`DELETE FROM fediverse_posts WHERE group_plan_id IN (${plans})`),
     env.DB.prepare(`DELETE FROM group_plans WHERE id IN (${plans})`),
     env.DB.prepare(`DELETE FROM agents WHERE shadow = 1 AND id IN (${people})`),
   ]);

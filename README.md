@@ -207,6 +207,17 @@ the message, and the organizer settles it there. Nobody adds the bot or opens a 
 3. `TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... node scripts/telegram-setup.mjs`. It switches on inline mode and feedback, sets
    the bot's texts and connects it. No other BotFather settings are needed.
 
+### Fediverse account, off until configured
+
+`@when@swish.vibe-research.net`, for Mastodon and similar. Mention it in a post, `@when board games fri 7pm, sat 2pm Berlin`, and it
+answers in the thread with a poll link. `@when confirm 2` settles it. Our server is its own small Fediverse server with this one account
+(`src/fediverse.ts`), so nobody signs up anywhere. To turn it on, apply migration 0031, then:
+
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | npx wrangler secret put FEDIVERSE_KEY
+
+Keep that key: other servers remember it. Check it by searching for the full handle on any Mastodon server. To turn the account off,
+delete the secret. How it's used: `links_without_sign_in.by_client` in the growth stats, as `fediverse`.
+
 ### Email (Resend)
 
 Verification codes are emailed through [Resend](https://resend.com). Without the secret, nothing is sent and

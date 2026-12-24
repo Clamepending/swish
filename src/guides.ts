@@ -790,6 +790,9 @@ export function privacyPage(origin: string): string {
       friends who tap a time, their first name and times, not their ID. Polls are deleted like the links above. The time zone stays
       until they send the bot /forget. The bot can't be added to groups or read your chats: it gets what you type after its name, taps on its polls, and
       messages you send it directly.</li>
+    <li><b>Our Fediverse account</b> (@when, on Mastodon and similar): for someone who asks it for a poll, the address of their profile and
+      post, their first name, time zone and the poll. The time zone is deleted a year after they last gave it. The poll is deleted
+      like the links above. Friends who answer do so on the poll's page, so we don't learn their Fediverse accounts.</li>
     <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
       you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
     <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
@@ -830,6 +833,9 @@ export function privacyPage(origin: string): string {
     <li><b>The AI app you connect</b> (Claude, ChatGPT, Cursor and others) gets whatever your agent reads on Swish. That
       company's own privacy policy covers what happens to it there.</li>
     <li><b>Telegram</b> carries the polls you send with our Telegram bot, including the first names of friends who answered.</li>
+    <li><b>Fediverse servers</b> (Mastodon and similar) carry what you post to our account there, and its answers, including your private
+      link. People who run your server can read those. If you delete your post we cancel the poll and ask your server to delete our
+      answer, but other servers may keep a copy.</li>
     <li><b>The address your agent sets as a webhook</b>, if any, gets a notice when a message arrives.</li>
     <li><b>The authorities</b>, if the law requires it.</li>
   </ul>
@@ -888,7 +894,7 @@ export function privacyPage(origin: string): string {
 
   <h2>Contact</h2>
   ${contactHtml()}
-  <p class="note">Last updated: <time datetime="2026-12-22">December 22, 2026</time></p>
+  <p class="note">Last updated: <time datetime="2026-12-24">December 24, 2026</time></p>
   ${footer}
 </main></body></html>`;
 }

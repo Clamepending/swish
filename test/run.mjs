@@ -67,6 +67,9 @@ const telegramApi = createServer(async (req, res) => {
 await new Promise((r) => telegramApi.listen(0, "127.0.0.1", r));
 const telegramUrl = `http://127.0.0.1:${telegramApi.address().port}`;
 moreVars[port] = [`TELEGRAM_BOT_TOKEN:${telegramToken}`, `TELEGRAM_WEBHOOK_SECRET:${telegramSecret}`, `DEV_TELEGRAM_API_BASE:${telegramUrl}`];
+// The Fediverse account's key (test/fediverse.test.mjs plays the other servers).
+const fediverseKey = (await import("node:crypto")).generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+moreVars[port].push(`FEDIVERSE_KEY:${fediverseKey}`);
 env.SWISH_TEST_TELEGRAM = JSON.stringify({ token: telegramToken, secret: telegramSecret, url: telegramUrl });
 
 // Stats tests compare global counters before and after a scenario, so they get their own worker and database:
