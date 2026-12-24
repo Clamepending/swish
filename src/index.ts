@@ -27,7 +27,9 @@ import ogFair from "../assets/og-fair.png";
 import ogDecide from "../assets/og-decide.png";
 import ogClub from "../assets/og-club.png";
 import ogFree from "../assets/og-free.png";
+import ogNotice from "../assets/og-notice.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
+import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
 import { DECIDE_MAX, DECIDE_MAX_PEOPLE, DECIDE_MIN, DECIDE_STEPS, DECIDE_TEXT_MAX, decideMakerPage, decidePage, decideShareText, tally, type DecideLink } from "./decide";
@@ -170,7 +172,7 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
-  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, per client IP
+  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free and /notice, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
   clubChangesPerIp: [60, 60 * MINUTE], // picking, moving and ending, per client IP
@@ -297,7 +299,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -321,7 +323,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -381,6 +383,9 @@ const worker = {
           return c ? new Response(clubPage(origin, c), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(clubMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
+        if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
+        const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
+        if (notice) return await showNotice(req, env, origin, notice[1] === "n", notice[2]);
         if (url.pathname === FREE_PATH || url.pathname === FREE_PATH + "/") return new Response(everyoneFreePage(origin), { headers: planHeaders });
         const decide = url.pathname.match(/^\/decide(?:\/([^/]+))?\/?$/);
         if (decide && !decide[1]) return new Response(decideMakerPage(origin), { headers: planHeaders });
@@ -1198,11 +1203,11 @@ async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   if (bot) return false;
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}', '${FEDIVERSE_CLIENT}', '${EMAIL_CLIENT}', '${CLUB_CLIENT}')) AS typed
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}', '${FEDIVERSE_CLIENT}', '${EMAIL_CLIENT}', '${CLUB_CLIENT}', '${NOTICE_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
   ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub from a terminal, Telegram, the Fediverse, email, /club or /discord-time-poll was made by a person typing, not by an AI agent.
+  // A link from a "/when" comment on GitHub from a terminal, Telegram, the Fediverse, email, /club, /notice or /discord-time-poll was made by a person typing, not by an AI agent.
   return row.signup_via !== "try" && !row.typed;
 }
 
@@ -2963,6 +2968,7 @@ type GroupPlan = {
   expires_at: number | null; // links made without an account only
   friends: string | null; // JSON
   chat_checked: number; // 1 once its answers were read again from the chat
+  client: string | null; // what made the link, for links from POST /api/group-links
 };
 type GroupGuest = {
   id: number;
@@ -2993,6 +2999,8 @@ type GroupMember = {
 const groupSlots = (g: GroupPlan): Slot[] => JSON.parse(g.slots);
 const availableOf = (m: { available: string | null }): number[] => (m.available ? JSON.parse(m.available) : []);
 const GROUP_MAX_GUESTS = 30;
+// A printed notice (/notice): strangers scan it, so names go to the organizer and nobody else.
+const isNotice = (g: GroupPlan) => g.client === NOTICE_CLIENT;
 const guestLink = (origin: string, token: string) => `${origin}/g/${token}`;
 
 // Guests still answering as guests (one whose agent has since joined is a member instead).
@@ -3062,7 +3070,7 @@ async function groupPlanView(env: Env, g: GroupPlan, origin: string, viewer?: Ag
       ? {
           guest_link: guestLink(origin, g.guest_token),
           announce_text: `${g.title} is on: ${slotViews[g.chosen_slot].local}${g.location ? ` at ${g.location}` : ""}. ` +
-            `Going: ${[organizer!.name, ...slotViews[g.chosen_slot].available].join(", ")}. ` +
+            (isNotice(g) ? "" : `Going: ${[organizer!.name, ...slotViews[g.chosen_slot].available].join(", ")}. `) +
             `Add it to your calendar: ${guestLink(origin, g.guest_token)}`,
         }
       : {}),
@@ -3332,7 +3340,7 @@ async function groupIcsResponse(env: Env, g: GroupPlan, members: GroupMember[], 
   const slot = groupSlots(g)[g.chosen_slot!];
   const organizer = (await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(g.organizer_id).first<{ name: string }>())!;
   const guests = await groupGuests(env, g.id);
-  const going = [...members, ...guests].filter((m) => m.response === "available" && availableOf(m).includes(g.chosen_slot!)).map((m) => m.name);
+  const going = isNotice(g) ? [] : [...members, ...guests].filter((m) => m.response === "available" && availableOf(m).includes(g.chosen_slot!)).map((m) => m.name);
   const host = new URL(origin).hostname;
   // An AI agent is only named when one is behind the organizer's account, as on the group link's own page.
   const byAgent = await organizerUsesAgent(env, g.organizer_id);
@@ -3749,7 +3757,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -3764,6 +3772,38 @@ async function countTool(req: Request, env: Env): Promise<Response> {
      ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1`,
   ).bind(dayOf(now()), tool, step, ref).run();
   return new Response(null, { status: 204 });
+}
+
+// ---------- /notice (src/notice.ts) ----------
+
+const addNotice = (env: Env, step: "scanned" | "typed" | "third_scan" | "answered") =>
+  env.DB.prepare("INSERT INTO tool_counts (day, tool, step, ref, n) VALUES (?, 'notice', ?, '', 1) ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1").bind(dayOf(now()), step);
+
+// The code on the paper has ?ref=notice on it, and the address to type gets ?ref=typed. For a notice, guest_views counts scans only, so
+// reaching three can be counted once per notice and is still known after the notice is deleted.
+async function countScan(env: Env, id: number, ref: string | null): Promise<void> {
+  if (ref === "typed") await addNotice(env, "typed").run();
+  if (ref !== "notice") return;
+  const [row] = await env.DB.batch<{ guest_views: number }>([env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ? RETURNING guest_views").bind(id), addNotice(env, "scanned")]);
+  if (row.results[0]?.guest_views === 3) await addNotice(env, "third_scan").run();
+}
+
+// /notice/<token>: the sheet to print. /n/<code>: the short address on it, which goes on to the group link.
+async function showNotice(req: Request, env: Env, origin: string, short: boolean, given: string): Promise<Response> {
+  await rateLimit(env, `invite:ip:${clientIp(req)}`, LIMITS.inviteLookupsPerIp, `at most ${LIMITS.inviteLookupsPerIp[0]} link views per minute from one IP address`);
+  const gone = (text: string) => new Response(text, { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...NOINDEX } });
+  if (short) {
+    const code = given.toLowerCase().replace(/-/g, "");
+    const found = /^[0-9a-f]{8}$/.test(code)
+      ? (await env.DB.prepare("SELECT guest_token FROM group_plans WHERE guest_token >= ?1 AND guest_token < ?1 || 'g' AND client = ?2 LIMIT 2").bind(code, NOTICE_CLIENT).all<{ guest_token: string }>()).results : [];
+    if (found.length !== 1) return gone("No notice has this code. Check it against the paper. If it's right, the notice is over.\n");
+    return new Response(null, { status: 302, headers: { location: `${origin}/g/${found[0].guest_token}?ref=typed`, "cache-control": "no-store", ...NOINDEX } });
+  }
+  const g = await planByGuestToken(env, given).catch((err) => { if (err instanceof HttpError) return null; throw err; });
+  if (!g || !isNotice(g)) return gone("There is no notice here. It may be over.\n");
+  const organizer = (await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(g.organizer_id).first<{ name: string }>())!;
+  return new Response(noticeSheetPage(origin, { token: given, what: g.title, where: g.location, name: organizer.name, timezone: g.timezone, starts: groupSlots(g).map((s) => s.start),
+    chosen: g.status === "confirmed" ? g.chosen_slot : null, cancelled: g.status === "cancelled" }), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
 
 // ---------- /club (src/club.ts) ----------
@@ -4573,7 +4613,8 @@ async function createGroupLink(req: Request, env: Env, origin: string): Promise<
   const made = await createGroupPlan(internalJson(req, origin, "/api/group-plans", plan), env, organizer, origin);
   const { group_plan: g } = (await made.json()) as { group_plan: { id: number; guest_link: string; share_text: string; slots: { index: number; start: string; local: string }[] } };
   const secret = randomHex(16);
-  const expires = me ? null : unansweredExpiry(now(), slots);
+  // A notice is up for as long as its times are ahead, however long it takes someone to scan it.
+  const expires = me ? null : client === NOTICE_CLIENT ? Math.max(...slots.map((s) => s.end)) + DAY : unansweredExpiry(now(), slots);
   await env.DB.prepare("UPDATE group_plans SET organizer_secret_hash = ?, expires_at = ?, friends = ?, client = ? WHERE id = ?")
     .bind(await sha256(secret), expires, friends.length ? JSON.stringify(friends) : null, client, g.id).run();
   return json({
@@ -4587,7 +4628,7 @@ async function createGroupLink(req: Request, env: Env, origin: string): Promise<
     next_step: "Show share_text to your owner on its own, ready to copy into the group chat. Separately, give them organizer_link and say it's private: " +
       "whoever has it can see the answers and confirm a time. List the times you used so a mistake is easy to spot. Keep organizer_link: when they ask " +
       "who can make it, check it (MCP: check_group_link; POST /api/group-links/check), and confirm only the time they choose. " +
-      (me ? "It's also in their inbox." : `No sign-in is needed for any of this. The link is deleted if nobody answers within ${LINK_UNANSWERED_DAYS} days.`),
+      (me ? "It's also in their inbox." : `No sign-in is needed for any of this. ${client === NOTICE_CLIENT ? "The link is deleted a day after its last time if nobody answers." : `The link is deleted if nobody answers within ${LINK_UNANSWERED_DAYS} days.`}`),
   }, 201);
 }
 
@@ -4717,7 +4758,9 @@ async function organizerFromRequest(env: Env, req: Request, g: GroupPlan): Promi
 
 async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGuest | null, organizer: Agent | null = null) {
   const v = await groupPlanView(env, g, origin, organizer ?? undefined);
-  const t = now();
+  const t = now(), hide = isNotice(g) && !organizer;
+  const names = (s: { available: string[] }) => (hide ? [] : s.available);
+  const answered = [...v.members.filter((m) => m.response !== "pending"), ...v.guests].map((m) => m.name);
   return {
     // For the organizer only: what they need to confirm from this page (POST /api/group-plans/<id>/confirm), every
     // answer with its note, and the message for the group once it's confirmed.
@@ -4732,6 +4775,7 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
             waiting_for: waitingFor(g, [...v.members, ...v.guests].map((m) => m.name)),
             // Made without an account and not kept yet: the page offers to keep it in an inbox.
             claimable: organizer.shadow === 1,
+            ...(isNotice(g) ? { scans: g.guest_views } : {}),
           },
         }
       : {}),
@@ -4743,15 +4787,18 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
     // uses_agent: false when the organizer made this in the browser and no AI agent is involved (the page says so).
     organizer: { name: v.organizer?.name ?? "", uses_agent: await organizerUsesAgent(env, g.organizer_id) },
     // false when the organizer has no Swish account, so guests can't connect their own agent to theirs.
-    can_connect: await organizerHasAccount(env, g.organizer_id),
+    can_connect: !isNotice(g) && (await organizerHasAccount(env, g.organizer_id)),
+    // A printed notice: everyone but the organizer gets how many can make each time, and no names.
+    notice: isNotice(g),
     // The game this plan is for, if it was made on a /play page: the only addresses the page turns into a link.
     play: ((game) => (game ? { name: game.name, url: game.url } : null))(gameAt(g.location)),
     // The /club this poll picks a date for: the page offers its calendar.
     club: ((c) => (c ? `/club/${c.token}` : null))(await env.DB.prepare("SELECT token FROM club_dates WHERE plan_id = ?").bind(g.id).first<{ token: string }>()),
-    slots: v.slots.map((s, i) => ({ index: s.index, start: s.start, end: s.end, local: s.local, available: s.available, count: s.count, past: groupSlots(g)[i].start < t })),
+    slots: v.slots.map((s, i) => ({ index: s.index, start: s.start, end: s.end, local: s.local, available: names(s), count: s.count, past: groupSlots(g)[i].start < t })),
     best_slots: v.best_slots,
-    chosen: v.chosen,
-    answered: [...v.members.filter((m) => m.response !== "pending"), ...v.guests].map((m) => m.name),
+    chosen: v.chosen && { ...v.chosen, available: names(v.chosen) },
+    answered: hide ? [] : answered,
+    answers: answered.length,
     me: me ? { name: me.name, response: me.response, available: availableOf(me), note: me.note, connected: me.converted_agent_id !== null } : null,
     calendar_url: v.calendar_url ? `${guestLink(origin, g.guest_token!)}.ics` : null,
   };
@@ -4794,11 +4841,12 @@ async function guestAnswer(req: Request, env: Env, token: string, origin: string
     // The cap is checked inside the insert, so answers arriving together cannot push the plan past it.
     const added = await env.DB.prepare(
       `INSERT INTO group_plan_guests (group_plan_id, name, secret_hash, response, available, note, responded_at, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id = ?1) < ${GROUP_MAX_GUESTS}`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE (SELECT COUNT(*) FROM group_plan_guests WHERE group_plan_id = ?1) < ${isNotice(g) ? NOTICE_MAX_GUESTS : GROUP_MAX_GUESTS}`,
     ).bind(g.id, name, await sha256(secret), response, available ? JSON.stringify(available) : null, note, t).run();
     if (!added.meta.changes) {
-      throw new HttpError(409, `This plan already has ${GROUP_MAX_GUESTS} guest answers. Ask the organizer to add you.`, {}, { code: "guest_limit" });
+      throw new HttpError(409, `This plan already has ${isNotice(g) ? NOTICE_MAX_GUESTS : GROUP_MAX_GUESTS} guest answers. Ask the organizer to add you.`, {}, { code: "guest_limit" });
     }
+    if (isNotice(g)) await addNotice(env, "answered").run();
   }
   // A link made without an account is kept longer once someone answers.
   await env.DB.prepare("UPDATE group_plans SET updated_at = ?1, expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ?2 END WHERE id = ?3")
@@ -4920,6 +4968,8 @@ const GUEST_MAX_CONNECTS = 10;
 async function guestConnect(req: Request, env: Env, token: string, origin: string): Promise<Response> {
   await rateLimit(env, `guest:ip:${clientIp(req)}`, LIMITS.guestAnswersPerIp, `at most ${LIMITS.guestAnswersPerIp[0]} requests per hour from one IP address`);
   const g = await planByGuestToken(env, token);
+  // Joining would show it everyone's names.
+  if (isNotice(g)) throw new HttpError(409, "Agents can't connect through a printed notice.", {}, { code: "notice_no_connect" });
   if (!(await organizerHasAccount(env, g.organizer_id))) {
     throw new HttpError(409, "The organizer made this link without a Swish account, so there is no agent to connect to.", {}, { code: "organizer_has_no_account" });
   }
@@ -5051,7 +5101,8 @@ async function showGuestPage(req: Request, env: Env, origin: string, token: stri
     ];
     return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/markdown; charset=utf-8", ...NOINDEX } });
   }
-  await env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ?").bind(g.id).run();
+  if (isNotice(g)) await countScan(env, g.id, new URL(req.url).searchParams.get("ref"));
+  else await env.DB.prepare("UPDATE group_plans SET guest_views = guest_views + 1 WHERE id = ?").bind(g.id).run();
   return new Response(guestPage(origin, token, { title: g.title, organizer: organizer.name, usesAgent }, GUEST_HOST_WIDGET), { headers: { ...inboxHeaders, ...NOINDEX } });
 }
 

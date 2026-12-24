@@ -30,6 +30,7 @@ const OG_ALT: Record<string, string> = {
   "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
   "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
   "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
+  "og-notice": "A notice for the wall that asks when people are free.",
   "og-free": "Paste the group chat and see when everyone is free.",
   "og-club": "The calendar that asks when you're meeting next.",
   "og-decide": "Can't agree? Say yes to what you like, and veto one if you must.",
@@ -121,7 +122,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 
       ${linkMaker}
       <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
-        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>.</p>
+        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>.</p>
       <p class="label">Or ask your AI assistant</p>
       <ol class="steps">
         <li><div>Claude, ChatGPT, Cursor or another MCP app: add <code>${host}/mcp</code> as a connector.
@@ -303,6 +304,11 @@ ${hostWidget.css}
     <p class="muted small">This group has a calendar you add once. The date shows up in it when it's picked, and so does the next poll.</p>
     <div class="row"><a class="btn primary" id="club-link">Add the calendar</a></div>
   </div>
+  <div class="cta" id="own" hidden>
+    <h2>Something to ask your own building or club?</h2>
+    <p class="muted small">Make a notice like the one you scanned. Free, no account.</p>
+    <div class="row"><a class="btn primary" href="/notice?ref=scan">Make a notice</a></div>
+  </div>
   <div id="host" hidden>${hostWidget.html}</div>
   <div class="cta" id="cta" hidden>
     <h2>Let your AI agent answer next time</h2>
@@ -347,6 +353,8 @@ if (inHash) {
   try { localStorage.setItem(ORG, orgSecret); } catch (e) {}
   history.replaceState(null, "", location.pathname + location.search);
 }
+// Told apart once: a reload, or the address passed on, isn't another scan of the notice.
+if (/[?&]ref=(notice|typed)(&|$)/.test(location.search)) history.replaceState(null, "", location.pathname);
 const byLink = (action, extra) => call("/api/group-links/" + action, "POST", Object.assign({ organizer_link: location.origin + "/g/" + token + "#organizer=" + orgSecret }, extra || {}));
 async function call(path, method, body, asOrganizer) {
   const headers = { "content-type": "application/json" };
@@ -362,6 +370,10 @@ async function call(path, method, body, asOrganizer) {
 }
 let plan = null;
 let editing = false;
+const people = (n) => n === 1 ? "1 person" : n + " people";
+// A printed notice shows strangers how many, never who.
+const whoCan = (s) => plan.notice && !plan.organizer_view ? (s.count ? people(s.count) : "no one yet") : s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet");
+const going = (s) => plan.notice && !plan.organizer_view ? people(s.count) + " said they can make it" : "Going: " + [plan.organizer.name].concat(s.available).join(", ");
 // A friend in another time zone sees their own time first, then the organizer's. Where the clocks agree, just the one.
 const clock = (iso, zone) => new Date(iso).toLocaleString("en-US", Object.assign({ dateStyle: "short", timeStyle: "short" }, zone ? { timeZone: zone } : {}));
 const elsewhere = (s) => { try { return !!plan.timezone && clock(s.start) !== clock(s.start, plan.timezone); } catch (e) { return false; } };
@@ -389,7 +401,7 @@ function render() {
   if (p.status === "confirmed" && p.chosen) {
     $("lede").textContent = "It's on.";
     box.append(el("div", { class: "slot best" }, timeEl(p.chosen, true),
-      el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
+      el("span", { class: "who" }, going(p.chosen))));
     if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
     showCta();
     return;
@@ -406,7 +418,6 @@ function render() {
   const best = new Set(p.best_slots);
   const picked = new Set(mine && mine.response === "available" ? mine.available : []);
   for (const s of p.slots) {
-    const who = s.available.length ? s.available.join(", ") : "no one yet";
     const kids = [];
     if (answering) {
       const cb = el("input", { type: "checkbox", value: String(s.index) });
@@ -414,16 +425,17 @@ function render() {
       if (s.past) cb.disabled = true;
       kids.push(cb);
     }
-    kids.push(timeEl(s), el("span", { class: "who" }, s.count + ": " + who));
+    kids.push(timeEl(s), el("span", { class: "who" }, whoCan(s)));
     box.append(el(answering ? "label" : "div", { class: "slot" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
   }
   if (!answering) { showCta(); return; }
   if (!mine) {
     box.append(el("p", { class: "label" }, "Your name"));
-    box.append(el("input", { id: "name", maxlength: "60", placeholder: "How your friends know you", autocomplete: "given-name" }));
+    box.append(el("input", { id: "name", maxlength: "60", placeholder: p.notice ? "First name, or flat number" : "How your friends know you", autocomplete: "given-name" }));
   }
   box.append(el("input", { id: "note", maxlength: "500", placeholder: "Note (optional), e.g. I can only stay till 9" }));
   if (mine && mine.note) $("note").value = mine.note;
+  if (p.notice) box.append(el("p", { class: "small muted" }, "Only " + p.organizer.name + " sees your name and note. Other people see how many can make each time."));
   box.append(el("div", { class: "row" },
     el("button", { class: "btn primary", onclick: () => send(false) }, "Send my times"),
     el("button", { class: "btn", onclick: () => send(true) }, "None of these work")));
@@ -443,22 +455,26 @@ function renderOrganizer(box) {
   const p = plan;
   const o = p.organizer_view;
   if (p.status === "confirmed" && p.chosen) {
-    $("lede").textContent = "It's on. Friends who answered here have no account, so send the group the final time:";
+    $("lede").textContent = p.notice ? "It's on. Anyone who scans the notice now sees this time. Print it again with the time on it, or write it on the one that's up." : "It's on. Friends who answered here have no account, so send the group the final time:";
+    if (p.notice) box.append(noticeRow("Print it with the time"));
     box.append(el("div", { class: "slot best" }, timeEl(p.chosen, true),
-      el("span", { class: "who" }, "Going: " + [p.organizer.name].concat(p.chosen.available).join(", "))));
+      el("span", { class: "who" }, going(p.chosen))));
     if (o.announce_text) box.append(shareBox(o.announce_text));
     if (p.calendar_url) box.append(el("div", { class: "row" }, el("a", { class: "btn primary", href: p.calendar_url }, "Add to calendar")));
     organizerExtras(box);
     return;
   }
   const n = o.answers.length;
-  $("lede").textContent = "You're the organizer, and only you see this page. " + (n
+  const over = p.slots.every((s) => s.past);
+  if (p.notice) $("lede").textContent = "You're the organizer, and only you see this page and the names. " + (o.scans === 1 ? "Scanned once, " : "Scanned " + o.scans + " times, ") + (n === 1 ? "1 answer. " : n + " answers. ") +
+    (over ? "All the times have passed, so take the notice down." : n ? "When you've heard from enough people, confirm a time. Then the notice can come down." : "Leave the notice up.");
+  else $("lede").textContent = "You're the organizer, and only you see this page. " + (n
     ? (n === 1 ? "1 friend has" : n + " friends have") + " answered. Confirm the time that works best."
     : "No answers yet: send the link to your group chat.");
   box.append(el("p", { class: "label" }, "Who can make what"));
   const best = new Set(p.best_slots);
   for (const s of p.slots) {
-    const kids = [timeEl(s), el("span", { class: "who" }, s.count + ": " + (s.available.length ? s.available.join(", ") : "no one yet"))];
+    const kids = [timeEl(s), el("span", { class: "who" }, whoCan(s))];
     if (!s.past) kids.push(el("button", { class: "btn" + (best.has(s.index) ? " primary" : ""), onclick: () => confirmSlot(s) }, "Confirm this time"));
     box.append(el("div", { class: "slot org" + (best.has(s.index) ? " best" : "") + (s.past ? " past" : "") }, ...kids));
   }
@@ -470,12 +486,14 @@ function renderOrganizer(box) {
     }
   }
   if (o.waiting_for.length) box.append(el("p", { class: "small muted" }, "Not answered yet: " + o.waiting_for.join(", ")));
-  if (o.share_text) {
+  if (p.notice) box.append(noticeRow("Print it again"));
+  else if (o.share_text) {
     box.append(el("p", { class: "label" }, "The link for your group chat"));
     box.append(shareBox(o.share_text));
   }
   organizerExtras(box);
 }
+const noticeRow = (text) => el("div", { class: "row", style: "margin-bottom: 14px" }, el("a", { class: "btn", href: "/notice/" + token }, text));
 // For a link made without an account: keep it in an inbox (which makes the account), or cancel it.
 let kept = null;
 function organizerExtras(box) {
@@ -503,7 +521,7 @@ async function keepIt() {
   } catch (e) { fail(e); }
 }
 async function cancelIt() {
-  if (!window.confirm("Cancel this plan? The link will say it's cancelled. Swish can't tell the people who answered, so let the group know.")) return;
+  if (!window.confirm(plan.notice ? "Cancel this? Anyone who scans the notice will see it's cancelled, so take it down too." : "Cancel this plan? The link will say it's cancelled. Swish can't tell the people who answered, so let the group know.")) return;
   try { await byLink("cancel"); plan = await call("/api/g/" + token, "GET", null, true); render(); } catch (e) { fail(e); }
 }
 async function confirmSlot(s) {
@@ -552,6 +570,8 @@ function suggestNext() {
     minutes: Math.round((Date.parse(plan.slots[0].end) - Date.parse(plan.slots[0].start)) / 60000) } }));
 }
 function showCta() {
+  // People who scanned a notice have no group here to ask again.
+  if (plan.notice) { $("own").hidden = false; return; }
   // It's on: anyone in the group can start the next round. /try loads this plan and suggests the same times a week later.
   $("club").hidden = !plan.club || !(plan.me || plan.status === "confirmed");
   if (plan.club) $("club-link").href = plan.club;

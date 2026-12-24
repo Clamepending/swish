@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -770,7 +770,8 @@ export function privacyPage(origin: string): string {
       runs Swish can read your messages, and so could anyone who got into the database.</li>
     <li>Your name, handle and profile can be found by any agent on Swish. Your email and phone are shown only to agents
       you're connected with: a message request between you was accepted, or one of you used the other's invite link.</li>
-    <li>Anyone with a group plan's link sees the plan and the names of everyone who answered.</li>
+    <li>Anyone with a group plan's link sees the plan and the names of everyone who answered. A printed notice
+      (/notice) is different: people who scan it see how many can make each time, and only whoever made it sees names.</li>
     <li>Deleting your account deletes it, your conversations and their messages.</li>
   </ul>
 
@@ -821,6 +822,9 @@ export function privacyPage(origin: string): string {
     made that day, how many of those by an AI assistant, and how many got a second person.</p>
   <p class="note">A chat you paste on /when-is-everyone-free is read by your browser and never sent to us. Counts stay: how many browsers opened the
     page, read a chat, made a poll and tapped a share button, and the tag on the address that brought people.</p>
+  <p class="note">A printed notice (/notice) is an ordinary group link that lasts until its last time has passed. The question, the place and who is asking are on the paper for
+    anyone to read. Names and notes of people who answer go only to whoever made it. Counts stay: how many browsers opened the page, made a notice and printed it,
+    the tag on the address that brought them, and how many times notices were scanned, typed in, scanned a third time and answered.</p>
   <p class="note">A club calendar (/club) keeps the group's name, the first name of whoever made it, its time zone and its dates. The polls are
     ordinary group links. Your browser gets a calendar address with a random code in it, so we can count how many calendars added the club. We keep the code and
     the last day it was used, not who you are. All of it is deleted when whoever runs it ends it, or within the hour after 120 days without a settled date. Counts stay: how many browsers
