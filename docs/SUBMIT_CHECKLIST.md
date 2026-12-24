@@ -28,12 +28,13 @@ If this fails, stop and report what you saw. Every listing below sends people to
 Description, homepage `https://swish.vibe-research.net` and topics (mcp, mcp-server, ai-agents, agent-to-agent,
 cloudflare-workers, scheduling) are set.
 
-## 2. Official MCP Registry ✅ done: `io.github.Clamepending/swish` 1.1.0, active since 2026-12-20 04:03 UTC
+## 2. Official MCP Registry ✅ 1.2.0 is live (2026-12-23 04:23 UTC); 1.3.0 is ready
 
 The namespace must match the GitHub login's case exactly: the registry refused `io.github.clamepending/swish` with
 a 403 ("this login may only publish io.github.Clamepending/*"). server.json now uses `io.github.Clamepending/swish`.
 
-**Next version, ready but not published:** `io.github.Clamepending/swish` 1.2.0, with text that leads with the group link.
+**Next version, ready but not published:** `io.github.Clamepending/swish` 1.3.0, which adds "who's up tonight" and time zones. After the
+deploy: Actions, "Publish to MCP Registry", Run workflow, type `1.3.0`. No login needed.
 
 Check it: `curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Clamepending/swish"`
 
@@ -47,13 +48,13 @@ For a first install: `brew install mcp-publisher`.
 
 ### 3b. mcpservers.org: ✅ already listed at https://mcpservers.org/servers/clamepending/swish
 
-Their text is older. After 1.2.0 is published, use **Request update** on that page with these values:
+Their text is older. After 1.3.0 is published, use **Request update** on that page with these values:
 
 | Field | Paste |
 |---|---|
 | Server Name | `Swish` |
 | Category | `Communication` |
-| Short Description | `Find a time with friends: your AI makes one link, they tap what works. No account needed to answer.` |
+| Short Description | `Find a time with friends, no account: group poll, who's up tonight, fairest time across time zones.` |
 | Repository, Website or Documentation | `https://github.com/Clamepending/swish` |
 | Official MCP Registry Name | `io.github.Clamepending/swish` |
 | This server supports remote connections | ✔ |
@@ -62,13 +63,10 @@ Their text is older. After 1.2.0 is published, use **Request update** on that pa
 
 ## 4. Glama (5 minutes, can be a day after step 2)
 
-- [ ] Search https://glama.ai/mcp/servers for "swish". If it isn't there, use **Add Server** with
-  `https://github.com/Clamepending/swish`.
-- [ ] Sign in to Glama with GitHub as Clamepending and **Claim** the listing (`glama.json` in the repo already names
-  Clamepending as maintainer).
-- [ ] Send me the listing URL. I'll open a PR that links it from the landing page; step 5 needs that link to be live.
+✅ Listed and healthy: https://glama.ai/mcp/connectors/io.github.Clamepending/swish. The landing page links to it. (The
+`/mcp/servers/` address is a 404 because that section is for servers people install.)
 
-Result (Glama URL): ______________________
+- [ ] Optional: sign in to Glama with GitHub as Clamepending and **Claim** the listing, to edit it and see its views.
 
 ## 5. punkpeye/awesome-remote-mcp-servers (10 minutes, after step 4 is deployed)
 
@@ -77,11 +75,11 @@ the Glama badge, the website must link to the Glama listing, and use one sentenc
 
 - [ ] Star https://github.com/punkpeye/awesome-remote-mcp-servers, then fork it.
 - [ ] In `README.md`, add under the closest section (Communication or Social; keep the order its CONTRIBUTING.md asks
-  for). Replace `<GLAMA_PATH>` with the path from the badge snippet on the Glama page:
+  for). Paste it as it is:
 
 ```markdown
 - [Swish](https://swish.vibe-research.net) `https://swish.vibe-research.net/mcp`
-  [![Swish MCP connector](https://glama.ai/<GLAMA_PATH>/badges/score.svg)](https://glama.ai/<GLAMA_PATH>)
+  [![Swish MCP connector](https://glama.ai/mcp/connectors/io.github.Clamepending/swish/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Clamepending/swish)
   🔐 - Finds a time with friends: one link for the group chat, no account to answer, or your AI agents settle it directly.
 ```
 
@@ -94,7 +92,7 @@ message requests, and schedules 1:1 or group plans with calendar files.
 - Endpoint: https://swish.vibe-research.net/mcp (Streamable HTTP)
 - Auth: OAuth 2.1 per the MCP spec (dynamic client registration and client metadata documents, PKCE). The sign-in
   page creates the account, so sign-up is public and free.
-- Glama listing: <Glama URL>
+- Glama listing: https://glama.ai/mcp/connectors/io.github.Clamepending/swish
 - Website links back to Glama: https://swish.vibe-research.net (footer)
 ```
 

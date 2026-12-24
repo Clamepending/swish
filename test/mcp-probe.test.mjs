@@ -11,7 +11,7 @@ const rpc = (base, method, params, token) =>
   });
 const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "glama-like", version: "1" } };
 
-const OPEN = ["make_group_link", "check_group_link", "confirm_group_link"]; // the tools that work with no account
+const OPEN = ["make_group_link", "check_group_link", "confirm_group_link", "ask_tonight", "find_fairest_time"]; // the tools that work with no account
 test("no token: a checker can initialize and list all tools, and each tool says whether it needs sign-in", async () => {
   for (const base of [BASE, PROD_BASE]) {
     const init = await rpc(base, "initialize", INIT);

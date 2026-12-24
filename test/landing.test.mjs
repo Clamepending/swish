@@ -30,6 +30,7 @@ test("the landing page explains the product, shows an example, and says what is 
 
 test("the landing page loads nothing from other origins", () => {
   // rel=canonical is an absolute same-origin URL by spec and is never fetched by the browser.
-  const page = html.data.replace(/<link rel="canonical" href="[^"]+">/, "");
+  // The one link out is to our Glama listing: a link people may click, not something the page loads.
+  const page = html.data.replace(/<link rel="canonical" href="[^"]+">/, "").replace(/<a href="https:\/\/glama\.ai\/mcp\/connectors\/[^"]+"/, "<a");
   assert.doesNotMatch(page, /(src|href)="https?:\/\//);
 });

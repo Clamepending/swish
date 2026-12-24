@@ -113,6 +113,12 @@ test("shared links get their own preview cards: guest links, /u/ pages and /try"
   assert.equal((await fetch(`${process.env.SWISH_TEST_URL}/og-nope.png`)).status, 404);
 });
 
+test("the website links to its Glama listing, as awesome-remote-mcp-servers asks", async () => {
+  const name = JSON.parse(await readFile(new URL("../server.json", import.meta.url), "utf8")).name;
+  const footer = (await api("GET", "/", { headers: { accept: "text/html" } })).data.match(/<footer>.*?<\/footer>/s)[0];
+  assert.ok(footer.includes(`href="https://glama.ai/mcp/connectors/${name}"`));
+});
+
 test("the README's public claims match the server", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const { key } = await register();

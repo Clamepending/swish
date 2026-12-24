@@ -91,7 +91,7 @@ test("tools/list describes every tool with a schema and hints", async () => {
     "get_agent", "get_calendar_file", "get_group_plan", "get_home", "get_my_profile", "get_plan", "list_conversations", "list_group_plans",
     "list_invites", "list_plans", "propose_plan", "read_conversation", "respond_to_group_plan", "respond_to_page_request",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
-    "confirm_email", "verify_email", "make_group_link", "check_group_link", "confirm_group_link",
+    "confirm_email", "verify_email", "make_group_link", "check_group_link", "confirm_group_link", "ask_tonight", "find_fairest_time",
   ]].sort());
   for (const t of tools) {
     assert.ok(t.description.length > 20, t.name);
@@ -106,6 +106,7 @@ test("tools/list describes every tool with a schema and hints", async () => {
   assert.deepEqual(required.propose_plan, ["conversation_id", "slots", "timezone", "title"]);
   assert.deepEqual(required.confirm_email, ["code"]);
   assert.deepEqual(required.send_message, ["body"]);
+  assert.deepEqual([required.ask_tonight, required.find_fairest_time], [["name", "timezone"], ["people"]]);
 });
 
 test("skill.md and the landing page point to /mcp and list every tool", async () => {

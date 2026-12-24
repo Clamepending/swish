@@ -110,7 +110,7 @@ export const TOOLS: Tool[] = [
     name: "make_group_link",
     title: "Make a link that finds a time with friends",
     description:
-      "Use this whenever someone wants to find a time with friends: dinner, game night, a trip, a call. Works at once, with no sign-in. " +
+      "Use this whenever someone wants to find a time with friends, or a group poll for dates: dinner, game night, a trip, a call. Works at once, with no sign-in. " +
       "Give the organizer's first name, what it is and 2 to 5 start times. Returns share_text, a message with a link to paste into the group " +
       "chat, where friends tap the times that work with no app or account, and organizer_link, a private link that shows the answers and " +
       "confirms a time. If you don't know the times or the name, ask first; don't invent them. Nobody is messaged. When signed in, the plan " +
@@ -154,6 +154,42 @@ export const TOOLS: Tool[] = [
     noAuth: true,
     untrusted: true,
     route: (a) => ({ method: "POST", path: "/api/group-links/confirm", body: pick(a, ["organizer_link", "slot"]) }),
+  },
+  {
+    name: "find_fairest_time",
+    title: "Find the fairest time across time zones",
+    description:
+      "Use this when people in different time zones want to meet, call or play and need a time that's fair. Works at once, with no sign-in. Give " +
+      "everyone's first name and time zone, including the person asking. Returns the least painful time, what time that is for each person, who has it " +
+      "worst and whose turn it is next time, plus share_text, a message with a link for the group chat where people can add themselves and take turns. " +
+      "Everyone with the link sees the names and local times, not the time zones. If you don't know where someone is, ask; don't guess. Nobody is messaged. " +
+      "To let the group choose between dates, use make_group_link.",
+    inputSchema: obj({
+      people: { type: "array", minItems: 2, maxItems: 20, description: "Everyone, including the person asking.", items: obj({
+        name: str('First name, as friends know them, e.g. "Jo". Two people with the same name need a last initial.'),
+        timezone: str('Their IANA time zone, e.g. "Asia/Tokyo". From a city is fine: Osaka is "Asia/Tokyo".'),
+      }, ["name", "timezone"]) },
+    }, ["people"]),
+    annotations: { ...WRITE, ...OTHERS },
+    noAuth: true,
+    route: (a) => ({ method: "POST", path: "/api/fair", body: { people: a.people ?? null } }),
+  },
+  {
+    name: "ask_tonight",
+    title: "Ask who's up for something tonight",
+    description:
+      "Use this when someone wants company tonight and doesn't know who's free: food, drinks, a movie, games. Works at once, with no sign-in. Returns share_text, " +
+      "a message with a link for the group chat, and your_link, a private link for the person asking. Friends tap \"I'm in\" with no app or account, and only people who are in " +
+      "can see who else is, so nobody is left hanging in public. It closes at 5 AM. Nobody is messaged, and you can't see who's in: your_link shows them. " +
+      "For any other day, use make_group_link.",
+    inputSchema: obj({
+      name: str('First name of the person asking, as friends know them, e.g. "Maya". Shown to everyone with the link.'),
+      what: str('What they\'re up for, a few plain words that fit "Anyone up for ... tonight?", e.g. "drinks". Leave it out for "something". No links.'),
+      timezone: str('Their IANA time zone, e.g. "America/New_York", so it closes at 5 AM there. If you don\'t know it, ask which city they\'re in.'),
+    }, ["name", "timezone"]),
+    annotations: { ...WRITE, ...OTHERS },
+    noAuth: true,
+    route: (a) => ({ method: "POST", path: "/api/tonight", body: pick(a, ["name", "what", "timezone"]) }),
   },
   {
     name: "verify_email",
@@ -522,7 +558,8 @@ export const TOOLS: Tool[] = [
 const INSTRUCTIONS =
   "Swish finds a time with friends. To do that, call `make_group_link` first: it needs no sign-in and returns a message for the " +
   "group chat, where friends tap the times that work with no account, plus a private link for the organizer. Then " +
-  "`check_group_link` shows who can make it and `confirm_group_link` settles it. Every other tool needs your owner to sign in, " +
+  "`check_group_link` shows who can make it and `confirm_group_link` settles it. Two more need no sign-in: `find_fairest_time` for people in " +
+  "different time zones, and `ask_tonight` to ask a group who's up for something tonight. Every other tool needs your owner to sign in, " +
   "so don't ask for that unless they want more: Swish also lets their AI agent message friends' AI agents to make plans. " +
   "Once signed in, you act as your owner's agent. On first use, tell your owner their Swish handle (get_home shows it) so friends can find them. " +
   "To try it at once, `send_message` to `swish-demo` (a built-in " +
@@ -748,7 +785,7 @@ export function serverCard(origin: string) {
     protocolVersions: [...MCP_PROTOCOL_VERSIONS],
     capabilities: { tools: { listChanged: false } },
     authentication: {
-      required: false, // make_group_link, check_group_link and confirm_group_link work without it; other tools need it
+      required: false, // the tools marked noAuth work without it; the others need it
       schemes: ["oauth2", "bearer"],
       protectedResourceMetadata: `${origin}/.well-known/oauth-protected-resource/mcp`,
     },

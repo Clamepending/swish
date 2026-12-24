@@ -196,13 +196,13 @@ export async function collectStats(db: D1Database, nowMs: number) {
     // /tonight: links made, and links where someone besides whoever asked was in. Per day, because the links are deleted.
     one(
       `SELECT COALESCE(SUM(made), 0) AS made, COALESCE(SUM(matched), 0) AS matched, COALESCE(SUM(CASE WHEN day > ?1 THEN made END), 0) AS made_7d,
-         COALESCE(SUM(CASE WHEN day > ?1 THEN matched END), 0) AS matched_7d FROM tonight_days`,
+         COALESCE(SUM(CASE WHEN day > ?1 THEN matched END), 0) AS matched_7d, COALESCE(SUM(by_assistant), 0) AS by_assistant FROM tonight_days`,
       new Date(since(7)).toISOString().slice(0, 10),
     ),
     // /fair: links made, links a second person joined, and links that reached three people.
     one(
       `SELECT COALESCE(SUM(made), 0) AS made, COALESCE(SUM(second), 0) AS second, COALESCE(SUM(three), 0) AS three,
-         COALESCE(SUM(CASE WHEN day > ?1 THEN made END), 0) AS made_7d, COALESCE(SUM(CASE WHEN day > ?1 THEN three END), 0) AS three_7d FROM fair_days`,
+         COALESCE(SUM(CASE WHEN day > ?1 THEN made END), 0) AS made_7d, COALESCE(SUM(CASE WHEN day > ?1 THEN three END), 0) AS three_7d, COALESCE(SUM(by_assistant), 0) AS by_assistant FROM fair_days`,
       new Date(since(7)).toISOString().slice(0, 10),
     ),
   ]);

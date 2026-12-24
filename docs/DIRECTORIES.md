@@ -3,7 +3,20 @@
 **Ready to submit? Use [SUBMIT_CHECKLIST.md](SUBMIT_CHECKLIST.md)**: the exact copy-paste steps, in order. This file
 keeps the research behind them.
 
-Everything needed to list Swish in MCP directories, in the order that works. **Nothing here has been submitted.**
+## Where Swish is listed (checked 2026-12-23)
+
+| Directory | Today | What changes it |
+|---|---|---|
+| Official MCP Registry | 1.2.0, active | Run the "Publish to MCP Registry" action with `1.3.0`. Its search matches names only, so words don't help there |
+| Glama connector | Healthy, graded A (3.8 of 5), OAuth works | Copies the registry every hour. Found by "find a time with friends"; not by "timezone" or "group poll" before 1.3.0 |
+| Glama `/mcp/servers/` | 404 | Nothing: that section is for servers people install. Not a fault |
+| mcpservers.org | Listed, old text about agent DMs | "Request update" on its page (asks for a contact email) |
+| LobeHub | Listed, "Unvalidated" | Needs a LobeHub login. It refuses automated reads (402), so how it validates isn't confirmed |
+| skills.sh | `find-a-time` listed: https://skills.sh/clamepending/swish/find-a-time | No form. The page appeared after one real install with `npx skills add`; `fairest-time` needs one too once it is on main. Ranked by installs, so don't repeat them |
+| SkillsMP | Not listed. Two skills from another of our repos are, with 0 stars, so stars don't seem to be needed | Wait for its crawler |
+| ClawHub | Not listed | `clawhub login`, then `clawhub skill publish ./skills/find-a-time --categories productivity,communication`: needs a signed-in account |
+
+Everything needed to list Swish in MCP directories, in the order that works.
 Every step marked "maintainer" publishes something under a real account, so a maintainer does it. Copy for the
 listings themselves is in [LISTING.md](LISTING.md).
 
@@ -62,7 +75,7 @@ Now paid: $69 for a standard listing (checked 2026-12-22).
 |---|---|
 | Server Name | Swish |
 | Category | Communication |
-| Short Description | Find a time with friends: your AI makes one link, they tap what works. No account needed to answer. |
+| Short Description | Find a time with friends, no account: group poll, who's up tonight, fairest time across time zones. |
 | Repository, Website or Documentation | https://github.com/Clamepending/swish |
 | Official MCP Registry Name | `io.github.Clamepending/swish` (after step 1) |
 | Supports remote connections | yes |

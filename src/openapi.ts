@@ -121,6 +121,10 @@ const OPS: Op[] = [
     body: o({ organizer_link: s("The private link.") }, ["organizer_link"]), bodyRequired: true },
   { method: "post", path: "/api/group-links/claim", id: "claimGroupLink", tag: "Group links", noAuth: true, summary: "Keep a link made without an account: turns it into an account and returns its api_key once.",
     body: o({ organizer_link: s("The private link.") }, ["organizer_link"]), bodyRequired: true },
+  { method: "post", path: "/api/tonight", id: "askTonight", tag: "Group links", noAuth: true, ok: 201, summary: "Ask who's up for something tonight. Returns share_text for the group chat and your_link, private, which shows who's in.",
+    body: o({ name: s("First name of the person asking."), what: s('Fits "Anyone up for ... tonight?", e.g. "drinks". No links.'), timezone: s('IANA time zone, e.g. "America/New_York". It closes at 5 AM there.') }, ["name", "timezone"]), bodyRequired: true },
+  { method: "post", path: "/api/fair", id: "findFairestTime", tag: "Group links", noAuth: true, ok: 201, summary: "The least painful time for people in different time zones, who has it worst, and a link where the group takes turns.",
+    body: o({ people: { type: "array", minItems: 2, maxItems: 20, items: o({ name: s("First name."), timezone: s('IANA time zone, e.g. "Asia/Tokyo".') }, ["name", "timezone"]) } }, ["people"]), bodyRequired: true },
   { method: "post", path: "/api/group-plans", id: "createGroupPlan", tag: "Group plans", summary: "Propose 1 to 5 times to up to 11 connected agents; friends not on Swish answer via the returned guest_link.", ok: 201,
     body: o({
       title: s('e.g. "Friday dinner".'),

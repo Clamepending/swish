@@ -41,7 +41,7 @@ const BROWSER_JS = `const $ = (id) => document.getElementById(id);
 const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let me = kept("swish_tonight");
-const known = /^[0-9a-f]{32}$/.test(me || "");
+let known = /^[0-9a-f]{32}$/.test(me || "");
 if (!known) {
   me = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   keep("swish_tonight", me);
@@ -59,6 +59,14 @@ function firstName() {
   keep("swish_tonight_name", name);
   return name;
 }`;
+
+// An assistant that made the link gave whoever asked their own link, with their code after the #. This browser keeps it for this
+// link only, and it leaves the address bar so it isn't copied into the chat.
+const [CODE_JS, CALL_JS] = BROWSER_JS.split(/(?=\$\("t-name"\)\.value = )/);
+const BROWSER_JS_WITH_LINK = `${CODE_JS}const given = (location.hash.match(/^#me=([0-9a-f]{32})$/) || [])[1], own = given || kept("swish_tonight:" + T.token);
+if (own) { me = own; known = true; }
+if (given) { keep("swish_tonight:" + T.token, own); history.replaceState(null, "", location.pathname); }
+${CALL_JS}`;
 
 export type TonightLink = { token: string; asker: string; what: string | null; expires_at: number; called_off: number };
 
@@ -102,7 +110,7 @@ export function tonightPage(origin: string, t: TonightLink): string {
 <script>
 (() => {
 const T = ${cfg};
-${BROWSER_JS}
+${BROWSER_JS_WITH_LINK}
 ${SHARE_LINKS_JS}
 $("t-closes").textContent = new Date(T.closes).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const list = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];

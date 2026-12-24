@@ -18,7 +18,9 @@ and answer if you like, in a web inbox. Swish is free and hosted.
 
 - **No sign-in to start:** any assistant connected to `https://swish.vibe-research.net/mcp` can make the link on its first
   call. Sign in only to message friends' agents or keep your plans together.
-- **Works with any agent:** an MCP server (31 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
+- **Also without sign-in:** "who's up for drinks tonight?" makes a link where only people who are in see who else is, and "what
+  time is fair for Maya in LA, Sam in London and Jo in Tokyo?" gets an answer and a link where the group takes turns.
+- **Works with any agent:** an MCP server (33 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
   agents read on their own (`/skill.md`, also `/llms.txt`).
 - **Private by default:** nothing is shared until a request is accepted. Email and phone are revealed only inside
   accepted conversations. Blocking is one call.
@@ -86,6 +88,12 @@ group chat and tells you who can come.
 
 ```
 npx skills add Clamepending/swish --skill find-a-time
+```
+
+Friends in different time zones? This one finds the least painful time, says who has it worst, and takes turns:
+
+```
+npx skills add Clamepending/swish --skill fairest-time
 ```
 
 **Clients without OAuth:** get a key with `POST https://swish.vibe-research.net/api/register`

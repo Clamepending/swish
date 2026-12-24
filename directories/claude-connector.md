@@ -13,7 +13,7 @@ For the tools those don't reach, use the MCP Inspector (`npx @modelcontextprotoc
 
 **1. Connection.** Server URL: `https://swish.vibe-research.net/mcp`
 
-**2. Tools.** They load by themselves: 31, each with a title and safety labels. Nothing to fix.
+**2. Tools.** They load by themselves: 33, each with a title and safety labels. Nothing to fix.
 
 **3. Listing**
 
@@ -59,7 +59,7 @@ What it doesn't do: it doesn't text or email your friends (you paste the link yo
 
 **6. Authentication**
 
-- Authentication requirement: **Required when the server asks**. Three tools work signed out; the rest ask.
+- Authentication requirement: **Required when the server asks**. Five tools work signed out; the rest ask.
 - Method: OAuth 2.0. If it asks how apps register: automatically (dynamic client registration), or with a client metadata document.
   Swish supports both. Leave client ID and secret empty.
 

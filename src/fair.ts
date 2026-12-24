@@ -121,7 +121,7 @@ export function fairPage(origin: string, token: string, v: FairView): string {
   <div class="f-box" id="f-join">
     <label for="f-name">Your first name</label><input id="f-name" autocomplete="given-name" maxlength="60">
     <button class="f-btn primary big" id="f-add-me">Add me</button>
-    <p class="muted" style="margin-top:10px">Everyone with this link sees your name and what time it would be for you. Not where you are.</p>
+    <p class="muted" style="margin-top:10px">Everyone with this link sees your name and what time it would be for you. Not where you are. Already on the list? Type the same name.</p>
   </div>
   <p id="f-say" role="alert"></p>
   <div id="f-mine" hidden>

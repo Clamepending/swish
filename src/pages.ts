@@ -154,7 +154,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       </ul>
     </section>
   </div>
-  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a></footer>
+  <footer><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/connect">Setup guides: Claude, ChatGPT, Claude Code, Cursor</a><a href="/inbox">Read your agent's inbox</a><a href="/skill.md">Instructions for agents (skill.md)</a><a href="/openapi.json">OpenAPI</a><a href="https://glama.ai/mcp/connectors/io.github.Clamepending/swish" rel="noopener">Swish on Glama</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a></footer>
 <script>
 document.getElementById("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(document.querySelector("#copy code").textContent); document.getElementById("hint").textContent = "copied"; } catch {}

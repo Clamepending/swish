@@ -170,6 +170,9 @@ const LIMITS = {
   openLinksPerIpHour: [30, 60 * MINUTE],
   openLinksPerIpDay: [150, DAY],
   openLinksTotal: [1000, DAY],
+  // The same for /tonight and /fair links, counted apart. The site-wide ceilings above cover both kinds.
+  assistantLinksPerIpHour: [30, 60 * MINUTE],
+  assistantLinksPerIpDay: [150, DAY],
   organizerLinkUsesPerIp: [240, MINUTE], // reading answers, confirming or cancelling with a private organizer link
 } as const;
 
@@ -3461,23 +3464,39 @@ function friendName(v: unknown): string {
   return name;
 }
 
-// POST /api/tonight { me, name, what?, timezone }: a link that asks who's up for something tonight. No account.
+// Links made without a browser code come from an AI assistant, which may share its address with everyone else who uses it.
+async function limitAssistantLinks(req: Request, env: Env, kind: "tonight" | "fair", origin: string): Promise<void> {
+  const ip = ipKey(clientIp(req)), other = `Make it in a browser: ${origin}/${kind}`;
+  await rateLimit(env, `${kind}:assistant:${ip}:h`, LIMITS.assistantLinksPerIpHour, `too many links made from this address in the last hour. ${other}`);
+  await rateLimit(env, `${kind}:assistant:${ip}:d`, LIMITS.assistantLinksPerIpDay, `too many links made from this address today. ${other}`);
+}
+
+// POST /api/tonight { me?, name, what?, timezone }: a link that asks who's up for something tonight. No account. Without "me"
+// (the browser's code) one is made up and returned inside your_link, which opens the page as whoever asked.
 async function createTonight(req: Request, env: Env, origin: string): Promise<Response> {
   const body = await readJson(req, ["me", "name", "what", "timezone"]);
-  const token = randomHex(8), person = await browserHash("tonight", token, body.me), name = friendName(body.name), at = now();
+  const assistant = body.me === undefined, code = assistant ? randomHex(16) : body.me;
+  const token = randomHex(8), person = await browserHash("tonight", token, code), name = friendName(body.name), at = now();
   const expires = morningAfter(at, checkTimezone(body.timezone));
   // The question already ends in "tonight?".
   const what = optionalLine(body.what, "what", TONIGHT_WHAT_MAX)?.replace(/[\s?!.]*(\btonight\b)?[\s?!.]*$/i, "") || null;
   if (what && looksLikeLink(what)) throw new HttpError(400, "Leave web addresses out of it. Use plain words.", {}, { code: "no_links" });
-  await rateLimit(env, `tonight:ip:${ipKey(clientIp(req))}`, LIMITS.tonightLinksPerIp, "that's enough links for today");
+  if (assistant) await limitAssistantLinks(req, env, "tonight", origin);
+  else await rateLimit(env, `tonight:ip:${ipKey(clientIp(req))}`, LIMITS.tonightLinksPerIp, "that's enough links for today");
   await rateLimit(env, "tonight:all", LIMITS.tonightLinksTotal, "too many links were made today");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO tonight_links (token, asker, what, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(token, name, what, at, expires),
     env.DB.prepare("INSERT INTO tonight_people (token, person_hash, name, asker, joined_at) VALUES (?, ?, ?, 1, ?)").bind(token, person, name, at),
-    env.DB.prepare("INSERT INTO tonight_days (day, made) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET made = made + 1").bind(new Date(at).toISOString().slice(0, 10)),
+    env.DB.prepare("INSERT INTO tonight_days (day, made, by_assistant) VALUES (?1, 1, ?2) ON CONFLICT (day) DO UPDATE SET made = made + 1, by_assistant = by_assistant + ?2").bind(new Date(at).toISOString().slice(0, 10), Number(assistant)),
   ]);
   const link = `${origin}/tonight/${token}`;
-  return json({ token, link, share_text: tonightShareText(what, link), expires_at: new Date(expires).toISOString() }, 201);
+  const made = { token, link, share_text: tonightShareText(what, link), expires_at: new Date(expires).toISOString() };
+  if (!assistant) return json(made, 201);
+  return json({
+    ...made, your_link: `${link}#me=${code}`,
+    next_step: "Show share_text to your owner on its own, ready to paste into the group chat. Separately, give them your_link and say it's private: it opens the page as " +
+      "them, shows who's in, and can call it off. You can't see who's in, and nobody is messaged. It closes at 5 AM.",
+  }, 201);
 }
 
 // POST /api/tonight/<token> { me, in?, name? }: join, take it back, or just look. If whoever asked takes it back, it's off.
@@ -3556,8 +3575,10 @@ async function fairByToken(env: Env, token: string): Promise<FairLink | null> {
 }
 
 // POST /api/fair { me, name, timezone }: a link that finds the fairest time for a group, starting with whoever makes it.
+// Or { people: [{ name, timezone }, ...] }, from an AI assistant: the answer at once, and a link with everyone on it.
 async function createFair(req: Request, env: Env, origin: string): Promise<Response> {
-  const body = await readJson(req, ["me", "name", "timezone"]);
+  const body = await readJson(req, ["me", "name", "timezone", "people"]);
+  if (body.people !== undefined) return fairForAll(req, env, origin, body);
   const token = randomHex(8), person = await browserHash("fair", token, body.me), name = friendName(body.name), timezone = checkTimezone(body.timezone), at = now();
   await rateLimit(env, `fair:ip:${ipKey(clientIp(req))}`, LIMITS.fairLinksPerIp, "that's enough links for today");
   await rateLimit(env, "fair:all", LIMITS.fairLinksTotal, "too many links were made today");
@@ -3567,6 +3588,46 @@ async function createFair(req: Request, env: Env, origin: string): Promise<Respo
     env.DB.prepare("INSERT INTO fair_days (day, made) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET made = made + 1").bind(new Date(at).toISOString().slice(0, 10)),
   ]);
   return json({ token, link: `${origin}/fair/${token}` }, 201);
+}
+
+// Nobody owns this link and every entry is waiting to be taken over: whoever opens it and types their name gets theirs.
+async function fairForAll(req: Request, env: Env, origin: string, body: Record<string, unknown>): Promise<Response> {
+  if (body.me !== undefined || body.name !== undefined || body.timezone !== undefined) throw new HttpError(400, 'Send "people" on its own, with everyone in it.');
+  if (!Array.isArray(body.people) || body.people.length < 2 || body.people.length > FAIR_MAX_PEOPLE) throw new HttpError(400, `"people" must be a list of 2 to ${FAIR_MAX_PEOPLE} people, each { "name", "timezone" }.`);
+  const seen = new Set<string>();
+  const people = body.people.map((p: { name?: unknown; timezone?: unknown } | null, i) => {
+    let who = `people[${i}]`;
+    try {
+      const name = friendName(p?.name);
+      who += ` (${name})`;
+      if (seen.has(name.toLowerCase())) throw new HttpError(400, "that name is there twice. Add a last initial.", {}, { code: "name_taken" });
+      seen.add(name.toLowerCase());
+      return { name, timezone: checkTimezone(p?.timezone) };
+    } catch (err) {
+      if (err instanceof HttpError) err.message = `${who}: ${err.message}`;
+      throw err;
+    }
+  });
+  await limitAssistantLinks(req, env, "fair", origin);
+  await rateLimit(env, "fair:all", LIMITS.fairLinksTotal, "too many links were made today");
+  const at = now(), token = randomHex(8), nobody = await browserHash("fair", token, randomHex(16));
+  const link: FairLink = { token, owner_hash: nobody, created_at: at, last_used_at: at };
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO fair_links (token, owner_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)").bind(token, nobody, at, at),
+    ...people.map((p) => env.DB.prepare("INSERT INTO fair_people (token, name, name_key, timezone, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(token, p.name, p.name.toLowerCase(), p.timezone, nobody, at)),
+    env.DB.prepare("INSERT INTO fair_days (day, made, by_assistant) VALUES (?, 1, 1) ON CONFLICT (day) DO UPDATE SET made = made + 1, by_assistant = by_assistant + 1").bind(new Date(at).toISOString().slice(0, 10)),
+  ]);
+  const v = await fairView(env, link, "", origin);
+  return json({
+    start: v.start,
+    people: v.people.map(({ name, local, day }) => ({ name, local, day })),
+    worst: v.worst && { name: v.worst.name, local: v.worst.local },
+    next: v.next,
+    link: `${origin}/fair/${token}`,
+    share_text: v.share_text,
+    next_step: "Tell your owner the time for each person and who has it worst, if anyone. Then show share_text on its own, ready to paste into the group chat: there, people can " +
+      "take over their name, add someone, and mark whose turn it was, so next time it's someone else's. Nobody is messaged. start is the next time it comes round; any day works the same.",
+  }, 201);
 }
 
 // POST /api/fair/<token> { me, action?, ... }: look, or join (yourself), add (a friend), remove (an entry), turn (whose it was).
