@@ -4,11 +4,11 @@ import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
 import { AT_WHAT_MAX, atIcs, atMakerPage, atPage } from "./at";
 import { readAt } from "./at-time";
-import { morningAfter, parseTimes } from "./times";
+import { morningAfter, parseTimes, zoned } from "./times";
 import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
 import { TONIGHT_MAX_PEOPLE, TONIGHT_WHAT_MAX, tonightMakerPage, tonightPage, tonightShareText, type TonightLink } from "./tonight";
 import { FAIR_MAX_PEOPLE, fairMakerPage, fairPage, fairShareText, type FairView } from "./fair";
-import { fairest } from "./fair-time";
+import { aheadAt, fairest } from "./fair-time";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
@@ -25,6 +25,9 @@ import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
 import ogFair from "../assets/og-fair.png";
 import ogDecide from "../assets/og-decide.png";
+import ogClub from "../assets/og-club.png";
+import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
+import { offerWalls, stepWall } from "./club-time";
 import { DECIDE_MAX, DECIDE_MAX_PEOPLE, DECIDE_MIN, DECIDE_STEPS, DECIDE_TEXT_MAX, decideMakerPage, decidePage, decideShareText, tally, type DecideLink } from "./decide";
 import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
@@ -165,6 +168,10 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
+  clubsPerIp: [5, DAY], // /club calendars made, per client IP
+  clubsTotal: [300, DAY],
+  clubChangesPerIp: [60, 60 * MINUTE], // picking, moving and ending, per client IP
+  clubCountsPerIp: [120, 60 * MINUTE], // opens and shares counted, per client IP
   decideLinksPerIp: [10, DAY], // /decide links made, per client IP
   decideLinksTotal: [1000, DAY],
   decideAnswersPerIp: [60, 60 * MINUTE], // answers and settling, per client IP
@@ -287,7 +294,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -311,7 +318,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -362,6 +369,14 @@ const worker = {
           const what = said && !looksLikeLink(said) && !reservedName(said) ? said : null;
           if (atLink[2]) return new Response(atIcs(t, what, origin).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="time.ics"', "x-content-type-options": "nosniff", ...NOINDEX } });
           return new Response(atPage(origin, t, what, now()), { headers: { ...planHeaders, ...NOINDEX } });
+        }
+        const club = url.pathname.match(/^\/club(?:\/([^/.]+)(\.ics)?)?\/?$/);
+        if (club && !club[1]) return new Response(clubMakerPage(origin), { headers: planHeaders });
+        if (club) {
+          const c = await clubByToken(env, club[1]);
+          if (club[2]) return c ? clubFeed(env, c, origin, url.searchParams.get("s")) : new Response("This calendar has ended.\n", { status: 404 });
+          return c ? new Response(clubPage(origin, c), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(clubMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const decide = url.pathname.match(/^\/decide(?:\/([^/]+))?\/?$/);
         if (decide && !decide[1]) return new Response(decideMakerPage(origin), { headers: planHeaders });
@@ -475,6 +490,7 @@ const worker = {
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await Promise.all([sweepTonight(env), sweepDecide(env), sweepFair(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
   async email(message: ForwardableEmailMessage, bindings: Env, ctx: ExecutionContext): Promise<void> {
@@ -539,6 +555,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const pd = path.match(/^\/api\/play\/([a-z0-9-]{1,60})\/delete$/);
   if (pd && m === "POST") return deletePlayPage(req, env, pd[1]);
   if (m === "POST" && path === "/api/tonight") return createTonight(req, env, url.origin);
+  if (m === "POST" && path === "/api/club") return createClub(req, env, url.origin);
+  if (m === "POST" && path === "/api/club/count") return countClub(req, env);
+  const cl = path.match(/^\/api\/club\/([0-9a-f]{16})$/);
+  if (cl && m === "POST") return useClub(req, env, cl[1], url.origin);
   if (m === "POST" && path === "/api/decide") return createDecide(req, env, url.origin);
   if (m === "POST" && path === "/api/decide/count") return countDecide(req, env);
   const dc = path.match(/^\/api\/decide\/([0-9a-f]{16})$/);
@@ -1173,11 +1193,11 @@ async function organizerUsesAgent(env: Env, agentId: number): Promise<boolean> {
   if (bot) return false;
   const row = await env.DB.prepare(
     `SELECT signup_via, agent_used_at, EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.agent_id = agents.id) AS oauth,
-       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}', '${FEDIVERSE_CLIENT}', '${EMAIL_CLIENT}')) AS typed
+       EXISTS (SELECT 1 FROM group_plans g WHERE g.organizer_id = agents.id AND g.client IN ('${GITHUB_ACTION_CLIENT}', '${TERMINAL_CLIENT}', '${TELEGRAM_CLIENT}', '${DISCORD_PAGE_CLIENT}', '${FEDIVERSE_CLIENT}', '${EMAIL_CLIENT}', '${CLUB_CLIENT}')) AS typed
      FROM agents WHERE id = ?`,
   ).bind(agentId).first<{ signup_via: string | null; agent_used_at: number | null; oauth: number; typed: number }>();
   if (!row || row.agent_used_at !== null || !!row.oauth) return true;
-  // A link from a "/when" comment on GitHub from a terminal, Telegram, the Fediverse, email or /discord-time-poll was made by a person typing, not by an AI agent.
+  // A link from a "/when" comment on GitHub from a terminal, Telegram, the Fediverse, email, /club or /discord-time-poll was made by a person typing, not by an AI agent.
   return row.signup_via !== "try" && !row.typed;
 }
 
@@ -3629,8 +3649,8 @@ const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const addDecide = (env: Env, step: (typeof DECIDE_STEPS)[number] | "made" | "answers" | "with_company" | "settled") =>
   env.DB.prepare(`INSERT INTO decide_days (day, ${step}) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET ${step} = ${step} + 1`).bind(dayOf(now()));
 // Where people came from: the ?ref= on the address. Anyone can write one, so only plain short ones, and 200 a day.
-const addDecideRef = (env: Env, ref: unknown, column: "opened" | "made") => typeof ref !== "string" || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref) ? [] : [env.DB.prepare(
-  `INSERT INTO decide_refs (day, ref, ${column}) SELECT ?1, ?2, 1 WHERE (SELECT COUNT(*) FROM decide_refs WHERE day = ?1) < 200 OR EXISTS (SELECT 1 FROM decide_refs WHERE day = ?1 AND ref = ?2)
+const addRef = (env: Env, table: "decide_refs" | "club_refs", ref: unknown, column: "opened" | "made") => typeof ref !== "string" || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref) ? [] : [env.DB.prepare(
+  `INSERT INTO ${table} (day, ref, ${column}) SELECT ?1, ?2, 1 WHERE (SELECT COUNT(*) FROM ${table} WHERE day = ?1) < 200 OR EXISTS (SELECT 1 FROM ${table} WHERE day = ?1 AND ref = ?2)
    ON CONFLICT (day, ref) DO UPDATE SET ${column} = ${column} + 1`,
 ).bind(dayOf(now()), ref.toLowerCase())];
 
@@ -3639,7 +3659,7 @@ async function countDecide(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `decidecount:ip:${ipKey(clientIp(req))}`, LIMITS.decideCountsPerIp, "that's a lot of visits");
   const body = await readJson(req, ["step", "ref"]), step = DECIDE_STEPS.find((s) => s === body.step);
   if (!step) throw new HttpError(400, `"step" must be one of: ${DECIDE_STEPS.join(", ")}.`);
-  await env.DB.batch([addDecide(env, step), ...(step === "home" ? addDecideRef(env, body.ref, "opened") : [])]);
+  await env.DB.batch([addDecide(env, step), ...(step === "home" ? addRef(env, "decide_refs", body.ref, "opened") : [])]);
   return new Response(null, { status: 204 });
 }
 
@@ -3657,7 +3677,7 @@ async function createDecide(req: Request, env: Env, origin: string): Promise<Res
   await rateLimit(env, "decide:all", LIMITS.decideLinksTotal, "too many links were made today");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO decide_links (token, question, options, maker_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(token, question, JSON.stringify(options), maker, at, at + 14 * DAY),
-    addDecide(env, "made"), ...addDecideRef(env, body.ref, "made"),
+    addDecide(env, "made"), ...addRef(env, "decide_refs", body.ref, "made"),
   ]);
   const link = `${origin}/decide/${token}`;
   return json({ token, link, share_text: decideShareText(question, link) }, 201);
@@ -3720,6 +3740,206 @@ async function sweepDecide(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM decide_votes WHERE token IN (SELECT token FROM decide_links WHERE expires_at <= ?)").bind(at),
     env.DB.prepare("DELETE FROM decide_links WHERE expires_at <= ?").bind(at),
   ]);
+}
+
+// ---------- /club (src/club.ts) ----------
+
+const CLUB_KEEP = 120 * DAY, CLUB_NOTICE = 4 * DAY, CLUB_CLOSES = 2 * DAY; // time to answer, and when the best time is picked
+const CLUB_ORIGIN = "https://swish.vibe-research.net"; // for the hourly job, which has no request; nothing it stores has an address in it
+
+const clubByToken = async (env: Env, token: string) =>
+  /^[0-9a-f]{16}$/.test(token) ? await env.DB.prepare("SELECT * FROM clubs WHERE token = ? AND last_used_at > ?").bind(token, now() - CLUB_KEEP).first<Club>() : null;
+const clubDates = async (env: Env, token: string) =>
+  (await env.DB.prepare("SELECT d.*, g.guest_token AS poll FROM club_dates d LEFT JOIN group_plans g ON g.id = d.plan_id WHERE d.token = ? ORDER BY d.n DESC LIMIT 12").bind(token).all<ClubDate>()).results;
+const addClub = (env: Env, step: (typeof CLUB_STEPS)[number] | "made" | "subscribed" | "asked" | "answered" | "settled") =>
+  env.DB.prepare(`INSERT INTO club_days (day, ${step}) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET ${step} = ${step} + 1`).bind(dayOf(now()));
+const wallToMs = (wall: string, tz: string) => { const [y, mo, d, h, min] = wall.split(/\D/).map(Number); return zoned(y, mo, d, h, min, tz); };
+const msToWall = (ms: number, tz: string) => new Date(ms + aheadAt(ms, tz)).toISOString().slice(0, 16);
+function clubTime(v: unknown, field: string, tz: string): { wall: string; at: number } {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) throw new HttpError(400, `"${field}" must be a date and time like 2027-01-14T19:00.`);
+  const read = new Date(`${v}Z`);
+  if (Number.isNaN(read.getTime()) || read.toISOString().slice(0, 16) !== v) throw new HttpError(400, "That isn't a real date.");
+  const at = wallToMs(v, tz);
+  if (at <= now()) throw new HttpError(400, "That time has already passed.");
+  if (at > now() + 366 * DAY) throw new HttpError(400, "That's more than a year away.");
+  return { wall: v, at };
+}
+
+// POST /api/club/count { step, ref? }: a browser opened a page or shared a link. A count, nothing about who.
+async function countClub(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `clubcount:ip:${ipKey(clientIp(req))}`, LIMITS.clubCountsPerIp, "that's a lot of visits");
+  const body = await readJson(req, ["step", "ref"]), step = CLUB_STEPS.find((s) => s === body.step);
+  if (!step) throw new HttpError(400, `"step" must be one of: ${CLUB_STEPS.join(", ")}.`);
+  await env.DB.batch([addClub(env, step), ...(step === "home" ? addRef(env, "club_refs", body.ref, "opened") : [])]);
+  return new Response(null, { status: 204 });
+}
+
+// POST /api/club { name, what, first, timezone, every, ask?, ref? }: a calendar for a group that keeps meeting. No account.
+async function createClub(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["name", "what", "first", "timezone", "every", "ask", "ref"]);
+  const name = friendName(body.name), what = optionalLine(body.what, "what", CLUB_WHAT_MAX), timezone = checkTimezone(body.timezone), every = body.every;
+  if (!what) throw new HttpError(400, '"what" is required, e.g. "Book club".');
+  if (looksLikeLink(what)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  if (every !== "2weeks" && every !== "month") throw new HttpError(400, '"every" must be "2weeks" or "month".');
+  if (body.ask !== undefined && typeof body.ask !== "boolean") throw new HttpError(400, '"ask" must be true or false.');
+  const first = clubTime(body.first, "first", timezone), ask = !!body.ask, at = now();
+  if (ask && first.at < at + CLUB_NOTICE) throw new HttpError(400, "Pick a day at least 4 days from now, so people have time to answer.");
+  await rateLimit(env, `club:ip:${ipKey(clientIp(req))}`, LIMITS.clubsPerIp, "that's enough calendars for today");
+  await rateLimit(env, "club:all", LIMITS.clubsTotal, "too many calendars were made today");
+  const token = randomHex(8), run = randomHex(16);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO clubs (token, what, name, timezone, every, run_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(token, what, name, timezone, every, await sha256(run), at, first.at),
+    env.DB.prepare("INSERT INTO club_dates (token, n, usual, start, open, changed_at) VALUES (?, 1, ?, ?, ?, ?)").bind(token, first.wall, ask ? null : first.at, Number(ask), at),
+  ]);
+  if (ask) {
+    try { await askClub(env, (await clubByToken(env, token))!, 1, first.wall, origin); } catch (err) { await deleteClub(env, token); throw err; }
+  }
+  await env.DB.batch([addClub(env, "made"), ...addRef(env, "club_refs", body.ref, "made")]);
+  const link = `${origin}/club/${token}`;
+  return json({ token, link, private_link: `${link}#run=${run}`, calendar: `${link}.ics` }, 201);
+}
+
+// Makes the poll for one meeting: an ordinary group link, kept until a month after its last time.
+async function askClub(env: Env, c: Club, n: number, usual: string, origin: string): Promise<void> {
+  const times = offerWalls(usual, c.every).map((w) => new Date(wallToMs(w, c.timezone)).toISOString());
+  const made = (await (await createGroupLink(new Request(origin + "/api/group-links", {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `club/${c.token}`, "user-agent": CLUB_CLIENT }, body: JSON.stringify({ name: c.name, what: c.what, times, timezone: c.timezone }),
+  }), env, origin)).json()) as { group_link: string };
+  const g = (await env.DB.prepare("SELECT * FROM group_plans WHERE guest_token = ?").bind(made.group_link.split("/g/")[1]).first<GroupPlan>())!;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE group_plans SET expires_at = ? WHERE id = ?").bind(answeredExpiry(groupSlots(g)), g.id),
+    env.DB.prepare("UPDATE club_dates SET plan_id = ? WHERE token = ? AND n = ?").bind(g.id, c.token, n),
+    addClub(env, "asked"),
+  ]);
+}
+
+// Settles an open meeting on one of its poll's times.
+async function settleClub(env: Env, c: Club, d: ClubDate, slot: number, origin: string): Promise<void> {
+  let g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(d.plan_id).first<GroupPlan>())!;
+  if (g.status === "open") {
+    const organizer = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
+    const req = new Request(origin, { headers: { "cf-connecting-ip": `club/${c.token}` } });
+    await confirmGroupPlan(internalJson(req, origin, "/confirm", { slot }), env, organizer, g.id, origin);
+    g = (await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(g.id).first<GroupPlan>())!;
+  }
+  const start = groupSlots(g)[g.chosen_slot!].start, answered = (await groupGuests(env, g.id)).length > 0;
+  const done = await env.DB.prepare("UPDATE club_dates SET start = ?, open = 0, seq = seq + 1, changed_at = ? WHERE token = ? AND n = ? AND open = 1").bind(start, now(), c.token, d.n).run();
+  if (done.meta.changes) {
+    await env.DB.batch([env.DB.prepare("UPDATE clubs SET last_used_at = MAX(last_used_at, ?) WHERE token = ?").bind(Math.max(now(), start), c.token), addClub(env, "settled"), ...(answered ? [addClub(env, "answered")] : [])]);
+  }
+}
+
+// The club's dates, newest first, after doing whatever is due: ask for the next date once they've met, pick the best time two days
+// before the first one, or move on if nobody answered. Called by the hourly job, the page and the calendar, whichever is first; the
+// conditions inside each statement let only one of them do it.
+async function clubNow(env: Env, c: Club, origin: string): Promise<ClubDate[]> {
+  const dates = await clubDates(env, c.token), d = dates[0], t = now();
+  const next = async (after: string) => {
+    let usual = stepWall(after, c.every);
+    for (let i = 0; i < 60 && wallToMs(usual, c.timezone) < t + CLUB_NOTICE; i++) usual = stepWall(usual, c.every);
+    const claimed = await env.DB.prepare("INSERT OR IGNORE INTO club_dates (token, n, usual, open, changed_at) VALUES (?, ?, ?, 1, ?)").bind(c.token, d.n + 1, usual, t).run();
+    if (claimed.meta.changes) await askClub(env, c, d.n + 1, usual, origin);
+  };
+  if (!d.open) {
+    if (d.start !== null && d.start + CLUB_LENGTH > t) return dates;
+    await next(d.usual);
+  } else if (d.plan_id === null) {
+    // Being made right now, or that failed: try again after a while.
+    const claimed = await env.DB.prepare("UPDATE club_dates SET changed_at = ? WHERE token = ? AND n = ? AND plan_id IS NULL AND changed_at < ?").bind(t, c.token, d.n, t - 5 * MINUTE).run();
+    if (!claimed.meta.changes) return dates;
+    // Its day may have come too close meanwhile: offer the one after.
+    let usual = d.usual;
+    while (wallToMs(usual, c.timezone) < t + CLUB_CLOSES) usual = stepWall(usual, c.every);
+    if (usual !== d.usual) await env.DB.prepare("UPDATE club_dates SET usual = ? WHERE token = ? AND n = ?").bind(usual, c.token, d.n).run();
+    await askClub(env, c, d.n, usual, origin);
+  } else {
+    const g = await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(d.plan_id).first<GroupPlan>(), slots = g ? groupSlots(g) : [];
+    if (g?.status === "confirmed") await settleClub(env, c, d, g.chosen_slot!, origin);
+    else {
+      if (g?.status === "open" && slots[0].start > t + CLUB_CLOSES) return dates;
+      const guests = g ? await groupGuests(env, g.id) : [], can = slots.map((s, i) => (s.start > t && g!.status === "open" ? guests.filter((x) => availableOf(x).includes(i)).length : 0));
+      const most = Math.max(0, ...can);
+      if (most) await settleClub(env, c, d, can.indexOf(most), origin);
+      else if (g?.status === "open" && slots.some((s) => s.start > t)) return dates;
+      else {
+        const closed = await env.DB.prepare("UPDATE club_dates SET open = 0, changed_at = ? WHERE token = ? AND n = ? AND open = 1").bind(t, c.token, d.n).run();
+        if (closed.meta.changes) await env.DB.batch([retireClubPolls(env, c.token, d.n), ...(guests.length ? [addClub(env, "answered")] : [])]);
+        await next(d.usual);
+      }
+    }
+  }
+  return clubDates(env, c.token);
+}
+// A failure of ours mustn't take the page or the calendar down: they show what there is, and the next visit tries again.
+const clubNowOrSo = (env: Env, c: Club, origin: string) => clubNow(env, c, origin).catch((err) => { console.error("club failed", err); return clubDates(env, c.token); });
+
+// The polls of a club, or of one meeting, stop working at once and go with the next cleanup of expired links.
+const retireClubPolls = (env: Env, token: string, n: number | null = null) =>
+  env.DB.prepare("UPDATE group_plans SET guest_token = NULL, expires_at = 1 WHERE id IN (SELECT plan_id FROM club_dates WHERE token = ?1 AND (?2 IS NULL OR n = ?2))").bind(token, n);
+const deleteClub = (env: Env, token: string) => env.DB.batch([
+  retireClubPolls(env, token), ...["club_dates", "club_feeds", "clubs"].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE token = ?`).bind(token)),
+]);
+
+// GET /club/<token>.ics?s=<random code>: what calendars fetch, again and again. The code only tells calendars apart, to count them.
+async function clubFeed(env: Env, c: Club, origin: string, feed: string | null): Promise<Response> {
+  const dates = await clubNowOrSo(env, c, origin), t = now();
+  if (feed && /^[0-9a-f]{8}$/.test(feed)) {
+    const known = await env.DB.prepare("SELECT last_day FROM club_feeds WHERE token = ? AND feed = ?").bind(c.token, feed).first<{ last_day: string }>();
+    if (!known) {
+      const added = await env.DB.prepare("INSERT INTO club_feeds (token, feed, last_day) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM club_feeds WHERE token = ?1) < 200 ON CONFLICT DO NOTHING").bind(c.token, feed, dayOf(t)).run();
+      if (added.meta.changes) await addClub(env, "subscribed").run();
+    } else if (known.last_day !== dayOf(t)) await env.DB.prepare("UPDATE club_feeds SET last_day = ? WHERE token = ? AND feed = ?").bind(dayOf(t), c.token, feed).run();
+  }
+  const lines = clubIcs(c, dates, origin, msToWall(t, c.timezone).slice(0, 10).replace(/-/g, ""));
+  return new Response(lines.map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-cache", ...NOINDEX } });
+}
+
+// POST /api/club/<token> { run?, settle?, move?, end? }: look, or change something with the code from the private link.
+async function useClub(req: Request, env: Env, token: string, origin: string): Promise<Response> {
+  const body = await readJson(req, ["run", "settle", "move", "end"]), c = await clubByToken(env, token);
+  if (!c) throw new HttpError(404, "This one has ended.");
+  const runs = typeof body.run === "string" && (await sha256(body.run)) === c.run_hash;
+  let dates = await clubNowOrSo(env, c, origin);
+  if (body.settle !== undefined || body.move !== undefined || body.end !== undefined) {
+    await rateLimit(env, `club:change:${ipKey(clientIp(req))}`, LIMITS.clubChangesPerIp, "that's a lot of changes");
+    if (!runs) throw new HttpError(403, "Only whoever runs this can change it. Open your private link.");
+    const d = dates[0];
+    if (body.end === true) { await deleteClub(env, token); return json({ ended: true }); }
+    if (body.settle !== undefined) {
+      if (!d.open || !d.poll) throw new HttpError(409, "There's no open poll to pick from.");
+      if (!Number.isInteger(body.settle) || (body.settle as number) < 0 || (body.settle as number) > 2) throw new HttpError(400, '"settle" must be the number of one of the times, 0 to 2.');
+      await settleClub(env, c, d, body.settle as number, origin);
+    } else if (body.move !== undefined) {
+      if (d.open || d.start === null) throw new HttpError(409, "There's no date to move yet. Pick one first.");
+      const { at } = clubTime(body.move, "move", c.timezone);
+      // The poll would still show the old time, and who could make that.
+      await env.DB.batch([
+        retireClubPolls(env, token, d.n),
+        env.DB.prepare("UPDATE club_dates SET start = ?, seq = seq + 1, changed_at = ? WHERE token = ? AND n = ? AND open = 0").bind(at, now(), token, d.n),
+        env.DB.prepare("UPDATE clubs SET last_used_at = MAX(last_used_at, ?) WHERE token = ?").bind(at, token),
+      ]);
+    }
+    dates = await clubDates(env, token);
+  }
+  const d = dates[0], next = !d.open && d.start !== null && d.start + CLUB_LENGTH > now() ? d.start : null;
+  const g = d.open && d.poll ? await env.DB.prepare("SELECT * FROM group_plans WHERE id = ?").bind(d.plan_id).first<GroupPlan>() : null, guests = g ? await groupGuests(env, g.id) : [];
+  const local = (ms: number) => new Intl.DateTimeFormat("en-US", { timeZone: c.timezone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(ms);
+  return json({
+    what: c.what, runs,
+    next: next === null ? null : { start: new Date(next).toISOString(), local: local(next), ...(runs ? { wall: msToWall(next, c.timezone) } : {}) },
+    poll: g ? { link: `/g/${d.poll}`, answers: guests.length, ...(runs ? { times: groupSlots(g).map((s, i) => ({ start: new Date(s.start).toISOString(), who: guests.filter((x) => availableOf(x).includes(i)).map((x) => x.name) })) } : {}) } : null,
+  }, 200, { "cache-control": "no-store" });
+}
+
+// Hourly: clubs nobody uses go, and those with something due get it, longest waiting first. The rest wait for the next hour.
+async function sweepClubs(env: Env): Promise<void> {
+  const t = now();
+  for (const c of (await env.DB.prepare("SELECT token FROM clubs WHERE last_used_at <= ? LIMIT 50").bind(t - CLUB_KEEP).all<{ token: string }>()).results) await deleteClub(env, c.token);
+  const due = (await env.DB.prepare(
+    `SELECT c.* FROM clubs c JOIN club_dates d ON d.token = c.token AND d.n = (SELECT MAX(n) FROM club_dates WHERE token = c.token) LEFT JOIN group_plans g ON g.id = d.plan_id
+     WHERE (d.open = 0 AND (d.start IS NULL OR d.start <= ?1)) OR (d.open = 1 AND (g.id IS NULL OR g.status != 'open' OR json_extract(g.slots, '$[0].start') <= ?2)) ORDER BY d.changed_at LIMIT 20`,
+  ).bind(t - CLUB_LENGTH, t + CLUB_CLOSES).all<Club>()).results;
+  for (const c of due) await clubNowOrSo(env, c, CLUB_ORIGIN);
 }
 
 // ---------- /fair links (src/fair.ts) ----------
@@ -4502,6 +4722,8 @@ async function guestPlanView(env: Env, g: GroupPlan, origin: string, me: GroupGu
     can_connect: await organizerHasAccount(env, g.organizer_id),
     // The game this plan is for, if it was made on a /play page: the only addresses the page turns into a link.
     play: ((game) => (game ? { name: game.name, url: game.url } : null))(gameAt(g.location)),
+    // The /club this poll picks a date for: the page offers its calendar.
+    club: ((c) => (c ? `/club/${c.token}` : null))(await env.DB.prepare("SELECT token FROM club_dates WHERE plan_id = ?").bind(g.id).first<{ token: string }>()),
     slots: v.slots.map((s, i) => ({ index: s.index, start: s.start, end: s.end, local: s.local, available: s.available, count: s.count, past: groupSlots(g)[i].start < t })),
     best_slots: v.best_slots,
     chosen: v.chosen,

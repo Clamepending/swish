@@ -250,3 +250,44 @@ test("/fair links nobody has used for 90 days stop working and are deleted by th
   const rows = await sql(`SELECT l.token, l.last_used_at AS t, (SELECT COUNT(*) FROM fair_people p WHERE p.token IN ('${old}', '${used}')) AS people FROM fair_links l WHERE l.token IN ('${old}', '${used}')`);
   assert.deepEqual([rows.length, rows[0].token, rows[0].people, rows[0].t > Date.now() - DAY], [1, used, 1, true]);
 });
+
+// /club, as time passes. The server's clock can't be moved, so the dates are.
+test("a club asks again once it has met, settles the best time itself, tries again if nobody answers, and is deleted when unused", async () => {
+  const at = { base: LINKS_BASE }, DAY = 86400000, cron = () => fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  const { token } = (await api("POST", "/api/club", { ...at, ip: ip(), body: { name: "Maya", what: "Book club", first: `${day(5)}T19:00`, timezone: "UTC", every: "2weeks" } })).data;
+  const view = async () => (await api("POST", `/api/club/${token}`, { ...at, ip: ip(), body: {} })).data;
+  const feed = async () => (await (await fetch(`${LINKS_BASE}/club/${token}.ics`)).text()).replace(/\r\n[ \t]/g, "");
+  const rows = () => sql(`SELECT n, start, plan_id, open FROM club_dates WHERE token = '${token}' ORDER BY n`);
+  await cron();
+  assert.equal((await view()).poll, null, "not before they've met");
+
+  await sql(`UPDATE club_dates SET start = ${Date.now() - 3 * 3600000} WHERE token = '${token}'`);
+  await cron(); await cron();
+  const poll = (await view()).poll;
+  assert.ok(poll && (await rows()).length === 2, "asked once");
+  assert.equal((await feed()).split("BEGIN:VEVENT").length, 3, "the last meeting stays in the calendar");
+  const g = (await api("GET", `/api${poll.link}`, at)).data;
+  assert.equal(g.slots[0].start, `${day(19)}T19:00:00.000Z`, "two weeks after the usual day");
+
+  for (const [name, available] of [["Jo", [1]], ["Sam", [0, 1]]]) assert.equal((await api("POST", `/api${poll.link}/answer`, { ...at, ip: ip(), body: { name, available } })).status, 201);
+  await cron();
+  assert.ok((await view()).poll, "there's still time to answer");
+  const id = (await rows())[1].plan_id, soon = Date.now() + 1.5 * DAY;
+  await sql(`UPDATE group_plans SET slots = '${JSON.stringify([soon, soon + DAY, soon + 2 * DAY].map((start) => ({ start, end: start + 7200000 })))}' WHERE id = ${id}`);
+  await cron();
+  assert.deepEqual([(await view()).poll, Date.parse((await view()).next.start)], [null, soon + DAY], "two days before the first one, the time most people can make");
+
+  await sql(`UPDATE club_dates SET start = ${Date.now() - 3 * 3600000} WHERE token = '${token}' AND n = 2`);
+  await cron();
+  const third = (await rows())[2];
+  await sql(`UPDATE group_plans SET slots = '${JSON.stringify([1, 2, 3].map((d) => ({ start: Date.now() - d * DAY, end: Date.now() - d * DAY + 7200000 })))}' WHERE id = ${third.plan_id}`);
+  await cron();
+  const after = await rows();
+  assert.deepEqual([after.length, after[2].open, after[2].start, after[3].open], [4, 0, null, 1], "nobody answered: it asks about the time after");
+  assert.ok(!(await feed()).includes(`-3@`), "and that one leaves the calendar");
+
+  await sql(`UPDATE clubs SET last_used_at = ${Date.now() - 121 * DAY} WHERE token = '${token}'`);
+  await cron();
+  assert.equal((await fetch(`${LINKS_BASE}/club/${token}.ics`)).status, 404);
+  assert.equal((await rows()).length, 0);
+});
