@@ -227,3 +227,16 @@ test("/tonight links close in the morning, and the hourly cleanup deletes the na
   const left = async (t) => (await sql(`SELECT (SELECT COUNT(*) FROM tonight_links WHERE token = '${t}') + (SELECT COUNT(*) FROM tonight_people WHERE token = '${t}') AS n`))[0].n;
   assert.deepEqual([await left(old), await left(current)], [0, 3]);
 });
+
+test("/fair links nobody has used for 90 days stop working and are deleted by the hourly cleanup; opening one keeps it", async () => {
+  const at = { base: LINKS_BASE }, me = "d".repeat(32), DAY = 86400000;
+  const link = async () => (await api("POST", "/api/fair", { ...at, ip: ip(), body: { me, name: "Maya", timezone: "UTC" } })).data.token;
+  const old = await link(), used = await link();
+  await sql(`UPDATE fair_links SET last_used_at = ${Date.now() - 91 * DAY} WHERE token = '${old}'`);
+  await sql(`UPDATE fair_links SET last_used_at = ${Date.now() - 89 * DAY} WHERE token = '${used}'`);
+  assert.equal((await fetch(`${LINKS_BASE}/fair/${old}`)).status, 404);
+  assert.equal((await fetch(`${LINKS_BASE}/fair/${used}`)).status, 200);
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  const rows = await sql(`SELECT l.token, l.last_used_at AS t, (SELECT COUNT(*) FROM fair_people p WHERE p.token IN ('${old}', '${used}')) AS people FROM fair_links l WHERE l.token IN ('${old}', '${used}')`);
+  assert.deepEqual([rows.length, rows[0].token, rows[0].people, rows[0].t > Date.now() - DAY], [1, used, 1, true]);
+});
