@@ -4,7 +4,9 @@ import { handleDiscord, type DiscordPlanView } from "./discord";
 import { demoPage, DEMO_STEPS } from "./demo";
 import { AT_WHAT_MAX, atIcs, atMakerPage, atPage } from "./at";
 import { readAt } from "./at-time";
+import { morningAfter } from "./times";
 import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
+import { TONIGHT_MAX_PEOPLE, TONIGHT_WHAT_MAX, tonightMakerPage, tonightPage, tonightShareText, type TonightLink } from "./tonight";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
@@ -16,6 +18,7 @@ import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import { cleanLine, cleanText, quote, theirWords } from "./text";
 import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
+import ogTonight from "../assets/og-tonight.png";
 import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
@@ -146,6 +149,9 @@ const LIMITS = {
   playPagesPerIp: [5, DAY], // /play pages made, per client IP
   playPagesTotal: [200, DAY],
   playTapsPerIp: [40, 60 * MINUTE], // "I'll be on" taps on /play pages, per client IP
+  tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
+  tonightLinksTotal: [1000, DAY],
+  tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
   demoStepsPerIp: [120, 60 * MINUTE], // step counts from /demo, per client IP
   feedbackPerIp: [20, 60 * MINUTE], // one-tap feedback and its follow-up note, per client IP
   exactLookupsPerAgent: [30, 60 * MINUTE], // GET /api/agents?email= or ?phone=, so a key can't test a list of addresses
@@ -246,7 +252,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -270,7 +276,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -321,6 +327,13 @@ const worker = {
           const what = said && !looksLikeLink(said) && !reservedName(said) ? said : null;
           if (atLink[2]) return new Response(atIcs(t, what, origin).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="time.ics"', "x-content-type-options": "nosniff", ...NOINDEX } });
           return new Response(atPage(origin, t, what, now()), { headers: { ...planHeaders, ...NOINDEX } });
+        }
+        const tonight = url.pathname.match(/^\/tonight(?:\/([^/]+))?\/?$/);
+        if (tonight && !tonight[1]) return new Response(tonightMakerPage(origin), { headers: planHeaders });
+        if (tonight) {
+          const t = await tonightByToken(env, tonight[1]);
+          return t ? new Response(tonightPage(origin, t), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(tonightMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         if (/^\/discord-time-poll\/?$/.test(url.pathname)) return new Response(discordPollPage(origin), { headers: planHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });
@@ -404,6 +417,10 @@ const worker = {
       return errorResponse(err);
     }
   },
+  // Hourly (wrangler.jsonc).
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await sweepTonight(env);
+  },
 } satisfies ExportedHandler<Env>;
 export default worker;
 
@@ -456,6 +473,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/play") return createPlayPage(req, env, url.origin);
   const pd = path.match(/^\/api\/play\/([a-z0-9-]{1,60})\/delete$/);
   if (pd && m === "POST") return deletePlayPage(req, env, pd[1]);
+  if (m === "POST" && path === "/api/tonight") return createTonight(req, env, url.origin);
+  const tn = path.match(/^\/api\/tonight\/([0-9a-f]{16})$/);
+  if (tn && m === "POST") return tonightTap(req, env, tn[1]);
   // One-tap "why not?" feedback from public pages: no account.
   if (m === "POST" && path === "/api/feedback") return createFeedback(req, env);
   const fbn = path.match(/^\/api\/feedback\/(\d{1,12})$/);
@@ -3404,6 +3424,106 @@ async function playTimesFor(req: Request, env: Env, slug: string): Promise<Respo
   const rows = (await env.DB.prepare("SELECT start, COUNT(*) AS n, MAX(voter_hash = ?) AS mine FROM play_times WHERE game = ? AND start >= ? GROUP BY start").bind(me, slug, times[0]).all<{ start: number; n: number; mine: number }>()).results;
   const at = new Map(rows.map((r) => [r.start, r]));
   return json({ times: times.map((t) => ({ start: new Date(t).toISOString(), count: at.get(t)?.n ?? 0, mine: !!at.get(t)?.mine })) });
+}
+
+// ---------- /tonight links (src/tonight.ts) ----------
+
+const tonightByToken = async (env: Env, token: string) =>
+  /^[0-9a-f]{16}$/.test(token)
+    ? await env.DB.prepare("SELECT token, asker, what, created_at, expires_at, called_off FROM tonight_links WHERE token = ? AND expires_at > ?").bind(token, now()).first<TonightLink & { created_at: number }>()
+    : null;
+
+// The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
+function tonightPerson(token: string, code: unknown): Promise<string> {
+  if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
+  return sha256(`tonight:${token}:${code}`);
+}
+function tonightName(v: unknown): string {
+  const name = personName(v, 60);
+  if (!name) throw new HttpError(400, '"name" is required: your first name, the way friends know you.');
+  if (reservedName(name)) throw new HttpError(400, "That name is reserved.", {}, { code: "name_reserved" });
+  return name;
+}
+
+// POST /api/tonight { me, name, what?, timezone }: a link that asks who's up for something tonight. No account.
+async function createTonight(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "what", "timezone"]);
+  const token = randomHex(8), person = await tonightPerson(token, body.me), name = tonightName(body.name), at = now();
+  const expires = morningAfter(at, checkTimezone(body.timezone));
+  // The question already ends in "tonight?".
+  const what = optionalLine(body.what, "what", TONIGHT_WHAT_MAX)?.replace(/[\s?!.]*(\btonight\b)?[\s?!.]*$/i, "") || null;
+  if (what && looksLikeLink(what)) throw new HttpError(400, "Leave web addresses out of it. Use plain words.", {}, { code: "no_links" });
+  await rateLimit(env, `tonight:ip:${ipKey(clientIp(req))}`, LIMITS.tonightLinksPerIp, "that's enough links for today");
+  await rateLimit(env, "tonight:all", LIMITS.tonightLinksTotal, "too many links were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO tonight_links (token, asker, what, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(token, name, what, at, expires),
+    env.DB.prepare("INSERT INTO tonight_people (token, person_hash, name, asker, joined_at) VALUES (?, ?, ?, 1, ?)").bind(token, person, name, at),
+    env.DB.prepare("INSERT INTO tonight_days (day, made) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET made = made + 1").bind(new Date(at).toISOString().slice(0, 10)),
+  ]);
+  const link = `${origin}/tonight/${token}`;
+  return json({ token, link, share_text: tonightShareText(what, link), expires_at: new Date(expires).toISOString() }, 201);
+}
+
+// POST /api/tonight/<token> { me, in?, name? }: join, take it back, or just look. If whoever asked takes it back, it's off.
+async function tonightTap(req: Request, env: Env, token: string): Promise<Response> {
+  const body = await readJson(req, ["me", "in", "name"]);
+  const person = await tonightPerson(token, body.me);
+  if (body.in !== undefined && typeof body.in !== "boolean") throw new HttpError(400, '"in" must be true or false.');
+  const t = await tonightByToken(env, token);
+  if (!t) throw new HttpError(404, "That one's over. These links only last until the morning.");
+  if (body.in !== undefined) {
+    const name = body.in ? tonightName(body.name) : "";
+    if (body.in && t.called_off) throw new HttpError(409, `${t.asker} called it off.`, {}, { code: "called_off" });
+    await rateLimit(env, `tonighttap:ip:${ipKey(clientIp(req))}`, LIMITS.tonightTapsPerIp, "that's a lot of taps");
+    const mine = await env.DB.prepare("SELECT asker FROM tonight_people WHERE token = ? AND person_hash = ?").bind(token, person).first<{ asker: number }>();
+    if (body.in && !mine) {
+      // Only whoever asked is named to everyone, so only that name may be refused: refusing another would say they're in.
+      if (name.toLocaleLowerCase() === t.asker.toLocaleLowerCase()) {
+        throw new HttpError(409, `${t.asker} is the one asking. If that's you, open the link in the browser you made it in. If not, add your last initial.`, {}, { code: "is_asker" });
+      }
+      // The cap and "still on" are checked inside the insert, so taps arriving together can't get past them.
+      const added = await env.DB.prepare(
+        `INSERT INTO tonight_people (token, person_hash, name, joined_at)
+         SELECT ?1, ?2, ?3, ?4 WHERE (SELECT called_off FROM tonight_links WHERE token = ?1) = 0 AND (SELECT COUNT(*) FROM tonight_people WHERE token = ?1) < ${TONIGHT_MAX_PEOPLE}
+         ON CONFLICT DO NOTHING`,
+      ).bind(token, person, name, now()).run();
+      if (added.meta.changes) {
+        const first = await env.DB.prepare("UPDATE tonight_links SET matched = 1 WHERE token = ? AND matched = 0").bind(token).run();
+        if (first.meta.changes) await env.DB.prepare("UPDATE tonight_days SET matched = matched + 1 WHERE day = ?").bind(new Date(t.created_at).toISOString().slice(0, 10)).run();
+      }
+    } else if (!body.in && mine?.asker) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tonight_links SET called_off = 1 WHERE token = ?").bind(token),
+        env.DB.prepare("DELETE FROM tonight_people WHERE token = ?").bind(token),
+      ]);
+    } else if (!body.in) {
+      await env.DB.prepare("DELETE FROM tonight_people WHERE token = ? AND person_hash = ?").bind(token, person).run();
+    }
+  }
+  const view = await tonightView(env, token, person);
+  if (body.in && !view.me) throw new HttpError(409, view.off ? `${view.asker} called it off.` : `This one is full: ${TONIGHT_MAX_PEOPLE} people are in.`, {}, { code: view.off ? "called_off" : "full" });
+  return json(view, 200, { "cache-control": "no-store" });
+}
+
+// What a browser may see. For anyone who isn't in, the answer depends only on the link itself: never on who is in, or how many.
+async function tonightView(env: Env, token: string, person: string) {
+  const t = await tonightByToken(env, token);
+  if (!t) throw new HttpError(404, "That one's over. These links only last until the morning.");
+  const people = (await env.DB.prepare("SELECT person_hash, name, asker FROM tonight_people WHERE token = ? ORDER BY asker DESC, joined_at, rowid").bind(token).all<{ person_hash: string; name: string; asker: number }>()).results;
+  const me = people.find((p) => p.person_hash === person);
+  return {
+    asker: t.asker, what: t.what, expires_at: new Date(t.expires_at).toISOString(), off: !!t.called_off,
+    me: me ? { name: me.name, asker: !!me.asker } : null,
+    ...(me ? { others: people.filter((p) => p !== me).map((p) => p.name) } : {}),
+  };
+}
+
+async function sweepTonight(env: Env): Promise<void> {
+  const at = now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM tonight_people WHERE token IN (SELECT token FROM tonight_links WHERE expires_at <= ?)").bind(at),
+    env.DB.prepare("DELETE FROM tonight_links WHERE expires_at <= ?").bind(at),
+  ]);
 }
 
 // POST /api/demo { step }: a browser got to this step of /demo today. A count, kept apart from real plans and accounts.

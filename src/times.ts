@@ -30,6 +30,17 @@ export function zoned(y: number, m: number, d: number, h: number, min: number, t
   return guess;
 }
 
+// When a "tonight" ends: the next 5 AM in tz that's at least three hours away. Just after midnight that's still this night; at
+// 3 AM it's the evening ahead.
+export function morningAfter(nowMs: number, tz: string): number {
+  const p = partsIn(nowMs, tz);
+  for (let add = 0; ; add++) {
+    const day = new Date(Date.UTC(p.y, p.m - 1, p.d + add));
+    const at = zoned(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), 5, 0, tz);
+    if (at - nowMs >= 3 * 3600000) return at;
+  }
+}
+
 export function parseTimes(text: string, tz: string, nowMs: number): string[] {
   const tokens = text.toLowerCase().split(/[,;\n]|\band\b/).map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean);
   if (!tokens.length) throw new Error('Add some times, like "fri 7pm, sat 2pm".');

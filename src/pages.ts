@@ -29,6 +29,7 @@ const OG_ALT: Record<string, string> = {
   og: "Find a time with friends: one link in the group chat, everyone taps what works.",
   "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
   "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
+  "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
   "og-try": "Try Swish in 30 seconds: no setup, no agent needed.",
 };
 export const ogImageTags = (origin: string, card: keyof typeof OG_ALT = "og") => `<meta property="og:image" content="${escapeHtml(origin)}/${card}.png">
@@ -115,7 +116,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
         account. You pick the best one.</p>
 
       ${linkMaker}
-      <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.</p>
+      <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
+        Just want to know <a href="/tonight">who's up for something tonight</a>?</p>
       <p class="label">Or ask your AI assistant</p>
       <ol class="steps">
         <li><div>Claude, ChatGPT, Cursor or another MCP app: add <code>${host}/mcp</code> as a connector.
