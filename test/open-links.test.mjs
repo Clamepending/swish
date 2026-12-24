@@ -213,3 +213,17 @@ test("the page takes the secret out of the address bar, and only offers what wor
   assert.match(privacy, /once someone has answered, 30 days after its last suggested time/);
   assert.ok(!/Nothing expires on\s+its own/.test(privacy), "links made without an account do expire");
 });
+
+// Here because it has to make a night pass, and only this server's database may be edited (see sql() above).
+test("/tonight links close in the morning, and the hourly cleanup deletes the names even if nobody visits", async () => {
+  const at = { base: LINKS_BASE }, person = (c) => c.repeat(32), tonight = (path, body) => api("POST", `/api/tonight${path}`, { ...at, ip: ip(), body });
+  const link = async () => (await tonight("", { me: person("a"), name: "Maya", timezone: "UTC" })).data.token;
+  const old = await link(), current = await link();
+  for (const t of [old, current]) assert.equal((await tonight(`/${t}`, { me: person("b"), in: true, name: "Jo" })).status, 200);
+  await sql(`UPDATE tonight_links SET expires_at = ${Date.now() - 1000} WHERE token = '${old}'`);
+  for (const body of [{ me: person("b") }, { me: person("c"), in: true, name: "Sam" }]) assert.equal((await tonight(`/${old}`, body)).status, 404, "closed at once");
+  assert.equal((await fetch(`${LINKS_BASE}/tonight/${old}`)).status, 404);
+  assert.equal((await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`)).status, 200);
+  const left = async (t) => (await sql(`SELECT (SELECT COUNT(*) FROM tonight_links WHERE token = '${t}') + (SELECT COUNT(*) FROM tonight_people WHERE token = '${t}') AS n`))[0].n;
+  assert.deepEqual([await left(old), await left(current)], [0, 3]);
+});

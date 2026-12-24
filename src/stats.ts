@@ -24,7 +24,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
   // Conversations with the demo agent are "demo"; everything else is "real".
   const realConvo = "(c.a_id != ?1 AND c.b_id != ?1)";
 
-  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients, demoPage, play] = await Promise.all([
+  const [agents, convos, messages, invites, redemptions, plans, demoStats, webhooks, funnel, daily, groups, oauth, guests, pages, playground, pageReqs, refs, oauthClients, feedbackCounts, feedbackRecent, openLinks, openLinkClients, demoPage, play, tonight] = await Promise.all([
     one(
       `SELECT COUNT(*) AS total,
          SUM(created_at >= ?2) AS new_1d, SUM(created_at >= ?3) AS new_7d, SUM(created_at >= ?4) AS new_30d,
@@ -193,6 +193,12 @@ export async function collectStats(db: D1Database, nowMs: number) {
     ),
     // /play pages: people who said they'll be on, now and for the last two days (older ones are deleted).
     one("SELECT COUNT(*) AS taps, COUNT(DISTINCT voter_hash) AS people, (SELECT COUNT(*) FROM (SELECT 1 FROM play_times GROUP BY game, start HAVING COUNT(*) > 1)) AS times_with_company, (SELECT COUNT(*) FROM play_games) AS pages_made, (SELECT COUNT(*) FROM play_games WHERE last_tap_at > created_at) AS pages_used FROM play_times"),
+    // /tonight: links made, and links where someone besides whoever asked was in. Per day, because the links are deleted.
+    one(
+      `SELECT COALESCE(SUM(made), 0) AS made, COALESCE(SUM(matched), 0) AS matched, COALESCE(SUM(CASE WHEN day > ?1 THEN made END), 0) AS made_7d,
+         COALESCE(SUM(CASE WHEN day > ?1 THEN matched END), 0) AS matched_7d FROM tonight_days`,
+      new Date(since(7)).toISOString().slice(0, 10),
+    ),
   ]);
 
   const num = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v ?? 0)]));
@@ -246,6 +252,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
     links_without_sign_in: { ...num(openLinks), by_client: openLinkClients.map((r) => ({ client: String(r.client), created: Number(r.created) })) },
     demo_page: num(demoPage),
     play_pages: num(play),
+    tonight: num(tonight),
     guest_links: num(guests),
     public_pages: num(pages),
     playground: { ...num(playground), by_ref: refs.map((r) => ({ ...num(r), ref: String(r.ref) })) },
