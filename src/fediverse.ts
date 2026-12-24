@@ -7,12 +7,12 @@
 //
 // The rules other servers follow: https://docs.joinmastodon.org/spec/activitypub/ and /spec/security/. We sign with the older
 // "HTTP Signatures" draft, which every version still accepts.
-import { cityZone } from "./cities";
+import { readAsk, zoneNamed, type Ask } from "./ask";
 import { looksLikeLink } from "./group-links";
 import { footer, head, widgetStyles } from "./guides";
 import { typedName } from "./names";
 import { escapeHtml } from "./pages";
-import { parseTimes, splitPlan, splitZone } from "./times";
+import { parseTimes } from "./times";
 
 export const FEDIVERSE_CLIENT = "fediverse"; // as links made here are counted in stats
 const PUBLIC = "https://www.w3.org/ns/activitystreams#Public", AS = "https://www.w3.org/ns/activitystreams";
@@ -175,24 +175,10 @@ function spoken(text: string, host: string): { rest: string; opens: boolean; car
   return m ? { rest: text.slice(m.index! + m[0].length), opens: false, carried: false } : null;
 }
 
-const ZONES = Intl.supportedValuesOf("timeZone");
-function zoneNamed(text: string): string | null {
-  const t = text.trim().replace(/^in\s+/i, "").replace(/\s+time$/i, "").replace(/[.!?]+$/, "");
-  return /^utc$/i.test(t) ? "UTC" : cityZone(t, ZONES);
-}
-
-type Ask = { what: string; times: string; zone: string | null; place: string | null };
-// "board games fri 7pm, sat 2pm Berlin": the first line has it all, or the whole post does.
-function readAsk(rest: string): Ask | null {
+// The first line has it all, or the whole post does.
+function readPost(rest: string): Ask | null {
   const clean = rest.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, "$1");
-  for (const text of [clean.trim().split("\n")[0], clean]) {
-    const line = text.replace(/\s+/g, " ").trim().replace(/[.!?\s]+$/, "");
-    const { rest: said, timezone } = splitZone(line), { what, times } = splitPlan(said);
-    if (!times) continue;
-    const tail = timezone ? null : times.match(/^(.*(?:\d|[ap]m|noon|midnight))[\s,(]+(?!(?:[ap]m|and|noon|midnight)\b)([\p{L}][\p{L} .'_-]*)\)?$/iu);
-    return { what: what.slice(0, 120), times: tail ? tail[1] : times, zone: timezone ?? (tail ? zoneNamed(tail[2]) : null), place: tail ? tail[2].slice(0, 60) : null };
-  }
-  return null;
+  return readAsk(clean.trim().split("\n")[0]) ?? readAsk(clean);
 }
 
 // ---------- the inbox ----------
@@ -273,20 +259,20 @@ async function answer(d: FediverseDeps, from: Actor, o: Obj): Promise<void> {
   }
 
   // The answer to "Which city?": the poll then goes under the post that first asked for it.
-  if (row && mine && row.draft !== null && row.group_plan_id === null && !readAsk(rest)) {
+  if (row && mine && row.draft !== null && row.group_plan_id === null && !readPost(rest)) {
     const zone = zoneNamed(rest);
     if (!zone) return say(p(`I don't know "${escapeHtml(rest.slice(0, 60))}". Try a big city in the same time zone, like Berlin or Chicago.`), false, { draft: row.draft });
     const first = JSON.parse(row.draft.split("\n").pop()!) as { post: string; open: boolean }, asked = await d.answered(first.post), own = d.newId();
     if (!asked || asked.group_plan_id !== null) return;
     if (!(await d.claim({ id: own, mention: postId, author: from.id, conversation, draft: null })) || !(await allowed())) return;
     await d.setTimezone(from.id, zone);
-    return make(d, from, { ...readAsk(row.draft)!, zone }, { ...first, id: asked.id, own }, conversation);
+    return make(d, from, { ...readPost(row.draft)!, zone }, { ...first, id: asked.id, own }, conversation);
   }
 
   // In a thread with a poll, only a post that opens with our name is a new request, and never one that answers us.
   const asking = row && mine && row.group_plan_id === null;
   if (row && !asking && (ourId || !heard.opens)) return;
-  const ask = readAsk(rest);
+  const ask = readPost(rest);
   if (!ask) {
     if (heard.opens) await say(p(`Say what and when, like: "@when ${EXAMPLE} Berlin". I'll post a link where everyone taps the times they can make.`), false);
     return;

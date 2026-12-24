@@ -31,6 +31,7 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 4px
 .d-btn { font: inherit; display: inline-block; min-height: 44px; padding: 10px 16px; box-sizing: border-box; border: 0; border-radius: 8px; background: var(--soft); color: var(--text); cursor: pointer; }
 .d-btn.primary { background: var(--text); color: var(--bg); }
 .d-btn.big { width: 100%; min-height: 54px; font-size: 18px; font-weight: 600; margin-top: 14px; }
+.d-btn.big { white-space: normal; overflow-wrap: anywhere; }
 .d-btn:disabled { opacity: .5; }
 .d-ideas button { min-height: 40px; padding: 8px 14px; border-radius: 999px; font-size: 14px; }
 .d-opt { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -75,7 +76,7 @@ function count(step, key) {
 
 export function decidePage(origin: string, d: DecideLink): string {
   const path = `/decide/${d.token}`, link = origin + path, options = JSON.parse(d.options) as string[];
-  const cfg = JSON.stringify({ token: d.token, options, text: decideShareText(d.question, link) }).replace(/</g, "\\u003c");
+  const cfg = JSON.stringify({ token: d.token, options, link, question: d.question, text: decideShareText(d.question, link) }).replace(/</g, "\\u003c");
   return `${head(origin, path, d.question, `${options.join(", ")}. Say yes to what you'd be happy with, and veto one if you must.`, `<meta name="robots" content="noindex">\n<style>${widgetStyles}${styles}</style>`, "og-decide")}
 <body><main>
   <a class="brand" href="/">Swish</a>
@@ -108,6 +109,8 @@ ${BROWSER_JS}
 ${SHARE_LINKS_JS}
 let mine = { yes: [], veto: null }, state = null, editing = true;
 const box = $("d-options");
+let text = D.text;
+const links = () => { const l = shareLinks(text); $("d-wa").href = l.whatsapp; $("d-sms").href = l.sms; };
 function draw() {
   const done = !!(state && state.settled !== null), counts = !!(state && state.options[0].yes !== undefined), show = counts && !editing;
   $("d-result").hidden = !(show || done);
@@ -121,7 +124,11 @@ function draw() {
     $("d-change").hidden = done;
     $("d-settle").hidden = !state.maker || (!done && state.people < 2);
     $("d-settle").textContent = done ? "Open it again" : "Settle it: " + name;
+    $("d-settle").classList.toggle("primary", !done);
+    $("d-when").classList.toggle("primary", done);
     $("d-when").textContent = "Next: when? Find a time for " + name;
+    text = done ? D.question + " " + now + " " + D.link : D.text;
+    links();
     $("d-when").hidden = !$("d-widget").hidden || (!done && state.people < 2);
   }
   box.textContent = "";
@@ -181,14 +188,12 @@ $("d-when").onclick = () => {
   $("d-when").hidden = true;
   $("d-widget").scrollIntoView({ block: "start" });
 };
-const links = shareLinks(D.text), shared = () => count("shared", "shared:" + D.token);
-$("d-wa").href = links.whatsapp;
-$("d-sms").href = links.sms;
+const shared = () => count("shared", "shared:" + D.token);
 $("d-wa").onclick = $("d-sms").onclick = shared;
 $("d-native").hidden = !navigator.share;
-$("d-native").onclick = () => navigator.share({ text: D.text }).then(shared).catch(() => {});
+$("d-native").onclick = () => navigator.share({ text }).then(shared).catch(() => {});
 $("d-copy").onclick = async () => {
-  try { await navigator.clipboard.writeText(D.text); $("d-copy").textContent = "Copied"; setTimeout(() => { $("d-copy").textContent = "Copy"; }, 2000); } catch (e) { window.prompt("Copy this:", D.text); }
+  try { await navigator.clipboard.writeText(text); $("d-copy").textContent = "Copied"; setTimeout(() => { $("d-copy").textContent = "Copy"; }, 2000); } catch (e) { window.prompt("Copy this:", text); }
   shared();
 };
 const look = () => call("/" + D.token, {}).then((d) => { if (d.me && !state) editing = false; took(d); }).catch((e) => { if (e.status === 404) location.reload(); });

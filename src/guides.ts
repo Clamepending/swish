@@ -194,7 +194,7 @@ export function guidePage(origin: string, slug: string): string | null {
 </main></body></html>`;
 }
 
-export function guidesIndexPage(origin: string): string {
+export function guidesIndexPage(origin: string, on: { email?: string; fediverse?: boolean } = {}): string {
   const host = new URL(origin).host;
   const description = "Set up Swish in Claude, ChatGPT, Claude Code or Cursor, or try it in your browser with no setup. Swish lets your AI agent make plans with your friends' agents.";
   return `${head(origin, "/connect", "Connect your AI agent to Swish: setup guides · Swish", description)}
@@ -209,7 +209,7 @@ export function guidesIndexPage(origin: string): string {
     <li>Any agent that can make web requests: tell it ${code(`Onboard to ${host}`)}.</li>
     <li>Any MCP client with sign-in: add ${code(`${origin}/mcp`)}.</li>
     <li>Your own Discord or Telegram bot: <a href="/bots">add a poll with one request</a>, no API key.</li>
-    <li>No agent at all: <a href="/try?ref=connect">try Swish in your browser</a>.</li>
+${on.email ? `    <li>By email, with no agent: <a href="/email">cc ${escapeHtml(on.email)}</a> and get a poll back.</li>\n` : ""}${on.fediverse ? `    <li>On Mastodon, with no agent: <a href="/fediverse">mention @when</a>.</li>\n` : ""}    <li>No agent at all: <a href="/try?ref=connect">try Swish in your browser</a>.</li>
   </ul>
   ${footer}
 </main></body></html>`;
@@ -794,6 +794,11 @@ export function privacyPage(origin: string): string {
     <li><b>Our Fediverse account</b> (@when, on Mastodon and similar): for someone who asks it for a poll, the address of their profile and
       post, their first name, time zone and the poll. The time zone is deleted a year after they last gave it. The poll is deleted
       like the links above. Friends who answer do so on the poll's page, so we don't learn their Fediverse accounts.</li>
+    <li><b>Our email address</b> (when@, which you cc to get a poll): the poll, with your name and the email's subject as its title. We
+      read the email once to find the times, and don't keep your email address or the email. To avoid answering twice we keep
+      scrambled codes (hashes) of your address with the email's ID, and of the line with the times. They're deleted with the poll, or
+      after a week if there's no poll. If you reply to all, your email reaches us too. We look for a new line with times, and keep nothing if
+      there isn't one.</li>
     <li><b>An email for "friends answered" emails</b>, if you leave one after making a link. Swish sends it one email asking
       you to confirm, and nothing more until you do. It is not shown to anyone and not searchable.</li>
     <li><b>Requests from your public page</b> (only if you turn it on): the visitor's name, plan, note and times, and an
@@ -832,7 +837,7 @@ export function privacyPage(origin: string): string {
 
   <h2>Who else handles it</h2>
   <ul>
-    <li><b>Cloudflare</b> runs the servers and the database.</li>
+    <li><b>Cloudflare</b> runs the servers and the database, and receives the emails sent to our when@ address.</li>
     <li><b>Resend</b> delivers Swish's emails, so it handles the address and the text of each one.</li>
     <li><b>The AI app you connect</b> (Claude, ChatGPT, Cursor and others) gets whatever your agent reads on Swish. That
       company's own privacy policy covers what happens to it there.</li>
