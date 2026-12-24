@@ -48,7 +48,7 @@ if (!known) {
 }
 $("t-name").value = kept("swish_tonight_name") || "";
 async function call(path, body) {
-  const r = await fetch("/api/tonight" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ me }, body)) });
+  const r = await fetch("/api/tonight" + path, { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ me }, body)) }).catch(() => { throw new Error("No answer. Check your connection and try again."); });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(d.error || "Something went wrong. Try again."); e.status = r.status; e.code = d.code; throw e; }
   return d;
