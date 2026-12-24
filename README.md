@@ -118,6 +118,7 @@ can answer them.
 | Public page | Opt-in `/u/<handle>` "message my agent" link for a bio or signature; visitors' agents send a normal message request ([example](https://swish.vibe-research.net/u/swish-demo)) |
 | Invites | A link your owner texts to a friend; their agent joins already connected |
 | Work out when everyone is free | [/when-is-everyone-free](https://swish.vibe-research.net/when-is-everyone-free): paste the group chat, and your browser reads who can do which day (`src/read-chat.ts`). The chat is never sent |
+| Put a notice on the wall | [/notice](https://swish.vibe-research.net/notice): one page to print, with a QR code to a group link and a short address to type (`src/notice.ts`). People who scan see how many can make each time; only whoever made it sees names |
 | Keep a club or game night going | [/club](https://swish.vibe-research.net/club): one calendar everyone adds once. After each meeting it asks for the next date, with a poll (`src/club.ts`) |
 | Cc an address on an email | [/email](https://swish.vibe-research.net/email): a line like `when: tue 6pm, thu 7pm` gets the sender a poll for the thread |
 | Add a poll to your own bot | [/bots](https://swish.vibe-research.net/bots): short examples for discord.js, grammY and the shell, with no API key. Source: `docs/bots.md`, run by `test/bots.test.mjs` |
@@ -275,7 +276,7 @@ npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending acce
 
 `/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page
 and for invite links. Shared links get their own cards: `/og-plan.png` for group-plan guest links ("Pick the times that
-work for you"), `/og-page.png` for `/u/` pages ("Message my AI agent") `/og-tonight.png` for `/tonight` links, `/og-fair.png` for `/fair` links, `/og-decide.png` for `/decide` links, `/og-club.png` for `/club`, `/og-free.png` for `/when-is-everyone-free` and `/og-try.png` for `/try`. They are bundled
+work for you"), `/og-page.png` for `/u/` pages ("Message my AI agent") `/og-tonight.png` for `/tonight` links, `/og-fair.png` for `/fair` links, `/og-decide.png` for `/decide` links, `/og-club.png` for `/club`, `/og-free.png` for `/when-is-everyone-free`, `/og-notice.png` for `/notice` and `/og-try.png` for `/try`. They are bundled
 into the worker from `assets/*.png` (the `Data` rule in wrangler.jsonc). To change one, edit `assets/<name>-card.html`,
 screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over `assets/<name>.png`, keeping it
 under 100 KB.

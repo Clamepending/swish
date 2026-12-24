@@ -1,12 +1,13 @@
-// A QR code drawn with text, for the terminal (src/terminal.ts). Only what an organizer link needs: version 6, error
-// correction L, bytes, which holds 134 characters. Longer text gets null and the caller prints the link alone.
-const SIZE = 41, DATA = 68, ECC = 18, BLOCKS = 2, MAX = 134;
+// QR codes, for the terminal (src/terminal.ts) and the printed notice (src/notice.ts). Only what those need: version 6, bytes. Level L holds
+// 134 characters. Level M holds 106 and still reads with about 15% of it covered or worn. Longer text gets null.
+const SIZE = 41;
+const LEVELS = { L: { DATA: 68, ECC: 18, BLOCKS: 2, MAX: 134, bits: 1 }, M: { DATA: 27, ECC: 16, BLOCKS: 4, MAX: 106, bits: 0 } };
 
 const EXP: number[] = [], LOG: number[] = [];
 for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x = x << 1 ^ (x & 128 ? 0x11d : 0); }
 const mul = (a: number, b: number) => (a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0);
 
-function errorCorrection(data: number[]): number[] {
+function errorCorrection(data: number[], ECC: number): number[] {
   let gen = [1];
   for (let i = 0; i < ECC; i++) {
     const next = new Array(gen.length + 1).fill(0);
@@ -25,7 +26,8 @@ const MASKS: ((r: number, c: number) => boolean)[] = [
 ];
 
 // true = dark
-export function qrMatrix(text: string): boolean[][] | null {
+export function qrMatrix(text: string, level: keyof typeof LEVELS = "L"): boolean[][] | null {
+  const { DATA, ECC, BLOCKS, MAX, bits: levelBits } = LEVELS[level];
   const bytes = [...new TextEncoder().encode(text)];
   if (bytes.length > MAX) return null;
   let bits = "0100" + bytes.length.toString(2).padStart(8, "0") + bytes.map((b) => b.toString(2).padStart(8, "0")).join("") + "0000";
@@ -33,7 +35,7 @@ export function qrMatrix(text: string): boolean[][] | null {
   bits = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0");
   const words = bits.match(/.{8}/g)!.map((b) => parseInt(b, 2));
   for (let i = 0; words.length < DATA * BLOCKS; i++) words.push(i % 2 ? 0x11 : 0xec);
-  const data = [words.slice(0, DATA), words.slice(DATA)], ecc = data.map(errorCorrection);
+  const data = Array.from({ length: BLOCKS }, (_, i) => words.slice(i * DATA, (i + 1) * DATA)), ecc = data.map((d) => errorCorrection(d, ECC));
   const stream: number[] = [];
   for (let i = 0; i < DATA; i++) for (const d of data) stream.push(d[i]);
   for (let i = 0; i < ECC; i++) for (const e of ecc) stream.push(e[i]);
@@ -65,9 +67,9 @@ export function qrMatrix(text: string): boolean[][] | null {
   MASKS.forEach((mask, id) => {
     const q = m.map((row) => row.map(Boolean));
     free.forEach(([r, c], i) => { q[r][c] = ((stream[i >> 3] ?? 0) >> (7 - (i & 7)) & 1) === 1 !== mask(r, c); });
-    let rem = (1 << 3 | id) << 10; // level L is 01
+    let rem = (levelBits << 3 | id) << 10;
     for (let i = 14; i >= 10; i--) if (rem >> i & 1) rem ^= 0x537 << (i - 10);
-    const fmt = ((1 << 3 | id) << 10 | rem) ^ 0x5412;
+    const fmt = ((levelBits << 3 | id) << 10 | rem) ^ 0x5412;
     for (const copy of format) copy.forEach(([r, c], i) => { q[r][c] = (fmt >> i & 1) === 1; });
     // Prefer the mask with the fewest long runs and solid blocks, which scanners find hardest.
     let bad = 0;
