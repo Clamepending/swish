@@ -30,6 +30,7 @@ const OG_ALT: Record<string, string> = {
   "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
   "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
   "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
+  "og-fair": "Who has it worst? The least painful time for friends in different time zones.",
   "og-try": "Try Swish in 30 seconds: no setup, no agent needed.",
 };
 export const ogImageTags = (origin: string, card: keyof typeof OG_ALT = "og") => `<meta property="og:image" content="${escapeHtml(origin)}/${card}.png">

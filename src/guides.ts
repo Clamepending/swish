@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/tonight">Anyone up for tonight?</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/tonight">Anyone up for tonight?</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -809,6 +809,10 @@ export function privacyPage(origin: string): string {
   <p class="note">A "who's up for tonight?" link (/tonight) keeps the first name of whoever asked, what they asked about, and the first
     names of people who tapped "I'm in". Only people who are in can see who else is. It closes at 5 AM where it was made, and
     all of it is deleted within the hour. Two counts stay: how many links were made that day, and how many got a second person.</p>
+  <p class="note">A "who has it worst?" link (/fair) keeps first names, each person's time zone and how many turns they've taken. Everyone
+    with the link sees the names and local times, not the time zones. You can remove yourself and anyone you added, and whoever made
+    the link can remove anyone. It's deleted after 90 days without use. Three counts stay: links made that day, links a second person
+    joined, and links with three people or more.</p>
   <p class="note">Swish runs on Cloudflare, which handles every request and keeps the worker's request logs for a limited
     time. Cloudflare Web Analytics counts visits to the web pages.</p>
 

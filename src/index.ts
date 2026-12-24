@@ -7,6 +7,8 @@ import { readAt } from "./at-time";
 import { morningAfter } from "./times";
 import { discordPollPage, DISCORD_PAGE_CLIENT } from "./discord-poll";
 import { TONIGHT_MAX_PEOPLE, TONIGHT_WHAT_MAX, tonightMakerPage, tonightPage, tonightShareText, type TonightLink } from "./tonight";
+import { FAIR_MAX_PEOPLE, fairMakerPage, fairPage, fairShareText, type FairView } from "./fair";
+import { fairest } from "./fair-time";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
@@ -19,6 +21,7 @@ import { cleanLine, cleanText, quote, theirWords } from "./text";
 import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
+import ogFair from "../assets/og-fair.png";
 import ogPage from "../assets/og-page.png";
 import ogTry from "../assets/og-try.png";
 import favicon from "../assets/favicon.png";
@@ -152,6 +155,9 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
+  fairLinksPerIp: [10, DAY], // /fair links made, per client IP
+  fairLinksTotal: [1000, DAY],
+  fairChangesPerIp: [60, 60 * MINUTE], // people added or removed and turns marked, per client IP
   demoStepsPerIp: [120, 60 * MINUTE], // step counts from /demo, per client IP
   feedbackPerIp: [20, 60 * MINUTE], // one-tap feedback and its follow-up note, per client IP
   exactLookupsPerAgent: [30, 60 * MINUTE], // GET /api/agents?email= or ?phone=, so a key can't test a list of addresses
@@ -252,7 +258,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -276,7 +282,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/fair</loc></url>\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -334,6 +340,13 @@ const worker = {
           const t = await tonightByToken(env, tonight[1]);
           return t ? new Response(tonightPage(origin, t), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(tonightMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        const fair = url.pathname.match(/^\/fair(?:\/([^/]+))?\/?$/);
+        if (fair && !fair[1]) return new Response(fairMakerPage(origin), { headers: planHeaders });
+        if (fair) {
+          const link = await fairByToken(env, fair[1]);
+          return link ? new Response(fairPage(origin, link.token, await fairView(env, link, "", origin)), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(fairMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         if (/^\/discord-time-poll\/?$/.test(url.pathname)) return new Response(discordPollPage(origin), { headers: planHeaders });
         if (url.pathname === "/demo" || url.pathname === "/demo/") return new Response(demoPage(origin), { headers: planHeaders });
@@ -419,7 +432,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await sweepTonight(env);
+    await Promise.all([sweepTonight(env), sweepFair(env)]);
   },
 } satisfies ExportedHandler<Env>;
 export default worker;
@@ -476,6 +489,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/tonight") return createTonight(req, env, url.origin);
   const tn = path.match(/^\/api\/tonight\/([0-9a-f]{16})$/);
   if (tn && m === "POST") return tonightTap(req, env, tn[1]);
+  if (m === "POST" && path === "/api/fair") return createFair(req, env, url.origin);
+  const fl = path.match(/^\/api\/fair\/([0-9a-f]{16})$/);
+  if (fl && m === "POST") return changeFair(req, env, fl[1], url.origin);
   // One-tap "why not?" feedback from public pages: no account.
   if (m === "POST" && path === "/api/feedback") return createFeedback(req, env);
   const fbn = path.match(/^\/api\/feedback\/(\d{1,12})$/);
@@ -3434,11 +3450,11 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function tonightPerson(token: string, code: unknown): Promise<string> {
+function browserHash(kind: "tonight" | "fair", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
-  return sha256(`tonight:${token}:${code}`);
+  return sha256(`${kind}:${token}:${code}`);
 }
-function tonightName(v: unknown): string {
+function friendName(v: unknown): string {
   const name = personName(v, 60);
   if (!name) throw new HttpError(400, '"name" is required: your first name, the way friends know you.');
   if (reservedName(name)) throw new HttpError(400, "That name is reserved.", {}, { code: "name_reserved" });
@@ -3448,7 +3464,7 @@ function tonightName(v: unknown): string {
 // POST /api/tonight { me, name, what?, timezone }: a link that asks who's up for something tonight. No account.
 async function createTonight(req: Request, env: Env, origin: string): Promise<Response> {
   const body = await readJson(req, ["me", "name", "what", "timezone"]);
-  const token = randomHex(8), person = await tonightPerson(token, body.me), name = tonightName(body.name), at = now();
+  const token = randomHex(8), person = await browserHash("tonight", token, body.me), name = friendName(body.name), at = now();
   const expires = morningAfter(at, checkTimezone(body.timezone));
   // The question already ends in "tonight?".
   const what = optionalLine(body.what, "what", TONIGHT_WHAT_MAX)?.replace(/[\s?!.]*(\btonight\b)?[\s?!.]*$/i, "") || null;
@@ -3467,12 +3483,12 @@ async function createTonight(req: Request, env: Env, origin: string): Promise<Re
 // POST /api/tonight/<token> { me, in?, name? }: join, take it back, or just look. If whoever asked takes it back, it's off.
 async function tonightTap(req: Request, env: Env, token: string): Promise<Response> {
   const body = await readJson(req, ["me", "in", "name"]);
-  const person = await tonightPerson(token, body.me);
+  const person = await browserHash("tonight", token, body.me);
   if (body.in !== undefined && typeof body.in !== "boolean") throw new HttpError(400, '"in" must be true or false.');
   const t = await tonightByToken(env, token);
   if (!t) throw new HttpError(404, "That one's over. These links only last until the morning.");
   if (body.in !== undefined) {
-    const name = body.in ? tonightName(body.name) : "";
+    const name = body.in ? friendName(body.name) : "";
     if (body.in && t.called_off) throw new HttpError(409, `${t.asker} called it off.`, {}, { code: "called_off" });
     await rateLimit(env, `tonighttap:ip:${ipKey(clientIp(req))}`, LIMITS.tonightTapsPerIp, "that's a lot of taps");
     const mine = await env.DB.prepare("SELECT asker FROM tonight_people WHERE token = ? AND person_hash = ?").bind(token, person).first<{ asker: number }>();
@@ -3523,6 +3539,120 @@ async function sweepTonight(env: Env): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM tonight_people WHERE token IN (SELECT token FROM tonight_links WHERE expires_at <= ?)").bind(at),
     env.DB.prepare("DELETE FROM tonight_links WHERE expires_at <= ?").bind(at),
+  ]);
+}
+
+// ---------- /fair links (src/fair.ts) ----------
+
+const FAIR_KEEP = 90 * DAY; // deleted when nobody has used it for this long
+type FairLink = { token: string; owner_hash: string; created_at: number; last_used_at: number };
+type FairRow = { id: number; name: string; timezone: string; person_hash: string | null; added_by: string; turns: number };
+
+async function fairByToken(env: Env, token: string): Promise<FairLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  const link = await env.DB.prepare("SELECT token, owner_hash, created_at, last_used_at FROM fair_links WHERE token = ? AND last_used_at > ?").bind(token, now() - FAIR_KEEP).first<FairLink>();
+  if (link && link.last_used_at < now() - DAY) await env.DB.prepare("UPDATE fair_links SET last_used_at = ? WHERE token = ?").bind(now(), token).run(); // opening it counts as use
+  return link;
+}
+
+// POST /api/fair { me, name, timezone }: a link that finds the fairest time for a group, starting with whoever makes it.
+async function createFair(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "timezone"]);
+  const token = randomHex(8), person = await browserHash("fair", token, body.me), name = friendName(body.name), timezone = checkTimezone(body.timezone), at = now();
+  await rateLimit(env, `fair:ip:${ipKey(clientIp(req))}`, LIMITS.fairLinksPerIp, "that's enough links for today");
+  await rateLimit(env, "fair:all", LIMITS.fairLinksTotal, "too many links were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO fair_links (token, owner_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)").bind(token, person, at, at),
+    env.DB.prepare("INSERT INTO fair_people (token, name, name_key, timezone, person_hash, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(token, name, name.toLowerCase(), timezone, person, person, at),
+    env.DB.prepare("INSERT INTO fair_days (day, made) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET made = made + 1").bind(new Date(at).toISOString().slice(0, 10)),
+  ]);
+  return json({ token, link: `${origin}/fair/${token}` }, 201);
+}
+
+// POST /api/fair/<token> { me, action?, ... }: look, or join (yourself), add (a friend), remove (an entry), turn (whose it was).
+async function changeFair(req: Request, env: Env, token: string, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "name", "timezone", "id"]);
+  const person = await browserHash("fair", token, body.me), action = body.action;
+  if (action !== undefined && !["join", "add", "remove", "turn"].includes(action as string)) throw new HttpError(400, '"action" must be join, add, remove or turn.');
+  const link = await fairByToken(env, token);
+  if (!link) throw new HttpError(404, "That link doesn't work any more.");
+  if (action === undefined) return json(await fairView(env, link, person, origin), 200, { "cache-control": "no-store" });
+
+  const naming = action === "join" || action === "add";
+  const name = naming ? friendName(body.name) : "", timezone = naming ? checkTimezone(body.timezone) : "", key = name.toLowerCase();
+  if (!naming && !Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be the number of someone on the list.');
+  await rateLimit(env, `fairchange:ip:${ipKey(clientIp(req))}`, LIMITS.fairChangesPerIp, "that's a lot of changes");
+  const people = await fairPeople(env, token), mine = people.find((p) => p.person_hash === person);
+  if (action !== "join" && !mine && link.owner_hash !== person) throw new HttpError(403, "Add yourself first.", {}, { code: "not_in_group" });
+
+  if (naming) {
+    const taken = () => new HttpError(409, `There's already a ${name} here. Add a last initial.`, {}, { code: "name_taken" });
+    // A friend may have made your entry before you came: joining under that name takes it over.
+    const waiting = action === "join" && !mine ? people.find((p) => p.person_hash === null && p.name.toLowerCase() === key) : undefined;
+    const row = action === "join" ? mine ?? waiting : undefined;
+    try {
+      if (row) await env.DB.prepare("UPDATE fair_people SET name = ?, name_key = ?, timezone = ?, person_hash = ? WHERE id = ? AND (person_hash IS NULL OR person_hash = ?)").bind(name, key, timezone, person, row.id, person).run();
+      else {
+        // The cap is checked inside the insert, so people arriving together can't get past it.
+        const added = await env.DB.prepare(
+          `INSERT INTO fair_people (token, name, name_key, timezone, person_hash, added_by, created_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE (SELECT COUNT(*) FROM fair_people WHERE token = ?1) < ${FAIR_MAX_PEOPLE}`,
+        ).bind(token, name, key, timezone, action === "join" ? person : null, person, now()).run();
+        if (!added.meta.changes) throw new HttpError(409, `This group is full: ${FAIR_MAX_PEOPLE} people.`, {}, { code: "full" });
+      }
+    } catch (err) {
+      if (String(err).includes("UNIQUE")) throw taken();
+      throw err;
+    }
+    const day = new Date(link.created_at).toISOString().slice(0, 10);
+    const once = async (column: "second" | "three") => {
+      const first = await env.DB.prepare(`UPDATE fair_links SET ${column} = 1 WHERE token = ? AND ${column} = 0`).bind(token).run();
+      if (first.meta.changes) await env.DB.prepare(`UPDATE fair_days SET ${column} = ${column} + 1 WHERE day = ?`).bind(day).run();
+    };
+    if (action === "join" && person !== link.owner_hash) await once("second");
+    if (people.length + (row ? 0 : 1) >= 3) await once("three");
+  } else {
+    const row = people.find((p) => p.id === body.id);
+    if (!row) throw new HttpError(404, "They're not on the list any more.");
+    if (action === "remove") {
+      if (!canRemove(row, link, person)) throw new HttpError(403, "You can remove yourself and people you added.");
+      await env.DB.prepare("DELETE FROM fair_people WHERE id = ?").bind(row.id).run();
+    } else {
+      // Only the turn that's on the page now, and only once if two people mark it together.
+      const done = fairest(people, now())?.worst === row.id && (await env.DB.prepare("UPDATE fair_people SET turns = turns + 1 WHERE id = ? AND turns = ?").bind(row.id, row.turns).run()).meta.changes;
+      if (!done) throw new HttpError(409, "Someone already marked that turn, or the list changed.", {}, { code: "turn_taken" });
+    }
+  }
+  return json(await fairView(env, link, person, origin), 200, { "cache-control": "no-store" });
+}
+
+const fairPeople = async (env: Env, token: string) =>
+  (await env.DB.prepare("SELECT id, name, timezone, person_hash, added_by, turns FROM fair_people WHERE token = ? ORDER BY id").bind(token).all<FairRow>()).results;
+const canRemove = (row: FairRow, link: FairLink, person: string) => row.person_hash === person || row.added_by === person || link.owner_hash === person;
+
+// What the page shows. The time zones stay here: people see what time it would be for each person, not where they are.
+async function fairView(env: Env, link: FairLink, person: string, origin: string): Promise<FairView> {
+  const rows = await fairPeople(env, link.token), at = now(), best = fairest(rows, at);
+  const local = (start: number, timezone: string) => new Date(start).toLocaleTimeString("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(/\u202f/g, " ");
+  const worst = rows.find((r) => r.id === best?.worst);
+  const after = worst ? fairest(rows.map((r) => (r === worst ? { ...r, turns: r.turns + 1 } : r)), at) : null, next = rows.find((r) => r.id === after?.worst);
+  const people = [...rows].sort((a, b) => Number(a === worst) - Number(b === worst)).map((r) => ({
+    id: r.id, name: r.name, turns: r.turns, mine: r.person_hash === person, can_remove: canRemove(r, link, person),
+    local: best ? local(best.start, r.timezone) : null, day: best ? new Date(best.start).toLocaleDateString("en-US", { timeZone: r.timezone, weekday: "short" }) : null,
+  }));
+  const view = {
+    people, me: rows.find((r) => r.person_hash === person)?.id ?? null, start: best ? new Date(best.start).toISOString() : null,
+    worst: worst ? { id: worst.id, name: worst.name, local: local(best!.start, worst.timezone) } : null,
+    next: next && next !== worst ? { name: next.name, local: local(after!.start, next.timezone) } : null,
+  };
+  return { ...view, share_text: fairShareText(view, `${origin}/fair/${link.token}`) };
+}
+
+async function sweepFair(env: Env): Promise<void> {
+  const before = now() - FAIR_KEEP;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM fair_people WHERE token IN (SELECT token FROM fair_links WHERE last_used_at <= ?)").bind(before),
+    env.DB.prepare("DELETE FROM fair_links WHERE last_used_at <= ?").bind(before),
   ]);
 }
 

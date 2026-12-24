@@ -10,7 +10,7 @@
     }
   ],
   "routes": [{ "pattern": "swish.vibe-research.net", "custom_domain": true }],
-  // Hourly: deletes /tonight links that closed in the morning (scheduled() in src/index.ts).
+  // Hourly: deletes /tonight links that closed in the morning and unused /fair links (scheduled() in src/index.ts).
   "triggers": { "crons": ["10 * * * *"] },
   "observability": { "enabled": true },
   // assets/*.png are bundled into the worker as ArrayBuffers (served at /og.png).
