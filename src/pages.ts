@@ -30,6 +30,7 @@ const OG_ALT: Record<string, string> = {
   "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
   "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
   "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
+  "og-free": "Paste the group chat and see when everyone is free.",
   "og-club": "The calendar that asks when you're meeting next.",
   "og-decide": "Can't agree? Say yes to what you like, and veto one if you must.",
   "og-fair": "Who has it worst? The least painful time for friends in different time zones.",
@@ -120,7 +121,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 
       ${linkMaker}
       <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
-        Just want to know <a href="/tonight">who's up for something tonight</a>? Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>.</p>
+        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>.</p>
       <p class="label">Or ask your AI assistant</p>
       <ol class="steps">
         <li><div>Claude, ChatGPT, Cursor or another MCP app: add <code>${host}/mcp</code> as a connector.

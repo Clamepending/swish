@@ -26,6 +26,8 @@ import ogTonight from "../assets/og-tonight.png";
 import ogFair from "../assets/og-fair.png";
 import ogDecide from "../assets/og-decide.png";
 import ogClub from "../assets/og-club.png";
+import ogFree from "../assets/og-free.png";
+import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
 import { DECIDE_MAX, DECIDE_MAX_PEOPLE, DECIDE_MIN, DECIDE_STEPS, DECIDE_TEXT_MAX, decideMakerPage, decidePage, decideShareText, tally, type DecideLink } from "./decide";
@@ -168,6 +170,7 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
+  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
   clubChangesPerIp: [60, 60 * MINUTE], // picking, moving and ending, per client IP
@@ -294,7 +297,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -318,7 +321,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -378,6 +381,7 @@ const worker = {
           return c ? new Response(clubPage(origin, c), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(clubMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
+        if (url.pathname === FREE_PATH || url.pathname === FREE_PATH + "/") return new Response(everyoneFreePage(origin), { headers: planHeaders });
         const decide = url.pathname.match(/^\/decide(?:\/([^/]+))?\/?$/);
         if (decide && !decide[1]) return new Response(decideMakerPage(origin), { headers: planHeaders });
         if (decide) {
@@ -555,6 +559,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const pd = path.match(/^\/api\/play\/([a-z0-9-]{1,60})\/delete$/);
   if (pd && m === "POST") return deletePlayPage(req, env, pd[1]);
   if (m === "POST" && path === "/api/tonight") return createTonight(req, env, url.origin);
+  if (m === "POST" && path === "/api/count") return countTool(req, env);
   if (m === "POST" && path === "/api/club") return createClub(req, env, url.origin);
   if (m === "POST" && path === "/api/club/count") return countClub(req, env);
   const cl = path.match(/^\/api\/club\/([0-9a-f]{16})$/);
@@ -3740,6 +3745,25 @@ async function sweepDecide(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM decide_votes WHERE token IN (SELECT token FROM decide_links WHERE expires_at <= ?)").bind(at),
     env.DB.prepare("DELETE FROM decide_links WHERE expires_at <= ?").bind(at),
   ]);
+}
+
+// ---------- counts for tools that work in the browser ----------
+
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"] };
+
+// POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
+// ones, and 200 new ones a day; the rest count without one.
+async function countTool(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `toolcount:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "that's a lot of visits");
+  const body = await readJson(req, ["tool", "step", "ref"]), tool = Object.keys(TOOL_STEPS).find((t) => t === body.tool), step = tool && TOOL_STEPS[tool].find((s) => s === body.step);
+  if (!tool || !step) throw new HttpError(400, `"tool" must be one of: ${Object.keys(TOOL_STEPS).join(", ")}, and "step" one of its steps.`);
+  const ref = typeof body.ref === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(body.ref) ? body.ref.toLowerCase() : "";
+  await env.DB.prepare(
+    `INSERT INTO tool_counts (day, tool, step, ref, n)
+     SELECT ?1, ?2, ?3, CASE WHEN ?4 = '' OR EXISTS (SELECT 1 FROM tool_counts WHERE day = ?1 AND ref = ?4) OR (SELECT COUNT(DISTINCT ref) FROM tool_counts WHERE day = ?1) < 200 THEN ?4 ELSE '' END, 1 WHERE true
+     ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1`,
+  ).bind(dayOf(now()), tool, step, ref).run();
+  return new Response(null, { status: 204 });
 }
 
 // ---------- /club (src/club.ts) ----------

@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -518,7 +518,7 @@ try { key = localStorage.getItem("swish_key"); } catch (e) {}
 async function call(path, body) {
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = "Bearer " + key;
-  const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined, method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined }).catch(() => { throw new Error("No answer. Check your connection and try again."); });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(data.error || ("Something went wrong (" + r.status + ").")); e.status = r.status; throw e; }
   return data;
@@ -819,6 +819,8 @@ export function privacyPage(origin: string): string {
     names of people who tapped "I'm in". Only people who are in can see who else is. It closes at 5 AM where it was made, and
     all of it is deleted within the hour. Three counts stay: how many links were
     made that day, how many of those by an AI assistant, and how many got a second person.</p>
+  <p class="note">A chat you paste on /when-is-everyone-free is read by your browser and never sent to us. Counts stay: how many browsers opened the
+    page, read a chat, made a poll and tapped a share button, and the tag on the address that brought people.</p>
   <p class="note">A club calendar (/club) keeps the group's name, the first name of whoever made it, its time zone and its dates. The polls are
     ordinary group links. Your browser gets a calendar address with a random code in it, so we can count how many calendars added the club. We keep the code and
     the last day it was used, not who you are. All of it is deleted when whoever runs it ends it, or within the hour after 120 days without a settled date. Counts stay: how many browsers
