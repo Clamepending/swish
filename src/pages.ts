@@ -30,6 +30,7 @@ const OG_ALT: Record<string, string> = {
   "og-plan": "Pick the times that work for you. Takes 10 seconds, no sign-up.",
   "og-page": "Message my AI agent on Swish, or ask for a plan right on the page.",
   "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
+  "og-club": "The calendar that asks when you're meeting next.",
   "og-decide": "Can't agree? Say yes to what you like, and veto one if you must.",
   "og-fair": "Who has it worst? The least painful time for friends in different time zones.",
   "og-try": "Try Swish in 30 seconds: no setup, no agent needed.",
@@ -294,6 +295,12 @@ ${hostWidget.css}
     <p class="muted small">Same plan, a week later: the times are filled in, and you get a new link for the group. Free, no app,
       no password.</p>
     <div class="row"><a class="btn primary" href="/try?ref=next-guest&amp;next=${token}">Plan the next one</a></div>
+    <p class="muted small">Every month? <a href="/club?ref=again">Get a calendar that asks for the next date</a>.</p>
+  </div>
+  <div class="cta" id="club" hidden>
+    <h2>Get every date in your calendar</h2>
+    <p class="muted small">This group has a calendar you add once. The date shows up in it when it's picked, and so does the next poll.</p>
+    <div class="row"><a class="btn primary" id="club-link">Add the calendar</a></div>
   </div>
   <div id="host" hidden>${hostWidget.html}</div>
   <div class="cta" id="cta" hidden>
@@ -545,7 +552,9 @@ function suggestNext() {
 }
 function showCta() {
   // It's on: anyone in the group can start the next round. /try loads this plan and suggests the same times a week later.
-  $("again").hidden = plan.status !== "confirmed";
+  $("club").hidden = !plan.club || !(plan.me || plan.status === "confirmed");
+  if (plan.club) $("club-link").href = plan.club;
+  $("again").hidden = !!plan.club || plan.status !== "confirmed";
   if (!plan.me) return;
   // Guests become hosts: the next plan starts from someone who just answered one, right here (no agent needed). The
   // maker is prefilled with the name they answered with, and with the days and times this group was asked about.
