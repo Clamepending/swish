@@ -255,10 +255,18 @@ It is off (404) until a secret of 32+ characters is set:
 
 It is limited to 60 requests per hour per IP.
 
+### The card in the chat (maintainers)
+
+The three group link tools carry an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) card, `ui://swish/group-link.html`
+(`src/card.ts`). Assistants that show app cards draw it in the conversation: the times, who can make each one, a copy button, and
+"Confirm" for the time you tap. Everywhere else the tools answer in text as before. The card loads nothing from outside, never shows the
+organizer's private link, and tells the assistant only which time was confirmed, not what friends wrote. In the growth stats,
+`links_without_sign_in.chat_checked` counts links whose answers were looked at again from the chat.
+
 ### Registry health checks (maintainers)
 
-Without a credential, `/mcp` answers the handshake and `tools/list`, and runs the three tools that need no account
-(`make_group_link`, `check_group_link`, `confirm_group_link`). Any other tool gets a 401 with an OAuth challenge, which is
+Without a credential, `/mcp` answers the handshake, `tools/list` and `resources/read` (the card below), and runs the five tools
+that need no account (`make_group_link`, `check_group_link`, `confirm_group_link`, `ask_tonight`, `find_fairest_time`). Any other tool gets a 401 with an OAuth challenge, which is
 what makes clients start sign-in when it's first needed. `server/discover`, which newer clients send first, must not be a
 401: Claude Code would then load no tools until the owner signs in.
 

@@ -173,6 +173,7 @@ export async function collectStats(db: D1Database, nowMs: number) {
          COALESCE(SUM(g.guest_views > 0), 0) + (SELECT opened FROM expired_link_totals) AS opened,
          COALESCE(SUM(EXISTS (SELECT 1 FROM group_plan_guests x WHERE x.group_plan_id = g.id)), 0) + (SELECT answered FROM expired_link_totals) AS answered,
          COALESCE(SUM(g.status = 'confirmed'), 0) + (SELECT confirmed FROM expired_link_totals) AS confirmed,
+         COALESCE(SUM(g.chat_checked), 0) + (SELECT chat_checked FROM expired_link_totals) AS chat_checked,
          (SELECT COUNT(*) FROM agents WHERE signup_via = 'assistant' AND shadow = 0) AS kept,
          (SELECT COUNT(*) FROM agents a WHERE a.signup_via = 'assistant' AND a.shadow = 0
             AND (a.agent_used_at IS NOT NULL OR EXISTS (SELECT 1 FROM oauth_tokens o WHERE o.agent_id = a.id))) AS connected_agent

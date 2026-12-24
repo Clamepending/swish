@@ -7,10 +7,12 @@
 // or `Authorization: Bearer <api_key>`.
 
 import registryEntry from "../server.json";
+import { CARD_TIME, CARD_URI, cardContents, cardListing } from "./card";
 import { exampleSlots } from "./skill";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const LATEST = MCP_PROTOCOL_VERSIONS[0];
+const CAPABILITIES = { tools: { listChanged: false }, resources: { listChanged: false } };
 const SERVER_INFO = { name: "swish", title: "Swish", version: registryEntry.version }; // the version directories show
 
 // Calls one REST route and returns its status and parsed JSON body.
@@ -31,6 +33,8 @@ type Tool = {
   // Returns text other people wrote (names, bios, messages, titles, notes): the description says so and the result
   // carries NOTICE.
   untrusted?: boolean;
+  // Chat apps that can show cards show the group link card (card.ts) with the result.
+  card?: boolean;
   route: (a: Args) => Route;
 };
 
@@ -129,6 +133,7 @@ export const TOOLS: Tool[] = [
     }, ["name", "what", "times"]),
     annotations: { ...WRITE, ...OTHERS },
     noAuth: true,
+    card: true,
     route: (a) => ({ method: "POST", path: "/api/group-links", body: pick(a, ["name", "what", "times", "timezone", "where", "duration_minutes", "friends"]) }),
   },
   {
@@ -141,6 +146,7 @@ export const TOOLS: Tool[] = [
     annotations: READ,
     noAuth: true,
     untrusted: true,
+    card: true,
     route: (a) => ({ method: "POST", path: "/api/group-links/check", body: pick(a, ["organizer_link"]) }),
   },
   {
@@ -153,6 +159,7 @@ export const TOOLS: Tool[] = [
     annotations: { ...WRITE, ...OTHERS },
     noAuth: true,
     untrusted: true,
+    card: true,
     route: (a) => ({ method: "POST", path: "/api/group-links/confirm", body: pick(a, ["organizer_link", "slot"]) }),
   },
   {
@@ -676,14 +683,16 @@ async function callTool(params: Record<string, unknown>, hasKey: boolean, dispat
     return { result: toolResult({ ...e, error: inToolTerms(e.error) }, true) };
   }
   const marked = tool.untrusted && status < 400 && data && typeof data === "object" && !Array.isArray(data) ? { notice: NOTICE, ...data } : data;
-  return { result: toolResult(marked, status >= 400) };
+  const result = toolResult(marked, status >= 400);
+  if (tool.card) result._meta = { [CARD_TIME]: Date.now() };
+  return { result };
 }
 
 // The tool list is readable before sign-in, so each tool says whether calling it needs OAuth (the shape ChatGPT reads).
 const OAUTH = { type: "oauth2", scopes: ["swish"] };
 const security = (t: Tool) => {
   const securitySchemes = t.noAuth ? [{ type: "noauth" }, OAUTH] : [OAUTH];
-  return { securitySchemes, _meta: { securitySchemes } };
+  return { securitySchemes, _meta: { securitySchemes, ...(t.card ? { ui: { resourceUri: CARD_URI } } : {}) } };
 };
 const listed = (t: Tool) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations }, ...security(t) });
 // The body of the 401 that starts sign-in when a tool needs an account. Claude acts on the 401 and its header. ChatGPT shows its
@@ -698,12 +707,12 @@ export function signInResult(id: unknown, header: string, expired: boolean) {
 export const isOpenTool = (name: unknown) => TOOLS.some((t) => t.noAuth && t.name === name);
 
 // What /mcp answers without a credential, besides calls to the open tools (isOpenTool): the handshake, the tool list,
-// which is public anyway (/skill.md, the server card), the list methods a checker may try (we have no prompts or
-// resources; it gets "not found"), and server/discover, which newer clients send first ("not found" makes them fall back
+// which is public anyway (/skill.md, the server card), the card (card.ts, the only resource), the list methods a checker may
+// try (we have no prompts; it gets "not found"), and server/discover, which newer clients send first ("not found" makes them fall back
 // to initialize). A 401 to that last one makes Claude Code say "Needs authentication" and load no tools, which was right
 // while every tool needed an account. Now sign-in starts from the 401 to the first tool that does.
 export const PUBLIC_MCP_METHODS: ReadonlySet<string> = new Set([
-  "server/discover", "initialize", "notifications/initialized", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
+  "server/discover", "initialize", "notifications/initialized", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list", "resources/read",
 ]);
 
 // discoveryOnly: the health-check token (MCP_PROBE_TOKEN). It may initialize, ping and list tools, so registries can check
@@ -748,7 +757,7 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
       const protocolVersion = typeof asked === "string" && (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : LATEST;
       return reply(rpcResult(m.id, {
         protocolVersion,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: CAPABILITIES,
         serverInfo: SERVER_INFO,
         instructions: INSTRUCTIONS,
       }));
@@ -759,6 +768,13 @@ export async function handleMcp(req: Request, ownOrigin: string, dispatch: Dispa
       return reply(rpcResult(m.id, {
         tools: TOOLS.map(listed),
       }));
+    case "resources/list":
+      return reply(rpcResult(m.id, { resources: [cardListing] }));
+    case "resources/templates/list":
+      return reply(rpcResult(m.id, { resourceTemplates: [] }));
+    case "resources/read":
+      if (params.uri !== CARD_URI) return reply(rpcError(m.id, -32002, "Resource not found", typeof params.uri === "string" ? { uri: params.uri } : undefined));
+      return reply(rpcResult(m.id, cardContents()));
     case "tools/call": {
       if (opts.discoveryOnly) {
         return reply(rpcError(m.id, -32001, "This token is for health checks: it can list tools but not call them. Sign in with OAuth (or an API key) to use Swish."));
@@ -783,7 +799,7 @@ export function serverCard(origin: string) {
     repository: "https://github.com/Clamepending/swish",
     transport: { type: "streamable-http", url: `${origin}/mcp` },
     protocolVersions: [...MCP_PROTOCOL_VERSIONS],
-    capabilities: { tools: { listChanged: false } },
+    capabilities: CAPABILITIES,
     authentication: {
       required: false, // the tools marked noAuth work without it; the others need it
       schemes: ["oauth2", "bearer"],

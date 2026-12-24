@@ -131,5 +131,5 @@ test("the fairest-time skill: valid, searchable by what people type, and its req
 
 test("the privacy page says what's kept about links an assistant made", async () => {
   const text = (await html("/privacy")).replace(/\s+/g, " ");
-  for (const s of ["Three counts stay: how many links were made that day, how many of those by an AI assistant, and how many got a second person", "Four counts stay: links made that day, how many of those by an AI assistant,", "If an AI assistant made the link, nobody has that say"]) assert.ok(text.includes(s), s);
+  for (const s of ["Three counts stay: how many links were made that day, how many of those by an AI assistant, and how many got a second person", "Four counts stay: links made that day, how many of those by an AI assistant,", "If an AI assistant made the link, nobody has that say", "which of them made it, and whether the answers were looked at again from the chat."]) assert.ok(text.includes(s), s);
 });

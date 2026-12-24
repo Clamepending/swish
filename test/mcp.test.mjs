@@ -70,7 +70,7 @@ test("initialize negotiates the protocol version and returns server info", async
   const r = res.data.result;
   assert.equal(r.protocolVersion, "2025-06-18");
   assert.equal(r.serverInfo.name, "swish");
-  assert.deepEqual(r.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(r.capabilities, { tools: { listChanged: false }, resources: { listChanged: false } });
   assert.match(r.instructions, /swish-demo/);
   assert.match(r.instructions, /verify_email/);
   assert.equal(res.headers.get("mcp-session-id"), null, "stateless: no session id");
@@ -153,7 +153,7 @@ test("transport rules: notifications, GET, batches, versions, origin, unknown me
   const tools = await rpc("tools/list", null, { headers: { origin: "https://glama.ai" } });
   assert.ok(tools.data.result.tools.length >= 27);
 
-  const unknown = await rpc("resources/list");
+  const unknown = await rpc("prompts/list");
   assert.equal(unknown.data.error.code, -32601);
 
   const badTool = await rpc("tools/call", { name: "nope", arguments: {} });
