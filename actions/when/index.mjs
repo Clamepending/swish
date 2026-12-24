@@ -14,6 +14,7 @@ try {
     minutes: Number(input("minutes") || 60),
     who: input("who") || "contributors",
     key: input("key"),
+    guess: !/^(off|no|false)$/i.test(input("guess")),
   });
   console.log(done); // one word. Anyone can read a public repository's logs: never print a link or a comment here.
 } catch (err) {

@@ -1,5 +1,5 @@
-name: "Find a time with /when"
-description: "Comment /when with a few times on an issue. Everyone taps the ones they can make, with no account."
+name: "Find a time with /when and /fair"
+description: "Comment /when with a few times and everyone taps the ones they can make. /fair finds the fairest time across time zones."
 author: Clamepending
 branding:
   icon: calendar
@@ -12,11 +12,14 @@ inputs:
     description: "How long each option is, in minutes."
     default: "60"
   who:
-    description: "Who can use /when: contributors (people who have contributed, members and collaborators) or everyone."
+    description: "Who can use the commands: contributors (people who have contributed, members and collaborators) or everyone."
     default: contributors
   key:
     description: "Optional secret, 32 characters or more. With it, /when confirm also updates the link's page."
     default: ""
+  guess:
+    description: "on or off. When on, /fair guesses the time for people who took part in the thread and haven't said where they are, from their own recent commits here."
+    default: "on"
   token:
     description: "Used to read the thread and reply. The default is the workflow's own token."
     default: ${{ github.token }}

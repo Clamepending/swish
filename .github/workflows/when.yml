@@ -1,4 +1,4 @@
-# "/when" in this repository's own issues and pull requests (actions/when). Off until it's switched on:
+# "/when" and "/fair" in this repository's own issues and pull requests (actions/when). Off until it's switched on:
 #   gh variable set SWISH_WHEN --body on
 name: /when
 
@@ -10,10 +10,11 @@ permissions: {}
 
 jobs:
   when:
-    if: vars.SWISH_WHEN == 'on' && startsWith(github.event.comment.body, '/when')
+    if: vars.SWISH_WHEN == 'on' && (startsWith(github.event.comment.body, '/when') || startsWith(github.event.comment.body, '/fair'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
       pull-requests: write
     concurrency: when-${{ github.event.issue.number }}

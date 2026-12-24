@@ -1,4 +1,5 @@
-// /fair: the least painful time of day for people in different time zones. No imports, so tests can run it as it is.
+// /fair: the least painful time of day for people in different time zones. No imports: tests and the GitHub action (actions/when)
+// run it as it is.
 //
 // Every half hour of the day gets a score per person from their own clock. The best time is the one whose worst score is lowest,
 // then the lowest total. If that's bad for somebody, people take turns: whoever has had the fewest bad turns is next, at
@@ -14,7 +15,7 @@ export type FairPerson = { id: number; timezone: string; turns: number };
 export type Fairest = { start: number; worst: number | null };
 
 // How far tz is ahead of UTC at that moment, in ms.
-function aheadAt(ms: number, tz: string): number {
+export function aheadAt(ms: number, tz: string): number {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(ms).map((x) => [x.type, +x.value]));
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000;
 }

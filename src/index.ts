@@ -462,6 +462,9 @@ function errorResponse(err: unknown): Response {
   return json({ error: "Internal error" }, 500);
 }
 
+// Requests made for an MCP tool call, so a route can tell a check made in the chat from one made in the browser.
+const fromChat = new WeakSet<Request>();
+
 // Runs one REST route for an MCP tool call. It goes through the same router as a real request, carrying
 // the caller's API key, client IP and User-Agent, so auth, validation and rate limits are identical.
 async function internalApiCall(outer: Request, env: Env, method: string, path: string, body?: unknown) {
@@ -475,6 +478,7 @@ async function internalApiCall(outer: Request, env: Env, method: string, path: s
   // cf carries the caller's Cloudflare properties across, e.g. the time zone requestTimezone() reads.
   const cf = (outer as Request & { cf?: RequestInit["cf"] }).cf;
   const req = new Request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(cf ? { cf } : {}) });
+  fromChat.add(req);
   let res: Response;
   try {
     res = await api(req, env, url);
@@ -2897,6 +2901,7 @@ type GroupPlan = {
   organizer_secret_hash: string | null;
   expires_at: number | null; // links made without an account only
   friends: string | null; // JSON
+  chat_checked: number; // 1 once its answers were read again from the chat
 };
 type GroupGuest = {
   id: number;
@@ -4200,7 +4205,8 @@ async function sweepExpiredLinks(env: Env): Promise<void> {
          created = created + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans})),
          opened = opened + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND guest_views > 0),
          answered = answered + (SELECT COUNT(DISTINCT group_plan_id) FROM group_plan_guests WHERE group_plan_id IN (${plans})),
-         confirmed = confirmed + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND status = 'confirmed')
+         confirmed = confirmed + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND status = 'confirmed'),
+         chat_checked = chat_checked + (SELECT COUNT(*) FROM group_plans WHERE id IN (${plans}) AND chat_checked = 1)
        WHERE id = 1`,
     ),
     env.DB.prepare(`DELETE FROM group_plan_guests WHERE group_plan_id IN (${plans})`),
@@ -4226,6 +4232,9 @@ async function useOrganizerLink(req: Request, env: Env, action: "check" | "confi
   }
   const organizer = (await env.DB.prepare("SELECT * FROM agents WHERE id = ?").bind(g.organizer_id).first<Agent>())!;
   if (action === "claim") return claimLink(env, g, organizer);
+  if (action === "check" && fromChat.has(req) && !g.chat_checked && g.created_at < now() - MINUTE) {
+    await env.DB.prepare("UPDATE group_plans SET chat_checked = 1 WHERE id = ?").bind(g.id).run();
+  }
   if (action === "confirm") {
     await confirmGroupPlan(internalJson(req, origin, "/confirm", { slot: body.slot }), env, organizer, g.id, origin);
     if (g.expires_at !== null) await env.DB.prepare("UPDATE group_plans SET expires_at = ? WHERE id = ?").bind(answeredExpiry(groupSlots(g)), g.id).run();
