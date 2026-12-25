@@ -11,6 +11,8 @@ import { FAIR_MAX_PEOPLE, fairMakerPage, fairPage, fairShareText, type FairView 
 import { aheadAt, fairest } from "./fair-time";
 import { midnightMakerPage, midnightPage, type MidnightView } from "./midnight";
 import { newYearOf, raceText } from "./midnight-time";
+import { isDay } from "./birthday-days";
+import { BIRTHDAYS_MAX_PEOPLE, BIRTHDAYS_TITLE_MAX, birthdaysIcs, birthdaysMakerPage, birthdaysPage, birthdaysShareText, type BirthdayLink, type BirthdayRow, type BirthdaysView } from "./birthdays";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
@@ -35,6 +37,7 @@ import ogDaysOff from "../assets/og-days-off.png";
 import ogTimeOff from "../assets/og-time-off.png";
 import ogWhosOff from "../assets/og-whos-off.png";
 import ogSealed from "../assets/og-sealed.png";
+import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
 import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
@@ -191,6 +194,9 @@ const LIMITS = {
   sealedLinksPerIp: [10, DAY], // /sealed pages made, per client IP
   sealedLinksTotal: [1000, DAY],
   sealedChangesPerIp: [600, 60 * MINUTE], // answers added, changed and removed there
+  birthdayLinksPerIp: [10, DAY], // /birthdays pages made, per client IP
+  birthdayLinksTotal: [1000, DAY],
+  birthdayChangesPerIp: [600, 60 * MINUTE], // birthdays added and removed there
   toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice, /days-off and /time-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
@@ -323,7 +329,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -347,7 +353,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/midnight</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/midnight</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -420,6 +426,17 @@ const worker = {
           if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
           return d ? new Response(whosOffPage(origin, d, await whosOffView(env, d, "", origin, dayOf(now()))), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(whosOffMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        const birthdays = url.pathname.match(/^\/birthdays(?:\/([^/]{1,60}))?\/?$/);
+        // From November on, people ask about next year.
+        const asked = () => new Date(now() + 61 * DAY).getUTCFullYear();
+        if (birthdays && !birthdays[1]) return new Response(birthdaysMakerPage(origin, asked()), { headers: planHeaders });
+        if (birthdays) {
+          const feed = birthdays[1].endsWith(".ics"), d = await birthdaysByToken(env, feed ? birthdays[1].slice(0, -4) : birthdays[1]);
+          if (d && feed) return birthdaysFeed(env, d, url);
+          if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
+          return d ? new Response(birthdaysPage(origin, d, await birthdaysView(env, d, "", origin)), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(birthdaysMakerPage(origin, asked(), true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const sealed = url.pathname.match(/^\/sealed(?:\/([^/]{1,60}))?\/?$/);
         if (sealed && !sealed[1]) return new Response(sealedMakerPage(origin), { headers: planHeaders });
@@ -555,7 +572,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepSealed(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -639,6 +656,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/whos-off") return createWhosOff(req, env, url.origin);
   const wo = path.match(/^\/api\/whos-off\/([0-9a-f]{16})$/);
   if (wo && m === "POST") return changeWhosOff(req, env, wo[1], url.origin);
+  if (m === "POST" && path === "/api/birthdays") return createBirthdays(req, env, url.origin);
+  const bd = path.match(/^\/api\/birthdays\/([0-9a-f]{16})$/);
+  if (bd && m === "POST") return changeBirthdays(req, env, bd[1], url.origin);
   if (m === "POST" && path === "/api/sealed") return createSealed(req, env, url.origin);
   const se = path.match(/^\/api\/sealed\/([0-9a-f]{16})$/);
   if (se && m === "POST") return changeSealed(req, env, se[1]);
@@ -3609,7 +3629,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "tonight" | "fair" | "decide" | "off" | "sealed", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "tonight" | "fair" | "decide" | "off" | "sealed" | "birthday", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -3860,7 +3880,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4345,6 +4365,109 @@ async function sweepWhosOff(env: Env): Promise<void> {
   await env.DB.batch([
     ...["off_days", "off_people", "off_feeds"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM off_links WHERE last_used_at <= ?)`).bind(before)),
     env.DB.prepare("DELETE FROM off_links WHERE last_used_at <= ?").bind(before),
+  ]);
+}
+
+// ---------- /birthdays (src/birthdays.ts) ----------
+
+const BIRTHDAYS_KEEP = 180 * DAY;
+async function birthdaysByToken(env: Env, token: string): Promise<BirthdayLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  const d = await env.DB.prepare("SELECT token, title, owner_hash, created_at, last_used_at FROM birthday_links WHERE token = ? AND last_used_at > ?").bind(token, now() - BIRTHDAYS_KEEP).first<BirthdayLink>();
+  if (d && d.last_used_at < now() - DAY) await env.DB.prepare("UPDATE birthday_links SET last_used_at = ? WHERE token = ?").bind(now(), token).run(); // opening it counts as use, and so does a calendar
+  return d;
+}
+const birthdayPeople = async (env: Env, token: string) =>
+  (await env.DB.prepare("SELECT id, name, month, day, person_hash, added_by, changed_at FROM birthday_people WHERE token = ? ORDER BY month, day, id").bind(token).all<BirthdayRow>()).results;
+const canRemoveBirthday = (row: BirthdayRow, d: BirthdayLink, person: string) => row.person_hash === person || row.added_by === person || d.owner_hash === person;
+async function birthdaysView(env: Env, d: BirthdayLink, person: string, origin: string): Promise<BirthdaysView> {
+  const rows = await birthdayPeople(env, d.token);
+  return {
+    title: d.title, owner: person === d.owner_hash, me: rows.find((r) => r.person_hash === person)?.id ?? null, share_text: birthdaysShareText(d.title, `${origin}/birthdays/${d.token}`),
+    people: rows.map((r) => ({ id: r.id, name: r.name, month: r.month, day: r.day, mine: r.person_hash === person, can_remove: canRemoveBirthday(r, d, person) })),
+  };
+}
+function birthdayOf(body: Record<string, unknown>): { name: string; month: number; day: number } {
+  const name = friendName(body.name);
+  if (!isDay(body.month, body.day)) throw new HttpError(400, '"month" and "day" must be a real day, like 7 and 15 for July 15.');
+  return { name, month: body.month as number, day: body.day as number };
+}
+
+// POST /api/birthdays { me, name, month, day, title?, ref? }: a page for a group's birthdays, starting with whoever makes it. No account.
+async function createBirthdays(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "month", "day", "title", "ref"]);
+  const token = randomHex(8), person = await browserHash("birthday", token, body.me), { name, month, day } = birthdayOf(body), title = optionalLine(body.title, "title", BIRTHDAYS_TITLE_MAX) || null, at = now();
+  if (title && looksLikeLink(title)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  await rateLimit(env, `birthday:ip:${ipKey(clientIp(req))}`, LIMITS.birthdayLinksPerIp, "that's enough pages for today");
+  await rateLimit(env, "birthday:all", LIMITS.birthdayLinksTotal, "too many pages were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO birthday_links (token, title, owner_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)").bind(token, title, person, at, at),
+    env.DB.prepare("INSERT INTO birthday_people (token, name, name_key, month, day, person_hash, added_by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(token, name, name.toLowerCase(), month, day, person, person, at),
+  ]);
+  await addToolCount(env, "birthdays", "made", body.ref);
+  return json({ token, link: `${origin}/birthdays/${token}` }, 201);
+}
+
+// POST /api/birthdays/<token> { me, action?, ... }: look; join (yourself, or change yours); add (someone else, once you're in it);
+// remove (yourself, someone you added, or anyone if you made it); end (delete it all, if you made it).
+async function changeBirthdays(req: Request, env: Env, token: string, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "name", "month", "day", "id", "ref"]), person = await browserHash("birthday", token, body.me), action = body.action;
+  if (action !== undefined && !["join", "add", "remove", "end"].includes(action as string)) throw new HttpError(400, '"action" must be join, add, remove or end.');
+  const d = await birthdaysByToken(env, token);
+  if (!d) throw new HttpError(404, "That page doesn't exist any more.");
+  const view = async () => json(await birthdaysView(env, d, person, origin), 200, { "cache-control": "no-store" }), owner = person === d.owner_hash;
+  if (action === undefined) return view();
+  await rateLimit(env, `birthdaychange:ip:${ipKey(clientIp(req))}`, LIMITS.birthdayChangesPerIp, "that's a lot of changes");
+  if (action === "end") {
+    if (!owner) throw new HttpError(403, "Only whoever made this page can delete it, in the browser they made it in.");
+    await env.DB.batch(["birthday_people", "birthday_feeds", "birthday_links"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token = ?`).bind(token)));
+    return json({ ended: true });
+  }
+  const people = await birthdayPeople(env, token), mine = people.find((p) => p.person_hash === person);
+  if (action === "remove") {
+    if (!Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be a number from the page.');
+    const row = people.find((p) => p.id === body.id);
+    if (row && !canRemoveBirthday(row, d, person)) throw new HttpError(403, "You can remove yourself and people you added. Whoever made the page can remove anyone.");
+    if (row) await env.DB.prepare("DELETE FROM birthday_people WHERE id = ?").bind(row.id).run();
+    return view();
+  }
+
+  const { name, month, day } = birthdayOf(body), key = name.toLowerCase();
+  if (action === "add" && !mine && !owner) throw new HttpError(403, "Add yourself first.", {}, { code: "not_in_group" });
+  // A friend may have added you before you came: joining under that name takes the entry over.
+  const row = action === "join" ? mine ?? people.find((p) => p.person_hash === null && p.name.toLowerCase() === key) : undefined;
+  try {
+    if (row) await env.DB.prepare("UPDATE birthday_people SET name = ?, name_key = ?, month = ?, day = ?, person_hash = ?, changed_at = ? WHERE id = ? AND (person_hash IS NULL OR person_hash = ?)").bind(name, key, month, day, person, now(), row.id, person).run();
+    else {
+      // The cap is checked inside the insert, so people arriving together can't get past it.
+      const added = await env.DB.prepare(`INSERT INTO birthday_people (token, name, name_key, month, day, person_hash, added_by, changed_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE (SELECT COUNT(*) FROM birthday_people WHERE token = ?1) < ${BIRTHDAYS_MAX_PEOPLE}`)
+        .bind(token, name, key, month, day, action === "join" ? person : null, person, now()).run();
+      if (!added.meta.changes) throw new HttpError(409, `This page is full: ${BIRTHDAYS_MAX_PEOPLE} people.`, {}, { code: "full" });
+    }
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) throw new HttpError(409, `There's already a ${name} here. Add a last initial.`, {}, { code: "name_taken" });
+    throw err;
+  }
+  if (action === "join" && !mine && !owner) await addToolCount(env, "birthdays", "joined", body.ref);
+  if (!row && (await env.DB.prepare("SELECT COUNT(*) AS n FROM birthday_people WHERE token = ?").bind(token).first<{ n: number }>())!.n === 3) await addToolCount(env, "birthdays", "three", body.ref);
+  return view();
+}
+
+// GET /birthdays/<token>.ics?s=<random code>: what calendars fetch, again and again. The code only tells calendars apart, to count them.
+async function birthdaysFeed(env: Env, d: BirthdayLink, url: URL): Promise<Response> {
+  const feed = url.searchParams.get("s"), people = await birthdayPeople(env, d.token);
+  if (feed && /^[0-9a-f]{8}$/.test(feed)) {
+    const added = await env.DB.prepare("INSERT INTO birthday_feeds (token, feed) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM birthday_feeds WHERE token = ?1) < 200 ON CONFLICT DO NOTHING").bind(d.token, feed).run();
+    if (added.meta.changes) await addToolCount(env, "birthdays", "calendar", url.searchParams.get("ref"));
+  }
+  return new Response(birthdaysIcs(url.origin, d, people, dayOf(now())).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-cache", ...NOINDEX } });
+}
+
+async function sweepBirthdays(env: Env): Promise<void> {
+  const before = now() - BIRTHDAYS_KEEP;
+  await env.DB.batch([
+    ...["birthday_people", "birthday_feeds"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM birthday_links WHERE last_used_at <= ?)`).bind(before)),
+    env.DB.prepare("DELETE FROM birthday_links WHERE last_used_at <= ?").bind(before),
   ]);
 }
 

@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/fair">Fairest time across time zones</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/birthdays?ref=footer">Everyone's birthdays</a><a href="/fair">Fairest time across time zones</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -447,7 +447,7 @@ function widget(u: UseCase): string {
 // Its script is wrapped in a function so it can sit on a page that has its own script (the guest page, /g/).
 // first: suggest this time and the same time on the next two days (moved on by whole weeks if it has passed).
 // ideas: for a group that just answered something (the guest page, /g/). The plan's name starts empty with these as one-tap
-// suggestions, and the page fills in the times with a "swish:suggest" event: { starts, minutes, lead }. The message is
+// suggestions, and the page fills in the times with a "swish:suggest" event: { starts, minutes, lead, dated }. The message is
 // written for the chat they're already in, starting with lead.
 // oneField: only the name is asked for; the plan and times are filled in and folded away under "change".
 export function groupLinkWidget(o: { what: string; ref: string; days: "evenings" | "saturdays" | "weekend"; hour: number; minutes: number; heading?: string; intro?: string; oneField?: boolean; where?: string; first?: string; ideas?: string[] }): string {
@@ -505,13 +505,13 @@ function putTimes(dates) {
 let lead = "";
 if ($("w-sum")) {
   const sum = () => {
-    const t = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toLocaleString([], Object.assign({ weekday: "short", hour: "numeric", minute: "2-digit" }, W.ideas ? { month: "short", day: "numeric" } : {})));
-    $("w-sum").textContent = ($("w-title").value.trim() ? $("w-title").value.trim() + ": " : W.ideas ? "" : "Plan: ") + t.join(W.ideas ? " / " : ", ") + ".";
+    const t = [...document.querySelectorAll("input.w-time")].map((i) => i.value).filter(Boolean).map((v) => new Date(v).toLocaleString([], Object.assign({ weekday: "short", hour: "numeric", minute: "2-digit" }, W.ideas || W.dated ? { month: "short", day: "numeric" } : {})));
+    $("w-sum").textContent = ($("w-title").value.trim() ? $("w-title").value.trim() + ": " : W.ideas ? "" : "Plan: ") + t.join(W.ideas || W.dated ? " / " : ", ") + ".";
   };
   $("w-form").addEventListener("input", sum);
   sum();
   for (const b of document.querySelectorAll(".w-ideas button")) b.onclick = () => { $("w-title").value = b.textContent; $("w-error").textContent = ""; sum(); };
-  document.addEventListener("swish:suggest", (e) => { W.minutes = e.detail.minutes; lead = e.detail.lead; putTimes(e.detail.starts); sum(); });
+  document.addEventListener("swish:suggest", (e) => { W.minutes = e.detail.minutes; W.dated = e.detail.dated; lead = e.detail.lead; putTimes(e.detail.starts); sum(); });
 }
 let key = null;
 try { key = localStorage.getItem("swish_key"); } catch (e) {}
@@ -828,6 +828,10 @@ export function privacyPage(origin: string): string {
   <p class="note">On /time-off the country and the days of leave are only in the address of the page and in the link you send, which our server reads to work out the plan and
     doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, made a poll and tapped a share button, how many times
     an assistant asked, and the tag on the address that brought them.</p>
+  <p class="note">A birthdays page (/birthdays) keeps the group's name, first names, and the day and month of each birthday. We don't ask for the year. Everyone with the link sees them, and so does any calendar
+    someone adds it to. People can add their friends' birthdays. You can remove yourself and anyone you added, and whoever made the page can remove anyone or delete it. A random code in your browser marks what's yours. All of it is deleted within the
+    hour after 180 days without use, and a calendar that reads it counts as use. The day you pick on the front page stays in your browser unless you make a page or a poll. Counts stay: how many browsers opened the front page, got an answer, opened a group's page, sent someone their answer, tapped a share or plan button and
+    made a poll, how many pages were made, joined and got a third person, how many calendars added one, and the tag on the address that brought them.</p>
   <p class="note">Sealed answers (/sealed) are encrypted in the browser of whoever writes them, with a key that is only in the link, after the #. Browsers don't send that part to us, so
     we can't read the answers. We keep the question, the first names, the day it opens and the encrypted answers, and give nobody else's answer out before that day. From then on everyone with the whole link can read
     them all. If you add the day to Google Calendar, Google gets the whole link. A random code in your browser marks which answer is yours. You can remove yours, and whoever made the page can remove anyone or delete it. All of it is deleted within the hour
