@@ -4,7 +4,7 @@ import { BASE, PROD_BASE, STATS_BASE, api, countingAlone, register } from "./hel
 
 // What /mcp lists to someone with no account: the tools that work without one, and one that starts sign-in. Claude and ChatGPT get the whole
 // list before sign-in, because they can keep the first list they read for hours after it.
-const MENU = ["make_group_link", "check_group_link", "confirm_group_link", "find_fairest_time", "ask_tonight", "find_shared_days_off", "make_decision_poll", "sign_in"];
+const MENU = ["make_group_link", "check_group_link", "confirm_group_link", "find_fairest_time", "ask_tonight", "find_shared_days_off", "plan_time_off", "make_decision_poll", "sign_in"];
 let n = 0;
 const ip = () => `10.73.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
 const rpc = async (method, params, { key, ua = "some-agent/1.0", base = BASE } = {}) => {

@@ -8,11 +8,11 @@ import { DECIDE_MAX, DECIDE_TEXT_MAX } from "./decide";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 import { icsText } from "./play";
 
-const and = (l: string[]) => (l.length < 3 ? l.join(" and ") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
+export const and = (l: string[]) => (l.length < 3 ? l.join(" and ") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const fmt = (o: Intl.DateTimeFormatOptions) => (d: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...o }).format(Date.parse(d));
-const long = fmt({ weekday: "long", month: "long", day: "numeric" }), short = fmt({ weekday: "short", month: "short", day: "numeric" }), md = fmt({ month: "short", day: "numeric" });
-const days = (n: number) => (n === 1 ? "1 day" : `${n} days`);
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+export const long = fmt({ weekday: "long", month: "long", day: "numeric" }), short = fmt({ weekday: "short", month: "short", day: "numeric" }), md = fmt({ month: "short", day: "numeric" });
+export const days = (n: number) => (n === 1 ? "1 day" : `${n} days`);
+export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 // The page's form goes to /days-off?c=uk&c=us, which sends the browser to the pair's own address.
 export const daysOffHeaders = { ...planHeaders, "content-security-policy": planHeaders["content-security-policy"].replace("form-action 'none'", "form-action 'self'") };
@@ -21,7 +21,7 @@ export function daysOffPaths(): string[] {
   return COUNTRIES.flatMap((a, i) => COUNTRIES.slice(i + 1).map((b) => pathFor([a, b])));
 }
 
-const styles = `
+export const styles = `
 main { max-width: 640px; }
 main p { margin: 0 0 12px; }
 form .c-btn { margin-bottom: 18px; }
@@ -62,11 +62,12 @@ const picker = (chosen: Country[], button: string, ref: string) => `<form action
     <button class="c-btn primary">${button}</button>
   </form>`;
 
-const COUNT_JS = `const ref = new URLSearchParams(location.search).get("ref") || undefined;
+// Counts a step once a day per browser.
+export const countJs = (tool: string) => `const ref = new URLSearchParams(location.search).get("ref") || undefined;
 function count(step) {
-  const today = new Date().toISOString().slice(0, 10), k = "swish_daysoff_" + step;
+  const today = new Date().toISOString().slice(0, 10), k = "swish_${tool}_" + step;
   try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (e) {}
-  fetch("/api/count", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tool: "daysoff", step, ref }), keepalive: true }).catch(() => {});
+  fetch("/api/count", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tool: "${tool}", step, ref }), keepalive: true }).catch(() => {});
 }`;
 
 export function daysOffHubPage(origin: string, chosen: Country[], problem = "", ref = ""): string {
@@ -80,26 +81,68 @@ export function daysOffHubPage(origin: string, chosen: Country[], problem = "", 
   <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked on December 24, 2026 against a published list for each country, linked on its page.</p>
   <h2>Any two countries</h2>
   ${COUNTRIES.slice(0, -1).map((a, i) => `<h3>${escapeHtml(cap(a.name))}</h3><ul class="pairs">${COUNTRIES.slice(i + 1).map((b) => `<li><a href="${pathFor([a, b])}">${escapeHtml(a.short)} and ${escapeHtml(b.short)}</a></li>`).join("")}</ul>`).join("\n  ")}
-  <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones.</p>
+  <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Not what you need? Tell us why")}
   ${footer}
 <script>
 (() => {
-${COUNT_JS}
+${countJs("daysoff")}
 count("home");
 })();
 </script>
 </main></body></html>`;
 }
 
-const span = (b: Break) => `${short(b.start)} to ${short(b.end)}`;
-function leaveText(cs: Country[], b: Break): string {
+// Ticked breaks (inputs with data-option) become a /decide poll. The script needs $, count and SHARE_LINKS_JS, and comes last: it returns when there's no poll.
+export const POLL_HTML = `<button class="c-btn primary big" id="c-make" hidden>Ask the group which one</button>
+  <p id="c-say" role="alert"></p>
+  <div id="c-after" hidden>
+    <h3>Send it to the group</h3>
+    <p class="hint" id="c-text"></p>
+    <div class="c-row"><button class="c-btn primary" id="c-native" hidden>Share\u2026</button><a class="c-btn" id="c-wa" target="_blank" rel="noopener">WhatsApp</a><a class="c-btn" id="c-sms">Messages</a><button class="c-btn" id="c-copy">Copy</button><a class="c-btn" id="c-open">Answer it yourself</a></div>
+  </div>`;
+export const pollJs = (ref: string, question: string, ask: string) => `const MAX = ${DECIDE_MAX}, make = $("c-make");
+if (!make) return;
+make.hidden = false;
+const ticks = () => [...document.querySelectorAll("[data-option]")].filter((x) => x.checked);
+const say = (t) => { $("c-say").textContent = t; };
+// The same mark /decide uses for this browser, so whoever makes the poll here can settle it there.
+let me = null;
+try { me = localStorage.getItem("swish_decide"); } catch (e) {}
+if (!/^[0-9a-f]{32}$/.test(me || "")) {
+  me = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  try { localStorage.setItem("swish_decide", me); } catch (e) {}
+}
+document.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.option) { say(""); $("c-after").hidden = true; make.hidden = false; } });
+make.onclick = async () => {
+  const options = ticks().map((x) => x.dataset.option);
+  if (options.length < 2) return say("Tick at least two.");
+  if (options.length > MAX) return say("Tick " + MAX + " at most.");
+  make.disabled = true; say("");
+  try {
+    const r = await fetch("/api/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ me, question: ${JSON.stringify(question)}, options, ref: "${ref}" }), signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
+      .catch(() => { throw new Error("No answer. Check your connection and try again."); });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Something went wrong. Try again.");
+    count("made");
+    const text = ${JSON.stringify(ask)} + " Say yes to every break you can make: " + d.link, to = shareLinks(text);
+    $("c-text").textContent = text; $("c-wa").href = to.whatsapp; $("c-sms").href = to.sms; $("c-open").href = d.link;
+    $("c-wa").onclick = $("c-sms").onclick = () => count("shared");
+    $("c-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("c-copy").textContent = "Copied"; count("shared"); } catch (e) { say("Select the text above and copy it."); } };
+    if (navigator.share) { $("c-native").hidden = false; $("c-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
+    $("c-after").hidden = false; make.hidden = true;
+  } catch (err) { say(err.message); }
+  make.disabled = false;
+};`;
+
+export const span = (b: Break) => `${short(b.start)} to ${short(b.end)}`;
+export function leaveText(cs: Country[], b: Break): string {
   if (b.leave.every((n) => n === 0)) return "no leave needed";
   if (b.leave.every((n) => n === b.leave[0])) return `${days(b.leave[0])} of leave each`;
   return `leave: ${cs.map((c, i) => `${c.short} ${b.leave[i] ? days(b.leave[i]) : "none"}`).join(", ")}`;
 }
 // What the poll says: the dates, and the length when there's room for it.
-const optionText = (b: Break) => `${span(b)} (${b.days} days)`.slice(0, DECIDE_TEXT_MAX);
+export const optionText = (b: Break) => `${span(b)} (${b.days} days)`.slice(0, DECIDE_TEXT_MAX);
 
 // The best few that leave a month to plan, or the best there are.
 function best(cs: Country[], found: Break[], today: string, many = 3): Break[] {
@@ -107,7 +150,7 @@ function best(cs: Country[], found: Break[], today: string, many = 3): Break[] {
   const month = new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10), later = found.filter((b) => b.start > month);
   return (later.length < 2 ? [...found] : later).sort((a, b) => worth(b) - worth(a)).slice(0, many);
 }
-const from = (today: string) => new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10);
+export const from = (today: string) => new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10);
 
 // /days-off/uk-and-us.ics: the days for a calendar that keeps fetching. The shared days, the best breaks of the year, and six weeks before each
 // one (from January 4) a day to ask the others, with that break ticked on the page. It doesn't depend on today, so entries never move or vanish.
@@ -188,13 +231,7 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
   <p>Tick the ones that could work and ask the group. Everyone says yes to what they can make, with no account.</p>
   ${found.short.length ? `<h3>Long weekends</h3><ul class="list">${found.short.map((b) => row(b, ticked.has(b))).join("")}</ul>` : ""}
   ${found.weeks.length ? `<h3>A week or more, for less leave than usual</h3><ul class="list">${found.weeks.map((b) => row(b, false)).join("")}</ul>` : ""}
-  <button class="c-btn primary big" id="c-make" hidden>Ask the group which one</button>
-  <p id="c-say" role="alert"></p>
-  <div id="c-after" hidden>
-    <h3>Send it to the group</h3>
-    <p class="hint" id="c-text"></p>
-    <div class="c-row"><button class="c-btn primary" id="c-native" hidden>Share\u2026</button><a class="c-btn" id="c-wa" target="_blank" rel="noopener">WhatsApp</a><a class="c-btn" id="c-sms">Messages</a><button class="c-btn" id="c-copy">Copy</button><a class="c-btn" id="c-open">Answer it yourself</a></div>
-  </div>` : "<p>There are no more shared breaks left in 2027.</p>"}
+  ${POLL_HTML}` : "<p>There are no more shared breaks left in 2027.</p>"}
   <h2 id="calendar">Put these in your calendar</h2>
   <p>A calendar with the days off you share, the five best breaks with the leave each of you needs, and a note about six weeks before each one: time to ask the others.</p>
   <div class="c-row"><a class="c-btn" id="k-apple" href="${escapeHtml(webcal)}">Apple Calendar</a><a class="c-btn" id="k-google" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}">Google Calendar</a><a class="c-btn" id="k-outlook" target="_blank" rel="noopener" href="https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(origin + path + ".ics")}&amp;name=${encodeURIComponent(`Days off: ${shorts}`)}">Outlook</a><button class="c-btn" id="k-copy" hidden>Copy the address</button></div>
@@ -209,14 +246,14 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
   <h2>Someone lives somewhere else?</h2>
   ${picker(cs, "Show these countries", "")}
   ${others ? `<ul class="pairs">${cs.map((c) => COUNTRIES.filter((o) => !cs.includes(o)).slice(0, 5).map((o) => `<li><a href="${pathFor([c, o])}">${escapeHtml(and(COUNTRIES.filter((x) => x === c || x === o).map((x) => x.short)))}</a></li>`).join("")).join("")}<li><a href="/days-off">Any other pair</a></li></ul>` : `<p><a href="/days-off">Start again with other countries</a>.</p>`}
-  <p>Planning a call instead? <a href="/fair?ref=daysoff">Find a fair hour</a> across time zones.</p>
+  <p>Planning a call instead? <a href="/fair?ref=daysoff">Find a fair hour</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Something wrong with a date? Tell us")}
   ${footer}
 <script>
 (() => {
-${COUNT_JS}
+${countJs("daysoff")}
 ${SHARE_LINKS_JS}
-const $ = (id) => document.getElementById(id), MAX = ${DECIDE_MAX}, make = $("c-make");
+const $ = (id) => document.getElementById(id);
 count("pair");
 // Each calendar's address has a random code of its own, so calendars can be counted without knowing whose they are.
 const ICS = ${JSON.stringify(`${origin}${path}.ics`)}, NAME = ${JSON.stringify(`Days off: ${shorts}`)}, tag = /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref || "") ? "&ref=" + ref : "";
@@ -235,38 +272,7 @@ $("k-copy").onclick = async () => { const own = ICS + "?s=" + code() + tag; try 
 // An entry in the calendar points at its break: /days-off/uk-and-us#2027-05-29.
 const wanted = /^#2027-\\d\\d-\\d\\d$/.test(location.hash) && document.querySelector('[data-start="' + location.hash.slice(1) + '"]');
 if (wanted) { wanted.checked = true; wanted.closest("li").scrollIntoView({ block: "center" }); }
-if (!make) return;
-make.hidden = false;
-const ticks = () => [...document.querySelectorAll("[data-option]")].filter((x) => x.checked);
-const say = (t) => { $("c-say").textContent = t; };
-// The same mark /decide uses for this browser, so whoever makes the poll here can settle it there.
-let me = null;
-try { me = localStorage.getItem("swish_decide"); } catch (e) {}
-if (!/^[0-9a-f]{32}$/.test(me || "")) {
-  me = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  try { localStorage.setItem("swish_decide", me); } catch (e) {}
-}
-document.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.option) { say(""); $("c-after").hidden = true; make.hidden = false; } });
-make.onclick = async () => {
-  const options = ticks().map((x) => x.dataset.option);
-  if (options.length < 2) return say("Tick at least two.");
-  if (options.length > MAX) return say("Tick " + MAX + " at most.");
-  make.disabled = true; say("");
-  try {
-    const r = await fetch("/api/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ me, question: "Which break are we all taking?", options, ref: "daysoff" }), signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
-      .catch(() => { throw new Error("No answer. Check your connection and try again."); });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Something went wrong. Try again.");
-    count("made");
-    const text = "When are we all going? Say yes to every break you can make: " + d.link, to = shareLinks(text);
-    $("c-text").textContent = text; $("c-wa").href = to.whatsapp; $("c-sms").href = to.sms; $("c-open").href = d.link;
-    $("c-wa").onclick = $("c-sms").onclick = () => count("shared");
-    $("c-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("c-copy").textContent = "Copied"; count("shared"); } catch (e) { say("Select the text above and copy it."); } };
-    if (navigator.share) { $("c-native").hidden = false; $("c-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
-    $("c-after").hidden = false; make.hidden = true;
-  } catch (err) { say(err.message); }
-  make.disabled = false;
-};
+${pollJs("daysoff", "Which break are we all taking?", "When are we all going?")}
 })();
 </script>
 </main></body></html>`;
