@@ -74,6 +74,14 @@ function count(step, key) {
   fetch("/api/decide/count", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step, ref }), keepalive: true }).catch(() => {});
 }`;
 
+// An assistant that made the poll gave whoever asked their own link, with their code after the #. This browser keeps it for this poll
+// only, and it leaves the address bar so it isn't copied into the chat.
+const BROWSER_JS_WITH_LINK = `${BROWSER_JS}
+const given = (location.hash.match(/^#me=([0-9a-f]{32})$/) || [])[1];
+me = given || kept("swish_decide:" + D.token) || me;
+if (given) { keep("swish_decide:" + D.token, given); history.replaceState(null, "", location.pathname); }
+`;
+
 export function decidePage(origin: string, d: DecideLink): string {
   const path = `/decide/${d.token}`, link = origin + path, options = JSON.parse(d.options) as string[];
   const cfg = JSON.stringify({ token: d.token, options, link, question: d.question, text: decideShareText(d.question, link) }).replace(/</g, "\\u003c");
@@ -98,14 +106,14 @@ export function decidePage(origin: string, d: DecideLink): string {
     <div class="d-row"><button class="d-btn primary" id="d-native" hidden>Share\u2026</button><a class="d-btn" id="d-wa" target="_blank" rel="noopener">WhatsApp</a><a class="d-btn" id="d-sms">Messages</a><button class="d-btn" id="d-copy">Copy</button></div>
   </div>
   <div id="d-widget" hidden>${groupLinkWidget({ what: "", ref: "decide", days: "evenings", hour: 19, minutes: 120, oneField: true, heading: "Now, when?", intro: "Get a link for the same chat. Everyone taps the times they can make, with no app and no account." })}</div>
-  <p class="muted" style="margin-top:22px">Nobody can see who said what, only how many. You see how it stands once you've answered. This link works for two weeks.</p>
+  <p class="muted" style="margin-top:22px">Nobody can see who said what, only how many. You see how it stands once you've answered. If an AI assistant made this link, it can see the counts. This link works for two weeks.</p>
   <p><a href="/decide?ref=poll">Settle something else</a></p>
   ${feedbackHtml("plan", "decide", "Not for you? Tell us why")}
   <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a><a href="/support">Help</a></footer>
 <script>
 (() => {
 const D = ${cfg};
-${BROWSER_JS}
+${BROWSER_JS_WITH_LINK}
 ${SHARE_LINKS_JS}
 let mine = { yes: [], veto: null }, state = null, editing = true;
 const box = $("d-options");
@@ -216,7 +224,7 @@ const IDEAS: [string, string, string[]][] = [
 const FAQ: [string, string][] = [
   ["How does it pick?", "Anything with a veto drops out. Of what's left, the option with the most yeses wins, and a tie goes to the one listed first. If everything gets a veto, it shows the least bad one and says so."],
   ["Can people see who vetoed?", "No. Everyone sees how many yeses and vetoes each option got, never whose. In a group of two you can work it out."],
-  ["When do I see how it stands?", "As soon as you've answered. Until then the page doesn't show it, so nobody just goes along with the others."],
+  ["When do I see how it stands?", "As soon as you've answered. Until then the page doesn't show it, so nobody just goes along with the others. If an AI assistant made the link, it can show the counts to whoever asked for it at any time."],
   ["Do we need an account or an app?", "No. The link opens in the browser. You don't even type a name."],
   ["How long does it last?", "Two weeks. Then the poll and the answers are deleted."],
 ];

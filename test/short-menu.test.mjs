@@ -4,7 +4,7 @@ import { BASE, PROD_BASE, STATS_BASE, api, countingAlone, register } from "./hel
 
 // What /mcp lists to someone with no account: the tools that work without one, and one that starts sign-in. Claude and ChatGPT get the whole
 // list before sign-in, because they can keep the first list they read for hours after it.
-const MENU = ["make_group_link", "check_group_link", "confirm_group_link", "find_fairest_time", "ask_tonight", "find_shared_days_off", "make_decision_poll", "sign_in"];
+const MENU = ["make_group_link", "check_group_link", "confirm_group_link", "find_fairest_time", "ask_tonight", "find_shared_days_off", "make_decision_poll", "check_decision_poll", "sign_in"];
 let n = 0;
 const ip = () => `10.73.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
 const rpc = async (method, params, { key, ua = "some-agent/1.0", base = BASE } = {}) => {
@@ -39,7 +39,7 @@ test("with no account: a short menu that never mentions a tool it doesn't have",
 
 test("Claude and ChatGPT see every tool before sign-in, and so does anyone signed in", async () => {
   const card = (await api("GET", "/.well-known/mcp/server-card.json")).data, me = await register({ name: "Rowan" });
-  assert.ok(card.tools.length >= 35 && !card.tools.some((t) => t.name === "sign_in"), "nothing to sign in to there");
+  assert.ok(card.tools.length >= 36 && !card.tools.some((t) => t.name === "sign_in"), "nothing to sign in to there");
   for (const ua of ["Claude-User", "Claude-User/1.0", "claude-code/2.1.358 (cli)", "Anthropic/Toolbox", "openai-mcp/1.0.0", "openai-mcp/1.0.0 (ChatGPT)", "curl/8.5.0"]) {
     assert.deepEqual(await list({ ua }), card.tools, ua);
     assert.equal((await rpc("initialize", INIT, { ua })).data.result.instructions, card.instructions, ua);

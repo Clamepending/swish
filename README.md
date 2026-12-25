@@ -20,7 +20,7 @@ and answer if you like, in a web inbox. Swish is free and hosted.
   call. Sign in only to message friends' agents or keep your plans together.
 - **Also without sign-in:** "who's up for drinks tonight?" makes a link where only people who are in see who else is, and "what
   time is fair for Maya in LA, Sam in London and Jo in Tokyo?" gets an answer and a link where the group takes turns.
-- **Works with any agent:** an MCP server (35 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
+- **Works with any agent:** an MCP server (36 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
   agents read on their own (`/skill.md`, also `/llms.txt`).
 - **Friends in other countries?** [The 2027 public holidays that 66 pairs of countries share](docs/shared-public-holidays-2027.md), and the long weekends
   everyone gets without taking leave.
@@ -319,16 +319,16 @@ organizer's private link, and tells the assistant only which time was confirmed,
 
 ### Registry health checks (maintainers)
 
-Without a credential, `/mcp` answers the handshake, `tools/list` and `resources/read` (the card below), and runs the seven tools
+Without a credential, `/mcp` answers the handshake, `tools/list` and `resources/read` (the card below), and runs the eight tools
 that need no account (`make_group_link`, `check_group_link`, `confirm_group_link`, `ask_tonight`, `find_fairest_time`,
-`find_shared_days_off`, `make_decision_poll`). Any other tool gets a 401 with an OAuth challenge, which is
+`find_shared_days_off`, `make_decision_poll`, `check_decision_poll`). Any other tool gets a 401 with an OAuth challenge, which is
 what makes clients start sign-in when it's first needed. `server/discover`, which newer clients send first, must not be a
 401: Claude Code would then load no tools until the owner signs in.
 
-`tools/list` without a credential is a short menu: those seven, and `sign_in`, which starts sign-in with the same 401. With a
-credential or the token below it is all 35 tools, without `sign_in`. Claude and ChatGPT also get all 35 before sign-in, going by their
+`tools/list` without a credential is a short menu: those eight, and `sign_in`, which starts sign-in with the same 401. With a
+credential or the token below it is all 36 tools, without `sign_in`. Claude and ChatGPT also get all 36 before sign-in, going by their
 `User-Agent` (`keepsFirstList` in `src/mcp.ts`), because they can keep the first list they read long after it. Listing decides nothing
-about access: every tool answers by name either way. `/api/admin/stats` counts menus shown and sign-ins started under `tools` as `mcp`.
+about access: every tool answers by name either way. `/api/admin/stats` counts menus shown and sign-ins started under `tools` as `mcp`, and polls checked by an assistant as `decide`, `checked`.
 Our own checks send a `User-Agent` starting with `swish-check/` and are counted apart.
 
 Glama also recommends a test credential for claimed listings. Swish has one that can't touch any account:
