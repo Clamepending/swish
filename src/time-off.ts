@@ -107,6 +107,7 @@ export function timeOffHubPage(origin: string, problem = "", ref = ""): string {
   <p class="hint">No account. We don't keep what you type: it's only in the link.</p>
   <h2>By country</h2>
   <ul class="pairs">${COUNTRIES.map((c) => `<li><a href="/time-off/${c.slug}">Time off in ${escapeHtml(c.name)} in 2027</a></li>`).join("")}</ul>
+  <p>Planning around a team? <a href="/whos-off?ref=timeoff">See who's off when</a>, with one link.</p>
   <p>More than two of you, in different countries? <a href="/days-off?ref=timeoff">See the days off you all share</a>.</p>`, "home");
 }
 
@@ -161,6 +162,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   <p>Send them this. They add their own leave, and you both see every break you can take together.</p>
   ${shareRow(invite)}
   <details><summary>I know how much leave they have</summary>${theirForm(a, "they", "Show when we're both off")}</details>
+  <p>Planning around a whole team? <a href="/whos-off?ref=timeoff">See who's off when</a>.</p>
   <h2>Change your days</h2>
   ${myForm("Show my days", a.ref, a)}
   <h2>How far leave goes in ${escapeHtml(c.name)}</h2>
