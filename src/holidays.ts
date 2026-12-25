@@ -189,6 +189,20 @@ export function sharedDays(cs: Country[]): SharedDay[] {
   });
 }
 
+// Three days or more in a row that everyone has off already. breaks() keeps only the best of the breaks that overlap, so one of these can be
+// missing there, inside a longer one that takes leave.
+export function freeWeekends(cs: Country[], from: string): { start: string; end: string }[] {
+  const off = cs.map((c) => new Set(c.days.map((d) => d.date))), all = (t: number) => weekend(t) || off.every((s) => s.has(iso(t))), last = Date.parse("2027-12-31"), found = [];
+  for (let a = Date.parse("2027-01-01"); a <= last; a += DAY) {
+    if (!all(a)) continue;
+    let b = a;
+    while (b < last && all(b + DAY)) b += DAY;
+    if (b - a >= 2 * DAY && iso(a) >= from) found.push({ start: iso(a), end: iso(b) });
+    a = b;
+  }
+  return found;
+}
+
 export type Break = { start: string; end: string; days: number; leave: number[] };
 
 // Runs of days off in a row, and the leave each country's people take for it. "short" is 3 days or more for at most 2 days of leave each,

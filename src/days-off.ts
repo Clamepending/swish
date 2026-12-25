@@ -3,7 +3,7 @@
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson, planHeaders } from "./guides";
-import { breaks, COUNTRIES, MAX_COUNTRIES, pathFor, sharedDays, type Break, type Country } from "./holidays";
+import { breaks, COUNTRIES, freeWeekends, MAX_COUNTRIES, pathFor, sharedDays, type Break, type Country } from "./holidays";
 import { DECIDE_MAX, DECIDE_TEXT_MAX } from "./decide";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 import { icsText } from "./play";
@@ -162,7 +162,7 @@ export function daysOffAnswer(origin: string, cs: Country[], today: string, feed
 export function daysOffPage(origin: string, cs: Country[], today: string): string {
   const path = pathFor(cs), who = and(cs.map((c) => c.name)), shorts = and(cs.map((c) => c.short)), pair = cs.length === 2;
   const shared = sharedDays(cs), found = breaks(cs, from(today));
-  const n = shared.length, free = found.short.filter((b) => b.leave.every((l) => l === 0));
+  const n = shared.length, free = freeWeekends(cs, from(today));
   const ticked = new Set(best(cs, found.short, today)); // to start with
   const answer = n ? `${cap(who)} share ${n === 1 ? "1 public holiday on a weekday" : `${n} public holidays on weekdays`} in 2027: ${and(shared.map((d) => long(d.date)))}.`
     : `${cap(who)} don't share a public holiday on a weekday in 2027.`;
