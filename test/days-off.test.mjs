@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BASE, STATS_BASE, api } from "./helpers.mjs";
+import { readFileSync } from "node:fs";
+import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 import { COUNTRIES, breaks, pathFor, readPath, sharedDays } from "../src/holidays.ts";
 
 // /days-off: the 2027 days off that people in different countries share. The dates are data, so the tests check them against rules.
@@ -105,4 +106,69 @@ test("the breaks fit a /decide poll, and steps are counted", async () => {
   const made = await api("POST", "/api/decide", { ip: ip(), body: { me: "a".repeat(32), question: "Which break are we all taking?", options: options.slice(0, 6) } });
   assert.equal(made.status, 201, JSON.stringify(made.data));
   for (const step of ["home", "pair", "made", "shared"]) assert.equal((await api("POST", "/api/count", { base: STATS_BASE, ip: ip(), body: { tool: "daysoff", step } })).status, 204, step);
+});
+
+// GET /api/days-off: the same answer for an assistant, with no key.
+const ask = (q, o = {}) => api("GET", `/api/days-off${q}`, { ip: ip(), ...o });
+
+const BASE_LINK = (r) => new URL(r.data.page).origin;
+
+test("an assistant gets the shared days, the breaks and who takes leave, by country name or code", async () => {
+  const r = await ask("?countries=GB,us");
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.countries.map((c) => c.name), ["UK", "US"]);
+  for (const c of r.data.countries) assert.ok(c.about && /^https:/.test(c.source), c.name);
+  assert.deepEqual(r.data.shared_days.at(-1), { date: "2027-05-31", weekday: "Monday", names: { UK: "Spring bank holiday", US: "Memorial Day" }, notes: [] });
+  const easter = r.data.long_weekends.find((b) => b.start === "2027-03-26");
+  assert.deepEqual(easter, { start: "2027-03-26", end: "2027-03-29", days: 4, leave_days: { UK: 0, US: 2 } });
+  assert.ok(r.data.longer_breaks.length && r.data.longer_breaks.every((b) => b.days >= 9));
+  assert.equal(r.data.page, `${BASE_LINK(r)}/days-off/uk-and-us?ref=assistant`);
+  assert.ok(r.data.share_text.includes("May 31") && r.data.share_text.includes("/days-off/uk-and-us?ref=shared") && !r.data.share_text.includes("\u2014"), r.data.share_text);
+  for (const q of ["?countries=United%20Kingdom,%20USA", "?countries=us,uk,GB", "?countries=England,America"]) assert.deepEqual((await ask(q)).data.countries.map((c) => c.name), ["UK", "US"], q);
+  assert.deepEqual((await ask("?countries=DE,Holland,nz")).data.countries.map((c) => c.name), ["Germany", "Netherlands", "New Zealand"]);
+});
+
+test("nothing in common is said plainly, and a wrong country gets the list of right ones", async () => {
+  const none = await ask("?countries=in,us");
+  assert.deepEqual(none.data.shared_days, []);
+  assert.match(none.data.share_text, /don't share/);
+  for (const [q, re] of [["", /countries/], ["?countries=uk", /at least two/], ["?countries=uk,Atlantis", /Atlantis.*Australia/], ["?countries=uk,us,de,fr,nl,ie,in", /up to 6/]]) {
+    const r = await ask(q);
+    assert.equal(r.status, 400, q); assert.match(r.data.error, re, q);
+  }
+});
+
+test("asking is counted, with the skill told apart, and a browser can't add to that count", () => countingAlone(async () => {
+  const s = { base: STATS_BASE, ip: ip() };
+  const stats = async () => Object.fromEntries((await api("GET", "/api/admin/stats", { ...s, headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.tools.filter((r) => r.tool === "daysoff" && r.step === "asked").map((r) => [r.ref, r.n]));
+  const before = await stats(), up = (now, ref) => (now[ref] ?? 0) - (before[ref] ?? 0);
+  await ask("?countries=uk,us", s);
+  await ask("?countries=uk,us", { ...s, headers: { "user-agent": "shared-public-holidays-skill/1.0" } });
+  await ask("?countries=uk", s);
+  assert.equal((await api("POST", "/api/count", { ...s, body: { tool: "daysoff", step: "asked" } })).status, 400);
+  const now = await stats();
+  assert.deepEqual([up(now, ""), up(now, "skill")], [1, 1], "a question we couldn't answer isn't counted");
+}));
+
+// skills/shared-public-holidays: read straight from GitHub by skill directories.
+test("the shared-public-holidays skill: valid, searchable by what people type, and its request works as written", async () => {
+  const skill = readFileSync(new URL("../skills/shared-public-holidays/SKILL.md", import.meta.url), "utf8");
+  const front = Object.fromEntries(skill.match(/^---\n([\s\S]*?)\n---\n/)[1].split("\n").filter((l) => /^\w/.test(l)).map((l) => [l.slice(0, l.indexOf(":")), l.slice(l.indexOf(":") + 1).trim()]));
+  assert.equal(front.name, "shared-public-holidays", "same as its folder");
+  assert.ok(front.description.length <= 1024 && !/[<>]|: /.test(front.description), "a colon and space would break the YAML");
+  for (const word of ["public holidays", "bank holidays", "days off", "long weekend", "countries", "leave", "2027"]) assert.ok(front.description.includes(word), word);
+  assert.ok(!skill.includes("\u2014") && !/mcp__|\bMCP\b/.test(skill));
+  for (const c of COUNTRIES) assert.ok(skill.includes(c.short), c.short);
+  const [, url, opts] = skill.match(/curl -sS "(\S+)" (.*)\n/), u = new URL(url);
+  assert.equal(u.origin, JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")).websiteUrl);
+  assert.match(opts, /-A "shared-public-holidays-skill\/1\.0"/);
+  const r = await ask(u.search);
+  assert.equal(r.status, 200);
+  for (const field of ["shared_days", "long_weekends", "longer_breaks", "leave_days", "countries", "share_text", "page"]) assert.ok(skill.includes("`" + field + "`"), field);
+});
+
+test("the guide and the privacy page mention it", async () => {
+  const guide = (await api("GET", "/skill.md")).data;
+  assert.ok(guide.slice(0, guide.indexOf("## What to do first")).includes("/api/days-off?countries="));
+  assert.match((await get("/privacy")).body.replace(/\s+/g, " "), /how many times an assistant asked/);
 });

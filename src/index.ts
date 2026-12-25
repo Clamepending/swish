@@ -30,8 +30,8 @@ import ogFree from "../assets/og-free.png";
 import ogNotice from "../assets/og-notice.png";
 import ogDaysOff from "../assets/og-days-off.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
-import { daysOffHeaders, daysOffHubPage, daysOffPage, daysOffPaths } from "./days-off";
-import { COUNTRIES, MAX_COUNTRIES, pathFor, readPath } from "./holidays";
+import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffPage, daysOffPaths } from "./days-off";
+import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath } from "./holidays";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
@@ -582,6 +582,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const tn = path.match(/^\/api\/tonight\/([0-9a-f]{16})$/);
   if (tn && m === "POST") return tonightTap(req, env, tn[1]);
   if (m === "POST" && path === "/api/fair") return createFair(req, env, url.origin);
+  if (m === "GET" && path === "/api/days-off") return answerDaysOff(req, env, url);
   const fl = path.match(/^\/api\/fair\/([0-9a-f]{16})$/);
   if (fl && m === "POST") return changeFair(req, env, fl[1], url.origin);
   // One-tap "why not?" feedback from public pages: no account.
@@ -3796,6 +3797,19 @@ function showDaysOff(url: URL, origin: string, given: string | undefined): Respo
   if (!chosen) return new Response(daysOffHubPage(origin, [], "We don't have that one. Pick the countries here."), { status: 404, headers: { ...daysOffHeaders, ...NOINDEX } });
   if (url.pathname !== pathFor(chosen)) return go(pathFor(chosen), 301);
   return new Response(daysOffPage(origin, chosen, dayOf(now())), { headers: { ...daysOffHeaders, ...(chosen.length > 2 ? NOINDEX : {}) } });
+}
+
+// GET /api/days-off?countries=uk,us: the same for an assistant. A count, and whether our skill asked. Not which countries.
+async function answerDaysOff(req: Request, env: Env, url: URL): Promise<Response> {
+  await rateLimit(env, `daysoff:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "that's a lot of questions");
+  const asked = (url.searchParams.get("countries") ?? "").slice(0, 400).split(",").map((t) => t.trim()).filter(Boolean), have = COUNTRIES.map((c) => c.short).join(", ");
+  const unknown = asked.find((t) => !findCountry(t)), chosen = COUNTRIES.filter((c) => asked.some((t) => findCountry(t) === c));
+  if (unknown) throw new HttpError(400, `We don't have ${quote(unknown.slice(0, 40))}. "countries" can be: ${have}.`);
+  if (chosen.length < 2) throw new HttpError(400, `"countries" needs at least two, with commas, such as uk,us. It can be: ${have}.`);
+  if (chosen.length > MAX_COUNTRIES) throw new HttpError(400, `"countries" can be up to ${MAX_COUNTRIES}.`);
+  const ref = (req.headers.get("user-agent") ?? "").startsWith("shared-public-holidays-skill/") ? "skill" : "";
+  await env.DB.prepare("INSERT INTO tool_counts (day, tool, step, ref, n) VALUES (?, 'daysoff', 'asked', ?, 1) ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1").bind(dayOf(now()), ref).run();
+  return json(daysOffAnswer(url.origin, chosen, dayOf(now())));
 }
 
 // ---------- /notice (src/notice.ts) ----------

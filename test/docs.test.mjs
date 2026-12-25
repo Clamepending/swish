@@ -34,7 +34,7 @@ test("every documented endpoint exists, and every route is documented", async ()
     "DELETE /api/me/webhook", "POST /api/me/webhook/test", "POST /api/conversations/:id/plans",
     "GET /api/conversations/:id/plans", "GET /api/plans/:id", "POST /api/plans/:id/accept", "POST /api/plans/:id/decline",
     "POST /api/plans/:id/cancel", "GET /api/plans/:id.ics",
-    "POST /api/group-links", "POST /api/group-links/check", "POST /api/group-links/confirm", "POST /api/group-links/cancel", "POST /api/group-links/claim", "POST /api/tonight", "POST /api/fair",
+    "POST /api/group-links", "POST /api/group-links/check", "POST /api/group-links/confirm", "POST /api/group-links/cancel", "POST /api/group-links/claim", "POST /api/tonight", "POST /api/fair", "GET /api/days-off",
     "POST /api/group-plans", "GET /api/group-plans", "GET /api/group-plans/:id", "POST /api/group-plans/:id/respond",
     "POST /api/group-plans/:id/confirm", "POST /api/group-plans/:id/cancel", "GET /api/group-plans/:id.ics",
     "POST /api/login", "POST /api/login/confirm", "POST /api/logout",

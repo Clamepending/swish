@@ -170,6 +170,17 @@ export function readPath(given: string): Country[] | null {
   return found.length === slugs.length && found.length >= 2 && found.length <= MAX_COUNTRIES ? found : null;
 }
 
+// What an assistant might write for a country, besides its slug and names. Scotland and Northern Ireland have other holidays, so they aren't here.
+const ALSO: Record<string, string[]> = {
+  australia: ["au", "aus"], canada: ["ca", "can"], france: ["fr", "fra"], germany: ["de", "deu", "deutschland"], india: ["in", "ind"], ireland: ["ie", "irl", "republic of ireland"],
+  mexico: ["mx", "mex", "méxico"], netherlands: ["nl", "nld", "holland"], "new-zealand": ["nz", "nzl"], singapore: ["sg", "sgp"], uk: ["gb", "gbr", "united kingdom", "great britain", "britain", "england", "wales"],
+  us: ["usa", "united states", "united states of america", "america"],
+};
+export function findCountry(given: string): Country | undefined {
+  const t = given.trim().toLowerCase().replace(/^the /, "");
+  return COUNTRIES.find((c) => [c.slug, c.short.toLowerCase(), c.name.toLowerCase().replace(/^the /, ""), ...(ALSO[c.slug] ?? [])].includes(t));
+}
+
 export type SharedDay = { date: string; names: string[]; notes: string[] };
 export function sharedDays(cs: Country[]): SharedDay[] {
   return cs[0].days.filter((d) => !weekend(Date.parse(d.date)) && cs.every((c) => c.days.some((x) => x.date === d.date))).map(({ date }) => {

@@ -65,8 +65,9 @@ test("names and plans are checked, and a refusal never says who else is in", asy
 test("at most 30 people, even when they tap together; and limits per address", async () => {
   const maya = me(), { token } = (await make({ me: maya })).data;
   const taps = await Promise.all([...Array(35)].map((_, i) => on(token, { me: me(), in: true, name: "Al" })));
-  assert.equal(taps.filter((r) => r.status === 200).length, 29);
-  assert.ok(taps.filter((r) => r.status !== 200).every((r) => r.status === 409 && r.data.code === "full"));
+  // Says what came back: on a busy machine wrangler dev itself can answer 503 "Your worker restarted mid-request".
+  assert.deepEqual(taps.filter((r) => r.status !== 200 && r.data.code !== "full").map((r) => [r.status, r.data]), []);
+  assert.deepEqual([taps.filter((r) => r.status === 200).length, taps.filter((r) => r.status === 409).length], [29, 6]);
   assert.equal((await on(token, { me: maya })).data.others.length, 29);
   const one = ip(), codes = [];
   for (let i = 0; i < 11; i++) codes.push((await make({}, { ip: one })).status);
