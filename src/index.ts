@@ -30,10 +30,13 @@ import ogFree from "../assets/og-free.png";
 import ogNotice from "../assets/og-notice.png";
 import ogDaysOff from "../assets/og-days-off.png";
 import ogTimeOff from "../assets/og-time-off.png";
+import ogWhosOff from "../assets/og-whos-off.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
 import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
+import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
+import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
@@ -177,6 +180,9 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
+  offLinksPerIp: [10, DAY], // /whos-off pages made, per client IP
+  offLinksTotal: [1000, DAY],
+  offChangesPerIp: [600, 60 * MINUTE], // days added and removed there: a whole office can share one address
   toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice, /days-off and /time-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
@@ -309,7 +315,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -333,7 +339,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -398,6 +404,15 @@ const worker = {
         if (off) return showDaysOff(url, origin, off[1]);
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
         if (time) return showTimeOff(url, origin, time[1]);
+        const away = url.pathname.match(/^\/whos-off(?:\/([^/]{1,60}))?\/?$/);
+        if (away && !away[1]) return new Response(whosOffMakerPage(origin), { headers: planHeaders });
+        if (away) {
+          const feed = away[1].endsWith(".ics"), d = await offByToken(env, feed ? away[1].slice(0, -4) : away[1]);
+          if (d && feed) return whosOffFeed(env, d, url);
+          if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
+          return d ? new Response(whosOffPage(origin, d, await whosOffView(env, d, "", origin, dayOf(now()))), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(whosOffMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
         if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
         const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
         if (notice) return await showNotice(req, env, origin, notice[1] === "n", notice[2]);
@@ -518,7 +533,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -598,6 +613,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/fair") return createFair(req, env, url.origin);
   if (m === "GET" && path === "/api/days-off") return answerDaysOff(req, env, url);
   if (m === "GET" && path === "/api/time-off") return answerTimeOff(req, env, url);
+  if (m === "POST" && path === "/api/whos-off") return createWhosOff(req, env, url.origin);
+  const wo = path.match(/^\/api\/whos-off\/([0-9a-f]{16})$/);
+  if (wo && m === "POST") return changeWhosOff(req, env, wo[1], url.origin);
   const fl = path.match(/^\/api\/fair\/([0-9a-f]{16})$/);
   if (fl && m === "POST") return changeFair(req, env, fl[1], url.origin);
   // One-tap "why not?" feedback from public pages: no account.
@@ -3565,7 +3583,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "tonight" | "fair" | "decide", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "tonight" | "fair" | "decide" | "off", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -3779,7 +3797,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], timeoff: ["home", "plan", "invited", "both", "made", "shared"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4123,6 +4141,148 @@ async function sweepClubs(env: Env): Promise<void> {
      WHERE (d.open = 0 AND (d.start IS NULL OR d.start <= ?1)) OR (d.open = 1 AND (g.id IS NULL OR g.status != 'open' OR json_extract(g.slots, '$[0].start') <= ?2)) ORDER BY d.changed_at LIMIT 20`,
   ).bind(t - CLUB_LENGTH, t + CLUB_CLOSES).all<Club>()).results;
   for (const c of due) await clubNowOrSo(env, c, CLUB_ORIGIN);
+}
+
+// ---------- /whos-off (src/whos-off.ts) ----------
+
+const OFF_KEEP = 120 * DAY;
+async function offByToken(env: Env, token: string): Promise<OffLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  const d = await env.DB.prepare("SELECT token, title, owner_hash, created_at, last_used_at FROM off_links WHERE token = ? AND last_used_at > ?").bind(token, now() - OFF_KEEP).first<OffLink>();
+  if (d && d.last_used_at < now() - DAY) await env.DB.prepare("UPDATE off_links SET last_used_at = ? WHERE token = ?").bind(now(), token).run(); // opening it counts as use, and so does a calendar
+  return d;
+}
+type OffRow = { id: number; name: string; country: string | null; person_hash: string };
+async function offPeople(env: Env, token: string) {
+  const [people, days] = await env.DB.batch<unknown>([
+    env.DB.prepare("SELECT id, name, country, person_hash FROM off_people WHERE token = ? ORDER BY id").bind(token),
+    env.DB.prepare("SELECT id, person_id, first, last, changed_at FROM off_days WHERE token = ? ORDER BY first").bind(token),
+  ]);
+  const rows = days.results as { id: number; person_id: number; first: string; last: string; changed_at: number }[];
+  return {
+    people: (people.results as OffRow[]).map((p) => ({
+      id: p.id, name: p.name, hash: p.person_hash, country: COUNTRIES.find((c) => c.slug === p.country) ?? null,
+      days: rows.filter((r) => r.person_id === p.id).map((r): Range => ({ id: r.id, start: r.first, end: r.last })),
+    })),
+    changed: new Map(rows.map((r) => [r.id, r.changed_at])),
+  };
+}
+async function whosOffView(env: Env, d: OffLink, person: string, origin: string, today: string): Promise<OffView> {
+  const { people } = await offPeople(env, d.token), owner = person === d.owner_hash;
+  return {
+    title: d.title, owner, me: people.find((p) => p.hash === person)?.id ?? null, ...summary(people, today), share_text: offShareText(d.title, `${origin}/whos-off/${d.token}`),
+    holidays: Object.fromEntries(COUNTRIES.filter((c) => people.some((p) => p.country === c)).map((c) => [c.slug, c.days.map(({ date, name }) => ({ date, name }))])),
+    people: people.map((p) => ({
+      id: p.id, name: p.name, country: p.country?.slug ?? null, mine: p.hash === person, can_remove: owner || p.hash === person,
+      days: p.days.map((r) => ({ ...r, leave: workdays(r, p.country) })),
+    })),
+  };
+}
+function offCountry(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  const c = COUNTRIES.find((x) => x.slug === v);
+  if (!c) throw new HttpError(400, `"country" must be one of: ${COUNTRIES.map((x) => x.slug).join(", ")}, or empty.`);
+  return c.slug;
+}
+function offDay(v: unknown, field: string): string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw new HttpError(400, `"${field}" must be a real date, like 2027-05-29.`);
+  return v;
+}
+
+// POST /api/whos-off { me, name, country?, title?, ref? }: a page where a group adds the days they're off. No account.
+async function createWhosOff(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "country", "title", "ref"]);
+  const token = randomHex(8), person = await browserHash("off", token, body.me), name = friendName(body.name), country = offCountry(body.country), title = optionalLine(body.title, "title", OFF_TITLE_MAX) || null, at = now();
+  if (title && looksLikeLink(title)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  await rateLimit(env, `off:ip:${ipKey(clientIp(req))}`, LIMITS.offLinksPerIp, "that's enough pages for today");
+  await rateLimit(env, "off:all", LIMITS.offLinksTotal, "too many pages were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO off_links (token, title, owner_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)").bind(token, title, person, at, at),
+    env.DB.prepare("INSERT INTO off_people (token, name, name_key, country, person_hash) VALUES (?, ?, ?, ?, ?)").bind(token, name, name.toLowerCase(), country, person),
+  ]);
+  await addToolCount(env, "whosoff", "made", body.ref);
+  return json({ token, link: `${origin}/whos-off/${token}` }, 201);
+}
+
+// POST /api/whos-off/<token> { me, action?, today?, ... }: look; add (yourself with a name, and days with start and end); drop (days of
+// yours); remove (yourself, or anyone if you made it); end (delete it all, if you made it). today is the browser's own date.
+async function changeWhosOff(req: Request, env: Env, token: string, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "today", "name", "country", "start", "end", "id", "ref"]), person = await browserHash("off", token, body.me), action = body.action;
+  if (action !== undefined && !["add", "drop", "remove", "end"].includes(action as string)) throw new HttpError(400, '"action" must be add, drop, remove or end.');
+  const d = await offByToken(env, token), utc = dayOf(now());
+  if (!d) throw new HttpError(404, "That page doesn't exist any more.");
+  // Somewhere it's already tomorrow, or still yesterday.
+  const today = typeof body.today === "string" && [nextDay(utc, -1), utc, nextDay(utc)].includes(body.today) ? body.today : utc;
+  const view = async () => json(await whosOffView(env, d, person, origin, today), 200, { "cache-control": "no-store" });
+  if (action === undefined) return view();
+  await rateLimit(env, `offchange:ip:${ipKey(clientIp(req))}`, LIMITS.offChangesPerIp, "that's a lot of changes");
+  if (action === "end") {
+    if (person !== d.owner_hash) throw new HttpError(403, "Only whoever made this page can delete it, in the browser they made it in.");
+    await env.DB.batch(["off_days", "off_people", "off_feeds", "off_links"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token = ?`).bind(token)));
+    return json({ ended: true });
+  }
+  let mine = await env.DB.prepare("SELECT id, name, country, person_hash FROM off_people WHERE token = ? AND person_hash = ?").bind(token, person).first<OffRow>();
+  if (action !== "add") {
+    if (!Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be a number from the page.');
+    if (action === "drop") {
+      const gone = mine && (await env.DB.prepare("DELETE FROM off_days WHERE id = ? AND token = ? AND person_id = ?").bind(body.id, token, mine.id).run()).meta.changes;
+      if (!gone) throw new HttpError(404, "Those days aren't on your list any more.");
+    } else {
+      if (person !== d.owner_hash && body.id !== mine?.id) throw new HttpError(403, "You can remove yourself. Whoever made the page can remove anyone.");
+      await env.DB.batch([env.DB.prepare("DELETE FROM off_days WHERE token = ? AND person_id = ?").bind(token, body.id), env.DB.prepare("DELETE FROM off_people WHERE token = ? AND id = ?").bind(token, body.id)]);
+    }
+    return view();
+  }
+
+  // Everything is checked before anything is saved.
+  const dated = body.start !== undefined || body.end !== undefined, start = dated ? offDay(body.start, "start") : "", end = dated ? offDay(body.end, "end") : "";
+  if (dated && end < start) throw new HttpError(400, "The last day is before the first.");
+  if (dated && end < nextDay(utc, -1)) throw new HttpError(400, "Those days have already passed.");
+  if (dated && end > OFF_LAST) throw new HttpError(400, "Days can go up to March 31, 2028.");
+  const country = offCountry(body.country);
+  if (!mine) {
+    const name = friendName(body.name);
+    try {
+      // The cap is checked inside the insert, so people arriving together can't get past it.
+      const added = await env.DB.prepare(`INSERT INTO off_people (token, name, name_key, country, person_hash) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM off_people WHERE token = ?1) < ${OFF_MAX_PEOPLE}`)
+        .bind(token, name, name.toLowerCase(), country, person).run();
+      if (!added.meta.changes) throw new HttpError(409, `This page is full: ${OFF_MAX_PEOPLE} people.`, {}, { code: "full" });
+    } catch (err) {
+      if (String(err).includes("UNIQUE")) throw new HttpError(409, `There's already a ${name} here. If that's you, change your days in the browser you added them in. If it's another ${name}, add a last initial.`, {}, { code: "name_taken" });
+      throw err;
+    }
+    mine = (await env.DB.prepare("SELECT id, name, country, person_hash FROM off_people WHERE token = ? AND person_hash = ?").bind(token, person).first<OffRow>())!;
+    const people = (await env.DB.prepare("SELECT COUNT(*) AS n FROM off_people WHERE token = ?").bind(token).first<{ n: number }>())!.n;
+    if (person !== d.owner_hash) await addToolCount(env, "whosoff", "joined", body.ref);
+    if (people === 3) await addToolCount(env, "whosoff", "three", body.ref);
+  } else if (body.country !== undefined) await env.DB.prepare("UPDATE off_people SET country = ? WHERE id = ?").bind(country, mine.id).run();
+  if (dated) {
+    const have = (await env.DB.prepare("SELECT id, first AS start, last AS end FROM off_days WHERE token = ? AND person_id = ?").bind(token, mine.id).all<Range>()).results, r = addRange(have, start, end);
+    if (have.length - r.gone.length >= OFF_MAX_RANGES) throw new HttpError(409, `That's the most one person can add: ${OFF_MAX_RANGES}.`);
+    await env.DB.batch([
+      ...r.gone.map((id) => env.DB.prepare("DELETE FROM off_days WHERE id = ?").bind(id)),
+      env.DB.prepare("INSERT INTO off_days (token, person_id, first, last, changed_at) VALUES (?, ?, ?, ?, ?)").bind(token, mine.id, r.start, r.end, now()),
+    ]);
+  }
+  return view();
+}
+
+// GET /whos-off/<token>.ics?s=<random code>: what calendars fetch, again and again. The code only tells calendars apart, to count them.
+async function whosOffFeed(env: Env, d: OffLink, url: URL): Promise<Response> {
+  const feed = url.searchParams.get("s"), { people, changed } = await offPeople(env, d.token);
+  if (feed && /^[0-9a-f]{8}$/.test(feed)) {
+    const added = await env.DB.prepare("INSERT INTO off_feeds (token, feed) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM off_feeds WHERE token = ?1) < 200 ON CONFLICT DO NOTHING").bind(d.token, feed).run();
+    if (added.meta.changes) await addToolCount(env, "whosoff", "calendar", url.searchParams.get("ref"));
+  }
+  return new Response(whosOffIcs(url.origin, d, people, changed).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-cache", ...NOINDEX } });
+}
+
+async function sweepWhosOff(env: Env): Promise<void> {
+  const before = now() - OFF_KEEP;
+  await env.DB.batch([
+    ...["off_days", "off_people", "off_feeds"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM off_links WHERE last_used_at <= ?)`).bind(before)),
+    env.DB.prepare("DELETE FROM off_links WHERE last_used_at <= ?").bind(before),
+  ]);
 }
 
 // ---------- /fair links (src/fair.ts) ----------

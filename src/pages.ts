@@ -32,6 +32,7 @@ const OG_ALT: Record<string, string> = {
   "og-tonight": "Anyone up for something tonight? Only people who are in can see who else is.",
   "og-notice": "A notice for the wall that asks when people are free.",
   "og-days-off": "The 2027 public holidays and long weekends that people in different countries share.",
+  "og-whos-off": "Who's off when? One link where everyone adds their 2027 days off.",
   "og-time-off": "Your 2027 leave, planned with someone: see every break you can both take.",
   "og-free": "Paste the group chat and see when everyone is free.",
   "og-club": "The calendar that asks when you're meeting next.",
@@ -124,7 +125,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 
       ${linkMaker}
       <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
-        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>. Friends abroad? <a href="/days-off?ref=home">See the 2027 days off you share</a>. Planning your leave? <a href="/time-off?ref=home">Get the most from it, together</a>.</p>
+        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>. Friends abroad? <a href="/days-off?ref=home">See the 2027 days off you share</a>. Planning your leave? <a href="/time-off?ref=home">Get the most from it, together</a>, or <a href="/whos-off?ref=home">see who's off when</a>.</p>
       <p class="label">Or ask your AI assistant</p>
       <ol class="steps">
         <li><div>Claude, ChatGPT, Cursor or another MCP app: add <code>${host}/mcp</code> as a connector.

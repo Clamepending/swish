@@ -81,7 +81,7 @@ export function daysOffHubPage(origin: string, chosen: Country[], problem = "", 
   <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked on December 24, 2026 against a published list for each country, linked on its page.</p>
   <h2>Any two countries</h2>
   ${COUNTRIES.slice(0, -1).map((a, i) => `<h3>${escapeHtml(cap(a.name))}</h3><ul class="pairs">${COUNTRIES.slice(i + 1).map((b) => `<li><a href="${pathFor([a, b])}">${escapeHtml(a.short)} and ${escapeHtml(b.short)}</a></li>`).join("")}</ul>`).join("\n  ")}
-  <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>.</p>
+  <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>. In a team? <a href="/whos-off?ref=daysoff">See who's off when</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Not what you need? Tell us why")}
   ${footer}
 <script>
@@ -246,7 +246,7 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
   <h2>Someone lives somewhere else?</h2>
   ${picker(cs, "Show these countries", "")}
   ${others ? `<ul class="pairs">${cs.map((c) => COUNTRIES.filter((o) => !cs.includes(o)).slice(0, 5).map((o) => `<li><a href="${pathFor([c, o])}">${escapeHtml(and(COUNTRIES.filter((x) => x === c || x === o).map((x) => x.short)))}</a></li>`).join("")).join("")}<li><a href="/days-off">Any other pair</a></li></ul>` : `<p><a href="/days-off">Start again with other countries</a>.</p>`}
-  <p>Planning a call instead? <a href="/fair?ref=daysoff">Find a fair hour</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>.</p>
+  <p>Planning a call instead? <a href="/fair?ref=daysoff">Find a fair hour</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>. In a team? <a href="/whos-off?ref=daysoff">See who's off when</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Something wrong with a date? Tell us")}
   ${footer}
 <script>
