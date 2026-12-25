@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
-import { COUNTRIES, breaks, pathFor, readPath, sharedDays } from "../src/holidays.ts";
+import { COUNTRIES, breaks, freeWeekends, pathFor, readPath, sharedDays } from "../src/holidays.ts";
+import { sharedHolidaysDoc } from "../scripts/shared-holidays-doc.mjs";
 
 // /days-off: the 2027 days off that people in different countries share. The dates are data, so the tests check them against rules.
 const by = (slug) => COUNTRIES.find((c) => c.slug === slug), of = (...slugs) => slugs.map(by);
@@ -149,6 +150,31 @@ test("asking is counted, with the skill told apart, and a browser can't add to t
   const now = await stats();
   assert.deepEqual([up(now, ""), up(now, "skill")], [1, 1], "a question we couldn't answer isn't counted");
 }));
+
+test("a long weekend that takes no leave is never left out, even inside a longer break that does", async () => {
+  const runs = (...slugs) => freeWeekends(of(...slugs), "2027-01-01").map((r) => `${r.start.slice(5)} ${r.end.slice(5)}`);
+  assert.deepEqual(runs("canada", "new-zealand"), ["01-01 01-03", "03-26 03-28"]);
+  assert.deepEqual(runs("france", "new-zealand"), ["01-01 01-03", "03-27 03-29"]);
+  assert.deepEqual(runs("uk", "us"), ["01-01 01-03", "05-29 05-31"]);
+  assert.deepEqual(runs("india", "us"), []);
+  for (const [i, a] of COUNTRIES.entries()) for (const b of COUNTRIES.slice(i + 1)) {
+    const free = freeWeekends([a, b], "2027-01-01"), name = `${a.slug} ${b.slug}`;
+    for (const d of sharedDays([a, b])) if ([1, 5].includes(dow(d.date))) assert.ok(free.some((r) => r.start <= d.date && d.date <= r.end), `${name} ${d.date}`);
+    for (const r of breaks([a, b], "2027-01-01").short) if (r.leave.every((x) => !x)) assert.ok(free.some((f) => f.start <= r.start && r.end <= f.end), `${name} ${r.start}`);
+  }
+  assert.deepEqual(freeWeekends(of("uk", "us"), "2027-05-30"), [], "one that has started is over, not shorter");
+  const page = (await get("/days-off/canada-and-new-zealand")).body;
+  assert.ok(!page.includes("Every long weekend takes"));
+  assert.match((await get("/days-off/india-and-us")).body, /Every long weekend takes a day or two of leave from someone/);
+});
+
+test("the table in docs/ is the one these dates make, and the README links to it", () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), doc = read("docs/shared-public-holidays-2027.md");
+  assert.equal(doc, sharedHolidaysDoc(), "run: node scripts/shared-holidays-doc.mjs");
+  assert.equal(doc.split("\n").filter((l) => l.startsWith("| [")).length, 66);
+  assert.ok(doc.includes("| [UK and US](https://swish.vibe-research.net/days-off/uk-and-us?ref=github) | Fri, Jan 1; Mon, May 31 | Jan 1 to Jan 3; May 29 to May 31 |"));
+  assert.ok(read("README.md").includes("(docs/shared-public-holidays-2027.md)") && !doc.includes("\u2014"));
+});
 
 // skills/shared-public-holidays: read straight from GitHub by skill directories.
 test("the shared-public-holidays skill: valid, searchable by what people type, and its request works as written", async () => {
