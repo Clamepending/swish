@@ -226,7 +226,7 @@ export function fairMakerPage(origin: string, gone = false): string {
   <p class="muted">Next time it's Sam's turn, at 11 PM.</p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Already have a time? <a href="/at">Share it</a> so everyone sees it in their own time zone.</p>
+  <p style="margin-top:22px">Already have a time? <a href="/at">Share it</a> so everyone sees it in their own time zone. Meeting in person? <a href="/days-off?ref=fair">See the 2027 days off you share</a>.</p>
   ${feedbackHtml("plan", "fair-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

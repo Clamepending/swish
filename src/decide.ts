@@ -239,7 +239,7 @@ export function decideMakerPage(origin: string, over = false): string {
   <p id="d-say" role="alert"></p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Know what, but not when? <a href="/plan/find-a-time-with-friends">Find a time with friends</a>. Meet every month? <a href="/club?ref=decide">Get a calendar that asks</a>.</p>
+  <p style="margin-top:22px">Know what, but not when? <a href="/plan/find-a-time-with-friends">Find a time with friends</a>. Meet every month? <a href="/club?ref=decide">Get a calendar that asks</a>. Arguing about a fact? <a href="https://settleit.vibe-research.net/?ref=swish">See if it's settled already</a>.</p>
   ${feedbackHtml("plan", "decide-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

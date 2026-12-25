@@ -97,6 +97,7 @@ test("the probe token is off unless configured, and a near-miss is just an inval
 
 test("the public server card describes the server and its full tool schema, without credentials", async () => {
   const res = await fetch(`${BASE}/.well-known/mcp/server-card.json`);
+  assert.deepEqual(await (await fetch(`${BASE}/.well-known/mcp.json`)).json(), await res.clone().json(), "the same card at the other address directories try");
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type"), /application\/json/);
   const card = await res.json();
