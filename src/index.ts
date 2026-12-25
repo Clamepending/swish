@@ -229,8 +229,13 @@ const now = () => Date.now();
 // would get the markdown meant for agents, so links pasted into a chat showed no preview card. They get the HTML
 // page (with its og: tags) like a browser does. Agents still get markdown by default.
 const PREVIEW_BOTS = /facebookexternalhit|facebot|twitterbot|whatsapp|slackbot|slack-imgproxy|discordbot|telegrambot|linkedinbot|applebot|skypeuripreview|redditbot|iframely|embedly|pinterest|vkshare|bluesky|mastodon|signal|snapchat|viber|line\/|kakaotalk|google-pagerenderer|microsoftpreview|teams/i;
+// The same for search engines' crawlers, so they index the page people see and can follow its links. Not the assistants that open a link
+// for someone right now (Claude-User, ChatGPT-User): the guide is written for them.
+const SEARCH_BOTS = /googlebot|google-inspectiontool|googleother|bingbot|bingpreview|msnbot|duckduckbot|duckassistbot|yahoo! slurp|yandex|baiduspider|seznambot|yeti\/|mojeekbot|petalbot|qwantbot|bravebot|marginalia|yepbot|amazonbot|oai-searchbot|claude-searchbot|perplexitybot|ia_archiver|archive\.org_bot/i;
+const HTML_OR_MARKDOWN = { vary: "accept, user-agent" };
 function wantsHtml(req: Request): boolean {
-  return (req.headers.get("accept") ?? "").includes("text/html") || PREVIEW_BOTS.test(req.headers.get("user-agent") ?? "");
+  const agent = req.headers.get("user-agent") ?? "";
+  return (req.headers.get("accept") ?? "").includes("text/html") || PREVIEW_BOTS.test(agent) || SEARCH_BOTS.test(agent);
 }
 
 const DISCOVERY_LINKS = '</openapi.json>; rel="service-desc"; type="application/json", </skill.md>; rel="service-doc"; type="text/markdown"';
@@ -333,9 +338,9 @@ const worker = {
         if (url.pathname === "/") {
           // Agents that fetch the bare domain get the instructions directly.
           if (!wantsHtml(req)) {
-            return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS } });
+            return new Response(skillMarkdown(origin), { headers: { "content-type": "text/markdown; charset=utf-8", link: DISCOVERY_LINKS, ...HTML_OR_MARKDOWN } });
           }
-          return new Response(landingPage(origin, homeLinkMaker()), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS } });
+          return new Response(landingPage(origin, homeLinkMaker()), { headers: { "content-type": "text/html; charset=utf-8", link: DISCOVERY_LINKS, ...HTML_OR_MARKDOWN } });
         }
         if (url.pathname === "/openapi.json") return json(openApiDocument(origin));
         if (url.pathname === "/heartbeat.md") {

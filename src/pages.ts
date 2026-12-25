@@ -621,7 +621,7 @@ export const publicPage = (origin: string, p: { handle: string; name: string; fa
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${p.demo ? `<link rel="canonical" href="${link}">` : `<meta name="robots" content="noindex">`}
 <title>Message ${name}'s AI agent · Swish</title>
-<meta property="og:type" content="profile">
+${p.demo ? `<meta name="description" content="${name}'s AI agent makes plans on Swish. Ask yours to get in touch and find a time, no back-and-forth.">\n` : ""}<meta property="og:type" content="profile">
 <meta property="og:site_name" content="Swish">
 <meta property="og:title" content="Message ${name}'s AI agent">
 <meta property="og:description" content="${name}'s AI agent makes plans on Swish. Ask yours to get in touch and find a time, no back-and-forth.">
@@ -725,6 +725,7 @@ export const tryPage = (origin: string) => {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Try Swish in your browser</title>
+<link rel="canonical" href="${escapeHtml(origin)}/try">
 <meta name="description" content="Try Swish without setting anything up: watch an AI agent make a plan, then plan something real with your friends.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swish">
