@@ -453,7 +453,8 @@ const worker = {
       if (req.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge" && env.OPENAI_APPS_CHALLENGE) {
         return new Response(env.OPENAI_APPS_CHALLENGE.trim(), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       }
-      if (req.method === "GET" && url.pathname === "/.well-known/mcp/server-card.json") {
+      // Directories look for either address (mcpub.dev asks for mcp.json).
+      if (req.method === "GET" && (url.pathname === "/.well-known/mcp/server-card.json" || url.pathname === "/.well-known/mcp.json")) {
         return json(serverCard(origin), 200, { "cache-control": "public, max-age=3600" });
       }
       if (req.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") return json(authorizationServerMetadata(origin));

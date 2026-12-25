@@ -162,9 +162,11 @@ const weekend = (t: number) => [0, 6].includes(new Date(t).getUTCDay());
 
 export const pathFor = (cs: Country[]) => `/days-off/${COUNTRIES.filter((c) => cs.includes(c)).map((c) => c.slug).join("-and-")}`;
 
-// "us-and-uk" -> [UK, US], always in the same order. Anything that isn't 2 to 6 different countries is null.
+// "us-and-uk" or "us-uk" -> [UK, US], always in the same order. Anything that isn't 2 to 6 different countries is null.
 export function readPath(given: string): Country[] | null {
-  const slugs = given.split("-and-"), found = COUNTRIES.filter((c) => slugs.includes(c.slug));
+  const one = COUNTRIES.map((c) => c.slug).join("|");
+  if (!new RegExp(`^(?:${one})(?:-(?:and-)?(?:${one}))+$`).test(given)) return null;
+  const slugs = given.match(new RegExp(one, "g"))!, found = COUNTRIES.filter((c) => slugs.includes(c.slug));
   return found.length === slugs.length && found.length >= 2 && found.length <= MAX_COUNTRIES ? found : null;
 }
 

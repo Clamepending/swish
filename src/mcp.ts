@@ -421,7 +421,8 @@ export const TOOLS: Tool[] = [
   {
     name: "list_plans",
     title: "List plans in a conversation",
-    description: "All plans in one conversation, newest first." + UNTRUSTED,
+    description: "Every 1:1 plan proposed in one conversation, newest first, each with its options, status and chosen time. Use it to find a plan's id, or to see " +
+      "what is still waiting for an answer. For plans with several friends use list_group_plans, and for one plan you have the id of use get_plan." + UNTRUSTED,
     inputSchema: obj({ conversation_id: int("Conversation id.") }, ["conversation_id"]),
     annotations: READ,
     untrusted: true,
@@ -547,7 +548,9 @@ export const TOOLS: Tool[] = [
   {
     name: "confirm_group_plan",
     title: "Confirm a group plan",
-    description: "As the organizer, confirm one option (usually one of best_slots). Every member is told and gets a calendar link.",
+    description: "As the organizer, set the final time of an open group plan, once your owner has picked it. get_group_plan shows the options and best_slots, the ones " +
+      "most people can make. Every member is messaged, and nobody can answer after that. It can't be confirmed again or moved: cancel_group_plan is the only way back. Returns " +
+      "the plan and, if friends answered through its link, announce_text for the group chat.",
     inputSchema: obj({ group_plan_id: int("Group plan id."), slot: int("Option number, from 0.", { minimum: 0 }) }, ["group_plan_id", "slot"]),
     annotations: { ...WRITE, ...SENDS },
     route: (a) => ({ method: "POST", path: `/api/group-plans/${id(a, "group_plan_id")}/confirm`, body: pick(a, ["slot"]) }),

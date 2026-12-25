@@ -60,7 +60,9 @@ test("breaks: how long, and how many days of leave each side takes", () => {
 test("addresses: one per group, in one order", () => {
   assert.equal(pathFor(of("us", "uk")), "/days-off/uk-and-us");
   assert.deepEqual(readPath("new-zealand-and-germany")?.map((c) => c.slug), ["germany", "new-zealand"]);
-  for (const bad of ["uk", "uk-and-uk", "uk-and-mars", "", "uk-and-us-and-india-and-france-and-germany-and-mexico-and-canada"]) assert.equal(readPath(bad), null, bad);
+  for (const typed of ["uk-us", "us-uk", "us-and-uk"]) assert.equal(pathFor(readPath(typed)), "/days-off/uk-and-us", typed);
+  assert.deepEqual(readPath("us-new-zealand-uk")?.map((c) => c.slug), ["new-zealand", "uk", "us"]);
+  for (const bad of ["uk-", "uk-us-", "uk-usa", "uk", "uk-and-uk", "uk-and-mars", "", "uk-and-us-and-india-and-france-and-germany-and-mexico-and-canada"]) assert.equal(readPath(bad), null, bad);
 });
 
 test("a pair's page answers in the HTML, without a script", async () => {
@@ -85,7 +87,7 @@ test("the front page finds the pair without a script, and every pair can be craw
   const go = async (path) => { const r = await get(path); return [r.status, r.headers.get("location") && new URL(r.headers.get("location"), BASE).pathname + new URL(r.headers.get("location"), BASE).search]; };
   assert.deepEqual(await go("/days-off?c=us&c=uk"), [302, "/days-off/uk-and-us"]);
   assert.deepEqual(await go("/days-off?c=us&c=uk&ref=home"), [302, "/days-off/uk-and-us?ref=home"]);
-  assert.deepEqual(await go("/days-off/us-and-uk"), [301, "/days-off/uk-and-us"]);
+  for (const p of ["us-and-uk", "uk-us"]) assert.deepEqual(await go(`/days-off/${p}`), [301, "/days-off/uk-and-us"]);
   assert.match((await get("/days-off?c=us")).body, /Pick at least two/);
   assert.equal((await get("/days-off/uk-and-mars")).status, 404);
   const three = await get("/days-off/germany-and-uk-and-us");
