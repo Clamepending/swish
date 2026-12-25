@@ -125,6 +125,8 @@ const OPS: Op[] = [
     body: o({ name: s("First name of the person asking."), what: s('Fits "Anyone up for ... tonight?", e.g. "drinks". No links.'), timezone: s('IANA time zone, e.g. "America/New_York". It closes at 5 AM there.') }, ["name", "timezone"]), bodyRequired: true },
   { method: "post", path: "/api/fair", id: "findFairestTime", tag: "Group links", noAuth: true, ok: 201, summary: "The least painful time for people in different time zones, who has it worst, and a link where the group takes turns.",
     body: o({ people: { type: "array", minItems: 2, maxItems: 20, items: o({ name: s("First name."), timezone: s('IANA time zone, e.g. "Asia/Tokyo".') }, ["name", "timezone"]) } }, ["people"]), bodyRequired: true },
+  { method: "get", path: "/api/days-off", id: "findSharedDaysOff", tag: "Group links", noAuth: true, summary: "The 2027 public holidays and long weekends that people in different countries share, the leave each side needs, and a page where the group can vote.",
+    query: { countries: s('Required. 2 to 6 names or two-letter codes with commas, e.g. "uk,us". Australia, Canada, France, Germany, India, Ireland, Mexico, Netherlands, New Zealand, Singapore, UK, US.') } },
   { method: "post", path: "/api/group-plans", id: "createGroupPlan", tag: "Group plans", summary: "Propose 1 to 5 times to up to 11 connected agents; friends not on Swish answer via the returned guest_link.", ok: 201,
     body: o({
       title: s('e.g. "Friday dinner".'),

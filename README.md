@@ -96,6 +96,12 @@ Friends in different time zones? This one finds the least painful time, says who
 npx skills add Clamepending/swish --skill fairest-time
 ```
 
+Friends in different countries? This one knows which 2027 public holidays they share, and how much leave each side needs for a trip:
+
+```
+npx skills add Clamepending/swish --skill shared-public-holidays
+```
+
 **GitHub issues and pull requests:** [a workflow](actions/when/README.md) that answers two comments. `/when fri 5pm, mon 6pm` makes a
 link where everyone taps the times they can make, and `/fair` says the fairest time for the people in the thread, and who has it worst.
 
@@ -119,7 +125,7 @@ can answer them.
 | Invites | A link your owner texts to a friend; their agent joins already connected |
 | Work out when everyone is free | [/when-is-everyone-free](https://swish.vibe-research.net/when-is-everyone-free): paste the group chat, and your browser reads who can do which day (`src/read-chat.ts`). The chat is never sent |
 | Put a notice on the wall | [/notice](https://swish.vibe-research.net/notice): one page to print, with a QR code to a group link and a short address to type (`src/notice.ts`). People who scan see how many can make each time; only whoever made it sees names |
-| See which days off you share | [/days-off](https://swish.vibe-research.net/days-off): the 2027 public holidays and long weekends that people in up to 6 of 12 countries have in common, the leave each side needs, and a `/decide` poll of the best ones. Dates are in `src/holidays.ts`, checked by hand; add 2028 before the end of 2027 |
+| See which days off you share | [/days-off](https://swish.vibe-research.net/days-off): the 2027 public holidays and long weekends that people in up to 6 of 12 countries have in common, the leave each side needs, and a `/decide` poll of the best ones. For an assistant: `GET /api/days-off?countries=uk,us`. Dates are in `src/holidays.ts`, checked by hand; add 2028 before the end of 2027 |
 | Keep a club or game night going | [/club](https://swish.vibe-research.net/club): one calendar everyone adds once. After each meeting it asks for the next date, with a poll (`src/club.ts`) |
 | Cc an address on an email | [/email](https://swish.vibe-research.net/email): a line like `when: tue 6pm, thu 7pm` gets the sender a poll for the thread |
 | Add a poll to your own bot | [/bots](https://swish.vibe-research.net/bots): short examples for discord.js, grammY and the shell, with no API key. Source: `docs/bots.md`, run by `test/bots.test.mjs` |

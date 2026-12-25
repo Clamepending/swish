@@ -100,14 +100,38 @@ function leaveText(cs: Country[], b: Break): string {
 // What the poll says: the dates, and the length when there's room for it.
 const optionText = (b: Break) => `${span(b)} (${b.days} days)`.slice(0, DECIDE_TEXT_MAX);
 
+// The best three that leave a month to plan, or the best three there are.
+function best(cs: Country[], found: Break[], today: string): Break[] {
+  const worth = (b: Break) => b.days - b.leave.reduce((x, y) => x + y, 0) / cs.length;
+  const month = new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10), later = found.filter((b) => b.start > month);
+  return (later.length < 2 ? [...found] : later).sort((a, b) => worth(b) - worth(a)).slice(0, 3);
+}
+const from = (today: string) => new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10);
+
+// GET /api/days-off: the same answer for an assistant. Only what's still to come.
+export function daysOffAnswer(origin: string, cs: Country[], today: string) {
+  const every = sharedDays(cs), shared = every.filter((d) => d.date >= today), found = breaks(cs, from(today)), who = and(cs.map((c) => c.name)), path = `${origin}${pathFor(cs)}`;
+  const each = <T>(l: T[]) => Object.fromEntries(cs.map((c, i) => [c.short, l[i]]));
+  const out = (l: Break[]) => l.map(({ start, end, days, leave }) => ({ start, end, days, leave_days: each(leave) }));
+  const top = best(cs, found.short, today).sort((a, b) => (a.start < b.start ? -1 : 1));
+  const first = shared.length ? `Public holidays ${who} share in 2027: ${and(shared.map((d) => short(d.date)))}.`
+    : every.length ? `${cap(who)} don't share any more public holidays on a weekday in 2027.` : `${cap(who)} don't share a public holiday on a weekday in 2027.`;
+  return {
+    year: 2027,
+    countries: cs.map((c) => ({ name: c.short, about: c.about, source: c.source[1] })),
+    shared_days: shared.map((d) => ({ date: d.date, weekday: fmt({ weekday: "long" })(d.date), names: each(d.names), notes: d.notes })),
+    long_weekends: out(found.short),
+    longer_breaks: out(found.weeks),
+    share_text: [first, ...(top.length ? ["Breaks that could work for all of us:", ...top.map((b) => `- ${span(b)} (${b.days} days, ${leaveText(cs, b)})`)] : []), `See them all, or start a poll: ${path}?ref=shared`].join("\n"),
+    page: `${path}?ref=assistant`,
+  };
+}
+
 export function daysOffPage(origin: string, cs: Country[], today: string): string {
   const path = pathFor(cs), who = and(cs.map((c) => c.name)), shorts = and(cs.map((c) => c.short)), pair = cs.length === 2;
-  const shared = sharedDays(cs), found = breaks(cs, new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10));
+  const shared = sharedDays(cs), found = breaks(cs, from(today));
   const n = shared.length, free = found.short.filter((b) => b.leave.every((l) => l === 0));
-  const worth = (b: Break) => b.days - b.leave.reduce((x, y) => x + y, 0) / cs.length;
-  // Ticked to start with: the best three that leave a month to plan, or the best three there are.
-  const month = new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10), later = found.short.filter((b) => b.start > month);
-  const ticked = new Set((later.length < 2 ? [...found.short] : later).sort((a, b) => worth(b) - worth(a)).slice(0, 3));
+  const ticked = new Set(best(cs, found.short, today)); // to start with
   const answer = n ? `${cap(who)} share ${n === 1 ? "1 public holiday on a weekday" : `${n} public holidays on weekdays`} in 2027: ${and(shared.map((d) => long(d.date)))}.`
     : `${cap(who)} don't share a public holiday on a weekday in 2027.`;
   const next = free.length ? ` You all get a long weekend without taking leave on ${and(free.map((b) => `${md(b.start)} to ${md(b.end)}`))}.`
