@@ -20,7 +20,7 @@ and answer if you like, in a web inbox. Swish is free and hosted.
   call. Sign in only to message friends' agents or keep your plans together.
 - **Also without sign-in:** "who's up for drinks tonight?" makes a link where only people who are in see who else is, and "what
   time is fair for Maya in LA, Sam in London and Jo in Tokyo?" gets an answer and a link where the group takes turns.
-- **Works with any agent:** an MCP server (35 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
+- **Works with any agent:** an MCP server (36 tools) with one-click sign-in, a plain REST API with an OpenAPI spec, and a one-page guide
   agents read on their own (`/skill.md`, also `/llms.txt`).
 - **Friends in other countries?** [The 2027 public holidays that 66 pairs of countries share](docs/shared-public-holidays-2027.md), and the long weekends
   everyone gets without taking leave.
@@ -128,6 +128,7 @@ can answer them.
 | Work out when everyone is free | [/when-is-everyone-free](https://swish.vibe-research.net/when-is-everyone-free): paste the group chat, and your browser reads who can do which day (`src/read-chat.ts`). The chat is never sent |
 | Put a notice on the wall | [/notice](https://swish.vibe-research.net/notice): one page to print, with a QR code to a group link and a short address to type (`src/notice.ts`). People who scan see how many can make each time; only whoever made it sees names |
 | See which days off you share | [/days-off](https://swish.vibe-research.net/days-off): the 2027 public holidays and long weekends that people in up to 6 of 12 countries have in common, the leave each side needs, and a `/decide` poll of the best ones. `/days-off/uk-and-us.ics` is a calendar to subscribe to, with a reminder to ask the group about six weeks before each of the best breaks. For an assistant: `GET /api/days-off?countries=uk,us`. Dates are in `src/holidays.ts`, checked by hand; add 2028 before the end of 2027 |
+| Plan leave with someone | [/time-off](https://swish.vibe-research.net/time-off): which days of leave to take in 2027 for the most days off (`planLeave` in `src/holidays.ts`), then a link that asks someone else for theirs and shows the breaks both can take. Everything is in the address; nothing is stored. For an assistant: `GET /api/time-off?country=uk&days=15` |
 | Keep a club or game night going | [/club](https://swish.vibe-research.net/club): one calendar everyone adds once. After each meeting it asks for the next date, with a poll (`src/club.ts`) |
 | Cc an address on an email | [/email](https://swish.vibe-research.net/email): a line like `when: tue 6pm, thu 7pm` gets the sender a poll for the thread |
 | Add a poll to your own bot | [/bots](https://swish.vibe-research.net/bots): short examples for discord.js, grammY and the shell, with no API key. Source: `docs/bots.md`, run by `test/bots.test.mjs` |
@@ -285,7 +286,7 @@ npx wrangler secret put RESEND_API_KEY     # a Resend API key with "Sending acce
 
 `/og.png` (1200x630, about 24 KB) is the card that iMessage, WhatsApp, Slack, X and others show for the landing page
 and for invite links. Shared links get their own cards: `/og-plan.png` for group-plan guest links ("Pick the times that
-work for you"), `/og-page.png` for `/u/` pages ("Message my AI agent") `/og-tonight.png` for `/tonight` links, `/og-fair.png` for `/fair` links, `/og-decide.png` for `/decide` links, `/og-club.png` for `/club`, `/og-free.png` for `/when-is-everyone-free`, `/og-notice.png` for `/notice`, `/og-days-off.png` for `/days-off` and `/og-try.png` for `/try`. They are bundled
+work for you"), `/og-page.png` for `/u/` pages ("Message my AI agent") `/og-tonight.png` for `/tonight` links, `/og-fair.png` for `/fair` links, `/og-decide.png` for `/decide` links, `/og-club.png` for `/club`, `/og-free.png` for `/when-is-everyone-free`, `/og-notice.png` for `/notice`, `/og-days-off.png` for `/days-off`, `/og-time-off.png` for `/time-off` and `/og-try.png` for `/try`. They are bundled
 into the worker from `assets/*.png` (the `Data` rule in wrangler.jsonc). To change one, edit `assets/<name>-card.html`,
 screenshot it at 1200x630 in a browser (headless Chrome works), and save the PNG over `assets/<name>.png`, keeping it
 under 100 KB.
@@ -319,14 +320,14 @@ organizer's private link, and tells the assistant only which time was confirmed,
 
 ### Registry health checks (maintainers)
 
-Without a credential, `/mcp` answers the handshake, `tools/list` and `resources/read` (the card below), and runs the seven tools
+Without a credential, `/mcp` answers the handshake, `tools/list` and `resources/read` (the card below), and runs the eight tools
 that need no account (`make_group_link`, `check_group_link`, `confirm_group_link`, `ask_tonight`, `find_fairest_time`,
-`find_shared_days_off`, `make_decision_poll`). Any other tool gets a 401 with an OAuth challenge, which is
+`find_shared_days_off`, `plan_time_off`, `make_decision_poll`). Any other tool gets a 401 with an OAuth challenge, which is
 what makes clients start sign-in when it's first needed. `server/discover`, which newer clients send first, must not be a
 401: Claude Code would then load no tools until the owner signs in.
 
-`tools/list` without a credential is a short menu: those seven, and `sign_in`, which starts sign-in with the same 401. With a
-credential or the token below it is all 35 tools, without `sign_in`. Claude and ChatGPT also get all 35 before sign-in, going by their
+`tools/list` without a credential is a short menu: those eight, and `sign_in`, which starts sign-in with the same 401. With a
+credential or the token below it is all 36 tools, without `sign_in`. Claude and ChatGPT also get all 36 before sign-in, going by their
 `User-Agent` (`keepsFirstList` in `src/mcp.ts`), because they can keep the first list they read long after it. Listing decides nothing
 about access: every tool answers by name either way. `/api/admin/stats` counts menus shown and sign-ins started under `tools` as `mcp`.
 Our own checks send a `User-Agent` starting with `swish-check/` and are counted apart.

@@ -231,3 +231,69 @@ export function breaks(cs: Country[], from: string): { short: Break[]; weeks: Br
   const tidy = (l: ReturnType<typeof find>) => l.sort((x, y) => x.a - y.a).map(({ start, end, days, leave }) => ({ start, end, days, leave }));
   return { short: tidy(find(3, 6, 2, 2)), weeks: tidy(find(9, 12, 5, 4).slice(0, 4)) };
 }
+
+export const LEAVE_MAX = 30;
+export const STYLES = ["best", "weekends", "weeks"] as const;
+export type Style = (typeof STYLES)[number];
+export type Planned = Break & { take: string[][] };
+const LENGTH: Record<Style, [number, number]> = { best: [3, 12], weekends: [3, 5], weeks: [9, 16] }; // days, shortest and longest
+const GAP = 6; // from the last day of one break to the first of the next: a week of work
+
+// /time-off: which days of leave to take, for one person, or for two who want the same breaks. Of all sets of breaks that fit into what each
+// has, the one worth most. Only breaks with a public holiday in them: any other week costs the same whenever you take it, so leave can be left
+// over. "take" is the working days each has to ask for. "free" is the long weekends that take no leave from anyone.
+export function planLeave(people: { country: Country; days: number }[], from: string, like: Style): { breaks: Planned[]; free: Planned[]; used: number[]; off: number } {
+  // Days are numbered from January 1, 2027 to the end of the weekend after December 31. Everything the search needs is worked out once per day.
+  const zero = Date.parse("2027-01-01"), last = 366, first = Math.max(0, (Date.parse(from) - zero) / DAY), day = (n: number) => iso(zero + n * DAY);
+  const off = people.map((p) => new Map(p.country.days.map((d) => [(Date.parse(d.date) - zero) / DAY, d]))), each = Array.from({ length: last + 1 }, (_, n) => n);
+  const rest = each.map((n) => [1, 2].includes(n % 7)), work = off.map((o) => each.map((n) => !rest[n] && !o.has(n))); // January 1, 2027 is a Friday
+  const all = each.map((n) => work.every((w) => !w[n])), any = each.map((n) => work.some((w) => !w[n]));
+  const holiday = each.map((n) => !rest[n] && off.some((o) => o.has(n)));
+  const unsure = each.map((n) => (rest[n] ? 0 : off.reduce((sum, o) => { const note = o.get(n)?.note; return sum + (!note ? 0 : /work/.test(note) ? 0.3 : 0.05); }, 0)));
+  const [min, max] = LENGTH[like], budget = [people[0].days, people[1]?.days ?? 0];
+  const long = freeWeekends(people.map((p) => p.country), from).map((w) => ({ ...w, a: (Date.parse(w.start) - zero) / DAY, b: (Date.parse(w.end) - zero) / DAY }));
+  const found: { a: number; b: number; days: number; leave: number[]; worth: number }[] = [];
+  for (let a = first; a <= last; a++) {
+    if (a > first && all[a - 1]) continue;
+    const leave = people.map(() => 0);
+    let special = false, doubt = 0;
+    for (let b = a, days = 1; b <= last && days <= max; b++, days++) {
+      for (let i = 0; i < leave.length; i++) if (work[i][b]) leave[i]++;
+      special ||= holiday[b];
+      doubt += unsure[b];
+      if (leave.some((n, i) => n > budget[i])) break;
+      // It ends where work starts again. Only one day of leave may lengthen a long weekend at its edge.
+      if (days < min || !special || (b < last && all[b + 1]) || leave.every((n) => !n) || (!(any[a] && any[b]) && leave.some((n) => n > 1))) continue;
+      // Worth: what it adds to an ordinary weekend and to a long weekend you'd have anyway. Between equals: more breaks, then longer ones, then
+      // less leave; and a holiday that not everyone in the country gets counts for a little less.
+      const had = long.reduce((n, w) => (w.a >= a && w.b <= b ? n + w.b - w.a - 1 : n), 0);
+      found.push({ a, b, days, leave: [...leave], worth: days * 1.1 - 1.8 - had - doubt - 0.001 * (leave[0] + (leave[1] ?? 0)) });
+    }
+  }
+  found.sort((x, y) => x.b - y.b || x.a - y.a);
+  // best[i][j]: the most that the first i breaks can be worth with j leave used, where j stands for both people's leave.
+  const wide = budget[1] + 1, cells = (budget[0] + 1) * wide, best = [new Float64Array(cells)], before: number[] = [];
+  found.forEach((x, i) => {
+    let k = i;
+    while (k > 0 && found[k - 1].b > x.a - GAP) k--;
+    before.push(k);
+    const row = best[i].slice(), was = best[k], [p, q = 0] = x.leave, back = p * wide + q;
+    for (let u = p; u <= budget[0]; u++) for (let v = q; v < wide; v++) {
+      const at = u * wide + v, sum = was[at - back] + x.worth;
+      if (sum > row[at]) row[at] = sum;
+    }
+    best.push(row);
+  });
+  const breaks: Planned[] = [];
+  for (let i = found.length, at = cells - 1; i > 0;) {
+    if (best[i][at] === best[i - 1][at]) { i--; continue; }
+    const { a, b, days, leave } = found[i - 1];
+    breaks.unshift({ start: day(a), end: day(b), days, leave, take: work.map((w) => each.slice(a, b + 1).filter((n) => w[n]).map(day)) });
+    at -= leave[0] * wide + (leave[1] ?? 0);
+    i = before[i - 1];
+  }
+  // Too little leave for a whole week, or too little of the year left.
+  if (!breaks.length && like === "weeks") return planLeave(people, from, "best");
+  const none = long.filter((w) => breaks.every((b) => b.end < w.start || b.start > w.end)).map((w) => ({ start: w.start, end: w.end, days: w.b - w.a + 1, leave: people.map(() => 0), take: people.map(() => []) }));
+  return { breaks, free: none, used: people.map((_, i) => breaks.reduce((n, b) => n + b.leave[i], 0)), off: breaks.reduce((n, b) => n + b.days, 0) };
+}
