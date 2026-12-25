@@ -31,12 +31,14 @@ import ogNotice from "../assets/og-notice.png";
 import ogDaysOff from "../assets/og-days-off.png";
 import ogTimeOff from "../assets/og-time-off.png";
 import ogWhosOff from "../assets/og-whos-off.png";
+import ogSealed from "../assets/og-sealed.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
 import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
+import { SEALED_KEEP_DAYS, SEALED_MAX_PEOPLE, SEALED_QUESTION_MAX, sealedHeaders, sealedMakerPage, sealedPage, type SealedLink, type SealedView } from "./sealed";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
@@ -183,6 +185,9 @@ const LIMITS = {
   offLinksPerIp: [10, DAY], // /whos-off pages made, per client IP
   offLinksTotal: [1000, DAY],
   offChangesPerIp: [600, 60 * MINUTE], // days added and removed there: a whole office can share one address
+  sealedLinksPerIp: [10, DAY], // /sealed pages made, per client IP
+  sealedLinksTotal: [1000, DAY],
+  sealedChangesPerIp: [600, 60 * MINUTE], // answers added, changed and removed there
   toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice, /days-off and /time-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
@@ -315,7 +320,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -339,7 +344,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -412,6 +417,13 @@ const worker = {
           if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
           return d ? new Response(whosOffPage(origin, d, await whosOffView(env, d, "", origin, dayOf(now()))), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(whosOffMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        const sealed = url.pathname.match(/^\/sealed(?:\/([^/]{1,60}))?\/?$/);
+        if (sealed && !sealed[1]) return new Response(sealedMakerPage(origin), { headers: planHeaders });
+        if (sealed) {
+          const d = await sealedByToken(env, sealed[1]);
+          return d ? new Response(sealedPage(origin, d, d.opens_at <= now()), { headers: { ...sealedHeaders, ...NOINDEX } })
+            : new Response(sealedMakerPage(origin, true), { status: 404, headers: { ...sealedHeaders, ...NOINDEX } });
         }
         if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
         const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
@@ -533,7 +545,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepSealed(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -617,6 +629,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/whos-off") return createWhosOff(req, env, url.origin);
   const wo = path.match(/^\/api\/whos-off\/([0-9a-f]{16})$/);
   if (wo && m === "POST") return changeWhosOff(req, env, wo[1], url.origin);
+  if (m === "POST" && path === "/api/sealed") return createSealed(req, env, url.origin);
+  const se = path.match(/^\/api\/sealed\/([0-9a-f]{16})$/);
+  if (se && m === "POST") return changeSealed(req, env, se[1]);
   const fl = path.match(/^\/api\/fair\/([0-9a-f]{16})$/);
   if (fl && m === "POST") return changeFair(req, env, fl[1], url.origin);
   // One-tap "why not?" feedback from public pages: no account.
@@ -3584,7 +3599,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "tonight" | "fair" | "decide" | "off", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "tonight" | "fair" | "decide" | "off" | "sealed", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -3835,7 +3850,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4320,6 +4335,99 @@ async function sweepWhosOff(env: Env): Promise<void> {
   await env.DB.batch([
     ...["off_days", "off_people", "off_feeds"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM off_links WHERE last_used_at <= ?)`).bind(before)),
     env.DB.prepare("DELETE FROM off_links WHERE last_used_at <= ?").bind(before),
+  ]);
+}
+
+// ---------- /sealed (src/sealed.ts) ----------
+
+const SEALED_KEEP = SEALED_KEEP_DAYS * DAY;
+async function sealedByToken(env: Env, token: string): Promise<SealedLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  return env.DB.prepare("SELECT token, question, opens_on, opens_at, owner_hash, check_hash, created_at FROM sealed_links WHERE token = ? AND opens_at > ?").bind(token, now() - SEALED_KEEP).first<SealedLink>();
+}
+// What the browser sends to show it has the key. We keep a hash of it, different on every link.
+const sealedCheck = (token: string, check: unknown) => sha256(`sealed-check:${token}:${String(check)}`);
+function sealedBox(v: unknown): string {
+  if (typeof v !== "string" || !/^[A-Za-z0-9_-]{39,4100}$/.test(v)) throw new HttpError(400, '"box" must be the answer, encrypted by the page, up to 1000 characters long.');
+  return v;
+}
+// Nobody else's answer leaves here before the day it opens.
+async function sealedView(env: Env, d: SealedLink, person: string): Promise<SealedView> {
+  const { results } = await env.DB.prepare("SELECT id, name, person_hash, box FROM sealed_notes WHERE token = ? ORDER BY id").bind(d.token).all<{ id: number; name: string; person_hash: string; box: string }>();
+  const open = d.opens_at <= now(), owner = person === d.owner_hash;
+  return {
+    question: d.question, opens_on: d.opens_on, opens_at: new Date(d.opens_at).toISOString(), open, owner, me: results.find((p) => p.person_hash === person)?.id ?? null,
+    people: results.map((p) => { const mine = p.person_hash === person; return { id: p.id, name: p.name, mine, can_remove: owner || mine, ...(open || mine ? { box: p.box } : {}) }; }),
+  };
+}
+
+// POST /api/sealed { me, check, name, question, opens_on, timezone, box, ref? }: a question, and the first answer to it. No account.
+async function createSealed(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "check", "name", "question", "opens_on", "timezone", "box", "ref"]);
+  const token = randomHex(8), person = await browserHash("sealed", token, body.me), name = friendName(body.name), box = sealedBox(body.box), question = optionalLine(body.question, "question", SEALED_QUESTION_MAX);
+  if (typeof body.check !== "string" || !/^[0-9a-f]{64}$/.test(body.check)) throw new HttpError(400, '"check" must be 64 hex characters made by the page.');
+  if (!question) throw new HttpError(400, '"question" is required.');
+  if (looksLikeLink(question)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  const on = offDay(body.opens_on, "opens_on"), [y, mo, day] = on.split("-").map(Number), at = now(), opens = zoned(y, mo, day, 0, 0, checkTimezone(body.timezone));
+  if (opens <= at) throw new HttpError(400, "Pick a day from tomorrow on.");
+  if (opens > at + 3 * 366 * DAY) throw new HttpError(400, "Pick a day in the next 3 years.");
+  await rateLimit(env, `sealed:ip:${ipKey(clientIp(req))}`, LIMITS.sealedLinksPerIp, "that's enough pages for today");
+  await rateLimit(env, "sealed:all", LIMITS.sealedLinksTotal, "too many pages were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sealed_links (token, question, opens_on, opens_at, owner_hash, check_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(token, question, on, opens, person, await sealedCheck(token, body.check), at),
+    env.DB.prepare("INSERT INTO sealed_notes (token, name, name_key, person_hash, box) VALUES (?, ?, ?, ?, ?)").bind(token, name, name.toLowerCase(), person, box),
+  ]);
+  await addToolCount(env, "sealed", "made", body.ref);
+  return json({ token, link: `${origin}/sealed/${token}` }, 201);
+}
+
+// POST /api/sealed/<token> { me, check, action?, ... }: look; add (yourself with a name and an answer, or a new answer in place of yours);
+// remove (yourself, or anyone if you made it); end (delete it all, if you made it). Nothing without the key's check.
+async function changeSealed(req: Request, env: Env, token: string): Promise<Response> {
+  const body = await readJson(req, ["me", "check", "action", "name", "box", "id", "ref"]), person = await browserHash("sealed", token, body.me), action = body.action;
+  if (action !== undefined && !["add", "remove", "end"].includes(action as string)) throw new HttpError(400, '"action" must be add, remove or end.');
+  const d = await sealedByToken(env, token);
+  if (!d) throw new HttpError(404, "That page doesn't exist any more.");
+  if ((await sealedCheck(token, body.check)) !== d.check_hash) throw new HttpError(403, "Part of the link is missing: the end of it, after the #, is the key.", {}, { code: "key_invalid" });
+  const view = async () => json(await sealedView(env, d, person), 200, { "cache-control": "no-store" });
+  if (action === undefined) return view();
+  await rateLimit(env, `sealedchange:ip:${ipKey(clientIp(req))}`, LIMITS.sealedChangesPerIp, "that's a lot of changes");
+  if (action === "end") {
+    if (person !== d.owner_hash) throw new HttpError(403, "Only whoever made this page can delete it, in the browser they made it in.");
+    await env.DB.batch(["sealed_notes", "sealed_links"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token = ?`).bind(token)));
+    return json({ ended: true });
+  }
+  if (action === "remove") {
+    if (!Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be a number from the page.');
+    const gone = await env.DB.prepare("DELETE FROM sealed_notes WHERE token = ? AND id = ? AND (person_hash = ? OR ?)").bind(token, body.id, person, person === d.owner_hash ? 1 : 0).run();
+    if (!gone.meta.changes && person !== d.owner_hash) throw new HttpError(403, "You can remove yourself. Whoever made the page can remove anyone.");
+    return view();
+  }
+
+  if (d.opens_at <= now()) throw new HttpError(409, "It's open now, so answers can't be added or changed.", {}, { code: "opened" });
+  const box = sealedBox(body.box);
+  if ((await env.DB.prepare("UPDATE sealed_notes SET box = ? WHERE token = ? AND person_hash = ?").bind(box, token, person).run()).meta.changes) return view();
+  const name = friendName(body.name);
+  try {
+    // The cap is checked inside the insert, so people arriving together can't get past it.
+    const added = await env.DB.prepare(`INSERT INTO sealed_notes (token, name, name_key, person_hash, box) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM sealed_notes WHERE token = ?1) < ${SEALED_MAX_PEOPLE}`)
+      .bind(token, name, name.toLowerCase(), person, box).run();
+    if (!added.meta.changes) throw new HttpError(409, `This page is full: ${SEALED_MAX_PEOPLE} people.`, {}, { code: "full" });
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) throw new HttpError(409, `There's already a ${name} here. If that's you, change your answer in the browser you wrote it in. If it's another ${name}, add a last initial.`, {}, { code: "name_taken" });
+    throw err;
+  }
+  const people = (await env.DB.prepare("SELECT COUNT(*) AS n FROM sealed_notes WHERE token = ?").bind(token).first<{ n: number }>())!.n;
+  if (person !== d.owner_hash) await addToolCount(env, "sealed", "joined", body.ref);
+  if (people === 3) await addToolCount(env, "sealed", "three", body.ref);
+  return view();
+}
+
+async function sweepSealed(env: Env): Promise<void> {
+  const before = now() - SEALED_KEEP;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sealed_notes WHERE token IN (SELECT token FROM sealed_links WHERE opens_at <= ?)").bind(before),
+    env.DB.prepare("DELETE FROM sealed_links WHERE opens_at <= ?").bind(before),
   ]);
 }
 
