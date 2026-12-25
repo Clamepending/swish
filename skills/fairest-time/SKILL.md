@@ -1,6 +1,6 @@
 ---
 name: fairest-time
-description: Find the fairest meeting time across time zones. Give each person's name and city, and get the least painful time for a call, meeting, game or hangout, what time it is for everyone, and who has it worst, plus a free link where the group takes turns. Use when friends, family, a remote team or an open source project are in different time zones and someone asks what time works for everyone, when to meet, how to be fair about late nights and early mornings, or whose turn it is to stay up. No account or sign-up. Not for converting one time to another zone, and not for reading calendars.
+description: Find the fairest meeting time across time zones, or the best time to call friends and family abroad. Give each person's name and city, and get the least painful time for a call, meeting, game or hangout, what time it is for everyone, and who has it worst, plus a free link where the group takes turns. Use when friends, family, a remote team or an open source project are in different time zones and someone asks what time works for everyone, when to meet or schedule an international call, how to handle a big time difference, how to be fair about late nights and early mornings, or whose turn it is to stay up. No account or sign-up. Not for converting one time to another zone, and not for reading calendars.
 compatibility: Needs to make HTTPS requests to swish.vibe-research.net (curl or similar). Without network access it falls back to a link the user opens.
 metadata:
   homepage: https://swish.vibe-research.net/fair

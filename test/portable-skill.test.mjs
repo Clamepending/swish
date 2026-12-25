@@ -25,6 +25,17 @@ test("find-a-time follows the Agent Skills format and depends on nothing but HTT
   }
 });
 
+// skills.sh finds a skill only when every word searched for is in its name or description, or starts a word there (checked December 24, 2026).
+// These are searches that had few results or none that fit.
+test("the skills have the words people search with", () => {
+  const words = (name) => `${name} ${readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8").match(/^description: (.+)$/m)[1]}`.toLowerCase().match(/[a-z0-9]+/g);
+  for (const [name, searches] of Object.entries({
+    "find-a-time": ["schedule with friends", "schedule group poll", "when is everyone free", "plan game night", "schedule game night", "schedule dnd session", "plan group trip", "plan a party", "friends availability", "doodle poll", "when2meet"],
+    "fairest-time": ["fair meeting time", "best time to call friends", "call family abroad", "call different time zones", "schedule call time zones", "meeting across time zones", "international call", "time difference call", "remote team meeting time"],
+    "shared-public-holidays": ["shared days off", "public holidays countries", "annual leave long weekend", "bank holiday trip", "family different countries"],
+  })) for (const q of searches) for (const w of q.split(" ")) assert.ok(words(name).some((x) => x.startsWith(w)), `${name}: "${w}" in "${q}"`);
+});
+
 test("find-a-time's browser fallback opens the link maker with the plan filled in", async () => {
   const url = new URL(skill.match(/`(https:\/\/\S+\/pick\?\S+)`/)[1]);
   assert.equal(url.origin, SITE);
