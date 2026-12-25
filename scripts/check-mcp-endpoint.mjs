@@ -51,6 +51,10 @@ export async function checkEndpoint(base, key = null) {
     check(as?.registration_endpoint && as?.client_id_metadata_document_supported === true,
       "clients can register (dynamic registration and client metadata documents)");
 
+    const menu = (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null)).data?.result?.tools ?? [];
+    check(menu.length > 1 && menu.at(-1).name === "sign_in" && menu.slice(0, -1).every((t) => t.securitySchemes?.[0]?.type === "noauth"),
+      "without a credential, tools/list is the open tools and sign_in", menu.map((t) => t.name).join(", "));
+
     if (key) {
       const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize",
         params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "endpoint-check", version: "1.0" } } }, key);

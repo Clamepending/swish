@@ -13,7 +13,7 @@ For the tools those don't reach, use the MCP Inspector (`npx @modelcontextprotoc
 
 **1. Connection.** Server URL: `https://swish.vibe-research.net/mcp`
 
-**2. Tools.** They load by themselves: 33, each with a title and safety labels. Nothing to fix.
+**2. Tools.** They load by themselves: 35, each with a title and safety labels. Nothing to fix.
 
 **3. Listing**
 

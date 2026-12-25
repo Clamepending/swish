@@ -17,6 +17,8 @@ group chat works at once; anything else asks the user to sign in (OAuth in the b
   `/swish:when`). `check_group_link` shows who can make it.
 - People in different time zones: `find_fairest_time` says what time is least bad, for whom, and whose turn is next. No sign-in.
 - "Who's up for something tonight?": `ask_tonight`. No sign-in. Its `your_link` is private: it shows the user who's in.
+- People in different countries: `find_shared_days_off` lists the 2027 public holidays they share. No sign-in.
+- A group that can't agree where to eat or what to watch: `make_decision_poll`. Everyone gets one veto. No sign-in.
 - "Find a time with Sam for dinner next week", "set up a call with Priya", "plan a hike with the group"
 - "Did anyone reply?", "anything on Swish?", "check my plans" → `get_home` first: it lists requests, unread
   messages and plans waiting on the user.

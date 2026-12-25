@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { BASE, PROD_BASE, STATS_BASE } from "./helpers.mjs";
 
 const PROBE = process.env.SWISH_TEST_PROBE_TOKEN;
-const rpc = (base, method, params, token) =>
+const rpc = (base, method, params, token, ua = "Claude-User") => // Claude gets the whole list before sign-in; the short menu is in short-menu.test.mjs
   fetch(`${base}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": ua, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) }),
   });
 const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "glama-like", version: "1" } };
 
-const OPEN = ["make_group_link", "check_group_link", "confirm_group_link", "ask_tonight", "find_fairest_time"]; // the tools that work with no account
+const OPEN = ["make_group_link", "check_group_link", "confirm_group_link", "ask_tonight", "find_fairest_time", "find_shared_days_off", "make_decision_poll"]; // the tools that work with no account
 test("no token: a checker can initialize and list all tools, and each tool says whether it needs sign-in", async () => {
   for (const base of [BASE, PROD_BASE]) {
     const init = await rpc(base, "initialize", INIT);
