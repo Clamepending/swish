@@ -25,7 +25,7 @@ export function fairShareText(v: Pick<FairView, "people" | "worst" | "start">, l
   return `The fairest time for us: ${listed([...some.map((p) => `${p.local} for ${p.name}`), ...(more ? [`${more} more`] : [])])}. ${v.worst ? `${v.worst.name} has it worst.` : "Nobody has it bad."} Not in it yet? ${link}`;
 }
 
-const styles = `
+export const styles = `
 main { max-width: 560px; }
 h1 { overflow-wrap: anywhere; }
 .f-head { font-size: 23px; font-weight: 600; line-height: 1.25; margin: 20px 0 4px; overflow-wrap: anywhere; }
@@ -56,7 +56,7 @@ details p { color: var(--muted); margin-top: 6px; }
 `;
 
 // A random code that marks this browser, so it can come back to a link, and the first name typed last time.
-const BROWSER_JS = `const $ = (id) => document.getElementById(id);
+export const BROWSER_JS = `const $ = (id) => document.getElementById(id);
 const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let me = kept("swish_fair");
@@ -226,7 +226,7 @@ export function fairMakerPage(origin: string, gone = false): string {
   <p class="muted">Next time it's Sam's turn, at 11 PM.</p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Already have a time? <a href="/at">Share it</a> so everyone sees it in their own time zone. Meeting in person? <a href="/days-off?ref=fair">See the 2027 days off you share</a>.</p>
+  <p style="margin-top:22px">Already have a time? <a href="/at">Share it</a> so everyone sees it in their own time zone. Meeting in person? <a href="/days-off?ref=fair">See the 2027 days off you share</a>. New Year apart? <a href="/midnight?ref=fair">See who gets there first</a>.</p>
   ${feedbackHtml("plan", "fair-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

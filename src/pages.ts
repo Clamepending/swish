@@ -38,6 +38,7 @@ const OG_ALT: Record<string, string> = {
   "og-free": "Paste the group chat and see when everyone is free.",
   "og-club": "The calendar that asks when you're meeting next.",
   "og-decide": "Can't agree? Say yes to what you like, and veto one if you must.",
+  "og-midnight": "Who gets to 2027 first? See when it's midnight for each of your friends.",
   "og-fair": "Who has it worst? The least painful time for friends in different time zones.",
   "og-try": "Try Swish in 30 seconds: no setup, no agent needed.",
 };
@@ -126,7 +127,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 
       ${linkMaker}
       <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
-        Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>. Friends abroad? <a href="/days-off?ref=home">See the 2027 days off you share</a>. Planning your leave? <a href="/time-off?ref=home">Get the most from it, together</a>, or <a href="/whos-off?ref=home">see who's off when</a>. What will 2027 bring? <a href="/sealed?ref=home">Seal everyone's predictions until New Year's Eve</a>.</p>
+        Friends in other time zones? <a href="/midnight?ref=home">See who gets to the new year first</a>. Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>. Friends abroad? <a href="/days-off?ref=home">See the 2027 days off you share</a>. Planning your leave? <a href="/time-off?ref=home">Get the most from it, together</a>, or <a href="/whos-off?ref=home">see who's off when</a>. What will 2027 bring? <a href="/sealed?ref=home">Seal everyone's predictions until New Year's Eve</a>.</p>
       <p class="label">Or ask your AI assistant</p>
       <ol class="steps">
         <li><div>Claude, ChatGPT, Cursor or another MCP app: add <code>${host}/mcp</code> as a connector.
