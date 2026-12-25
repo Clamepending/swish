@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/fair">Fairest time across time zones</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/fair">Fairest time across time zones</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -825,6 +825,9 @@ export function privacyPage(origin: string): string {
   <p class="note">On /days-off we keep counts only: how many browsers opened the front page, opened a page for a group of countries, made a poll and shared it, how many
     times an assistant asked for the same dates, and the tag on the address that brought them. We don't keep which countries. If you add the
     calendar, a random code in its address lets us count how many calendars there are, and how many are still in use after a week and a month. It's forgotten after 60 days without use. The poll it makes is a /decide link.</p>
+  <p class="note">On /time-off the country and the days of leave are only in the address of the page and in the link you send, which our server reads to work out the plan and
+    doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, made a poll and tapped a share button, how many times
+    an assistant asked, and the tag on the address that brought them.</p>
   <p class="note">A printed notice (/notice) is an ordinary group link that lasts until its last time has passed. The question, the place and who is asking are on the paper for
     anyone to read. Names and notes of people who answer go only to whoever made it. Counts stay: how many browsers opened the page, made a notice and printed it,
     the tag on the address that brought them, and how many times notices were scanned, typed in, scanned a third time and answered.</p>

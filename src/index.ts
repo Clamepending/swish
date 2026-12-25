@@ -29,9 +29,11 @@ import ogClub from "../assets/og-club.png";
 import ogFree from "../assets/og-free.png";
 import ogNotice from "../assets/og-notice.png";
 import ogDaysOff from "../assets/og-days-off.png";
+import ogTimeOff from "../assets/og-time-off.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
-import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath } from "./holidays";
+import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
+import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
@@ -175,7 +177,7 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
-  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice and /days-off, per client IP
+  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice, /days-off and /time-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
   clubChangesPerIp: [60, 60 * MINUTE], // picking, moving and ending, per client IP
@@ -307,7 +309,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -331,7 +333,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -394,6 +396,8 @@ const worker = {
         const off = url.pathname.match(/^\/days-off(?:\/([^/]{1,200}))?\/?$/);
         if (off?.[1]?.endsWith(".ics")) return daysOffFeed(env, url, off[1].slice(0, -4));
         if (off) return showDaysOff(url, origin, off[1]);
+        const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
+        if (time) return showTimeOff(url, origin, time[1]);
         if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
         const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
         if (notice) return await showNotice(req, env, origin, notice[1] === "n", notice[2]);
@@ -594,6 +598,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (tn && m === "POST") return tonightTap(req, env, tn[1]);
   if (m === "POST" && path === "/api/fair") return createFair(req, env, url.origin);
   if (m === "GET" && path === "/api/days-off") return answerDaysOff(req, env, url);
+  if (m === "GET" && path === "/api/time-off") return answerTimeOff(req, env, url);
   const fl = path.match(/^\/api\/fair\/([0-9a-f]{16})$/);
   if (fl && m === "POST") return changeFair(req, env, fl[1], url.origin);
   // One-tap "why not?" feedback from public pages: no account.
@@ -3812,7 +3817,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], timeoff: ["home", "plan", "invited", "both", "made", "shared"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -3865,6 +3870,46 @@ async function answerDaysOff(req: Request, env: Env, url: URL): Promise<Response
   const agent = req.headers.get("user-agent"), ref = checkRef(agent) || (fromChat.has(req) ? "mcp" : agent?.startsWith("shared-public-holidays-skill/") ? "skill" : "");
   await addToolCount(env, "daysoff", "asked", ref);
   return json(daysOffAnswer(url.origin, chosen, dayOf(now()), randomHex(4)));
+}
+
+// ---------- /time-off (src/time-off.ts) ----------
+
+// /time-off picks a country, and its form comes back as ?c=uk&days=15&like=best, which goes on to /time-off/uk?days=15&like=best. There, ask=1 is
+// the link one person sends, and with=us&their=10 is the other's answer. Wrong values fall back to something that works, and say so.
+function showTimeOff(url: URL, origin: string, given: string | undefined): Response {
+  const q = url.searchParams, tag = q.get("ref") ?? "", ref = /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(tag) ? tag : "", like = STYLES.find((s) => s === q.get("like")) ?? "best";
+  const headers = daysOffHeaders, html = (body: string, status = 200, hide = false) => new Response(body, { status, headers: { ...headers, ...(hide ? NOINDEX : {}) } });
+  const go = (path: string, status: number) => new Response(null, { status, headers: { location: `${origin}${path}`, "cache-control": "no-store" } });
+  const typed = q.get("days"), days = readDays(typed), wrongDays = `Leave can be 1 to ${LEAVE_MAX} days.`;
+  if (given === undefined) {
+    if (!q.has("c")) return html(timeOffHubPage(origin, "", ref));
+    const c = findCountry(q.get("c")!);
+    if (!c || !days) return html(timeOffHubPage(origin, c ? wrongDays : "Pick a country.", ref), 200, true);
+    return go(`/time-off/${c.slug}?days=${days}&like=${like}${ref ? `&ref=${ref}` : ""}`, 302);
+  }
+  const country = findCountry(given);
+  if (!country) return html(timeOffHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
+  if (url.pathname !== `/time-off/${country.slug}`) return go(`/time-off/${country.slug}${url.search}`, 301);
+  const other = q.has("with") ? findCountry(q.get("with")!) : undefined, theirs = readDays(q.get("their"));
+  const problem = typed !== null && !days ? wrongDays : q.has("with") && !other ? "Pick a country for them." : other && !theirs ? wrongDays : undefined;
+  const a: Ask = { me: { country, days: days ?? DEFAULT_DAYS }, like, ref, problem, ...(other && theirs ? { them: { country: other, days: theirs } } : { ask: q.get("ask") === "1" }) };
+  return html(timeOffPage(origin, a, dayOf(now())), 200, !!(a.them || a.ask));
+}
+
+// GET /api/time-off?country=uk&days=15&with_country=us&their_days=10&like=weeks: the same for an assistant. A count, not what was asked.
+async function answerTimeOff(req: Request, env: Env, url: URL): Promise<Response> {
+  await rateLimit(env, `daysoff:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "that's a lot of questions");
+  const q = url.searchParams, have = COUNTRIES.map((c) => c.short).join(", ");
+  const person = (country: string, days: string) => {
+    const typed = q.get(country) ?? "", c = findCountry(typed), n = readDays(q.get(days));
+    if (!c) throw new HttpError(400, `${typed ? `We don't have ${quote(typed.slice(0, 40))}. ` : ""}"${country}" can be: ${have}.`);
+    if (!n) throw new HttpError(400, `"${days}" is how many days of leave they can use, 1 to ${LEAVE_MAX}.`);
+    return { country: c, days: n };
+  };
+  const me = person("country", "days"), them = q.has("with_country") || q.has("their_days") ? person("with_country", "their_days") : undefined, like = STYLES.find((s) => s === (q.get("like") ?? "best"));
+  if (!like) throw new HttpError(400, `"like" can be best, weekends or weeks.`);
+  await addToolCount(env, "timeoff", "asked", checkRef(req.headers.get("user-agent")) || (fromChat.has(req) ? "mcp" : ""));
+  return json(timeOffAnswer(url.origin, { me, them, like }, dayOf(now())));
 }
 
 // GET /days-off/uk-and-us.ics?s=<random code>&ref=: what calendars fetch, again and again. The code only tells calendars apart. Counted when
