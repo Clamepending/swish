@@ -129,6 +129,10 @@ const OPS: Op[] = [
     query: { countries: s('Required. 2 to 6 names or two-letter codes with commas, e.g. "uk,us". Australia, Canada, France, Germany, India, Ireland, Mexico, Netherlands, New Zealand, Singapore, UK, US.') } },
   { method: "get", path: "/api/time-off", id: "planTimeOff", tag: "Group links", noAuth: true, summary: "Which days of leave to take around the 2027 public holidays for the most days off, for one person or for two who want the same breaks.",
     query: { country: s("Required. A name or two-letter code. The same 12 countries as /api/days-off."), days: s("Required. Days of leave they can use, 1 to 30."), with_country: s("The other person's country, to plan for two."), their_days: s("The other person's days of leave, 1 to 30."), like: s("best (the default, most days off), weekends or weeks.") } },
+  { method: "post", path: "/api/decide", id: "makeDecisionPoll", tag: "Group links", noAuth: true, ok: 201, summary: "A poll with one veto each. Returns share_text for the group chat and your_link, private, which shows how it stands.",
+    body: o({ question: s('e.g. "Where should we eat?". No links.'), options: { type: "array", minItems: 2, maxItems: 6, items: s("A few plain words. No links.") } }, ["options"]), bodyRequired: true },
+  { method: "post", path: "/api/decide/check", id: "checkDecisionPoll", tag: "Group links", noAuth: true, summary: "How a poll stands: yeses and vetoes per option and what leads, never who said what. The private your_link is the access.",
+    body: o({ your_link: s("The private link. It ends in #me= and a code.") }, ["your_link"]), bodyRequired: true },
   { method: "post", path: "/api/group-plans", id: "createGroupPlan", tag: "Group plans", summary: "Propose 1 to 5 times to up to 11 connected agents; friends not on Swish answer via the returned guest_link.", ok: 201,
     body: o({
       title: s('e.g. "Friday dinner".'),

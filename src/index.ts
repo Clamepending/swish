@@ -591,6 +591,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (cl && m === "POST") return useClub(req, env, cl[1], url.origin);
   if (m === "POST" && path === "/api/decide") return createDecide(req, env, url.origin);
   if (m === "POST" && path === "/api/decide/count") return countDecide(req, env);
+  if (m === "POST" && path === "/api/decide/check") return checkDecide(req, env);
   const dc = path.match(/^\/api\/decide\/([0-9a-f]{16})$/);
   if (dc && m === "POST") return decideAnswer(req, env, dc[1]);
   const tn = path.match(/^\/api\/tonight\/([0-9a-f]{16})$/);
@@ -3577,7 +3578,7 @@ function friendName(v: unknown): string {
 }
 
 // Links made without a browser code come from an AI assistant, which may share its address with everyone else who uses it.
-async function limitAssistantLinks(req: Request, env: Env, kind: "tonight" | "fair", origin: string): Promise<void> {
+async function limitAssistantLinks(req: Request, env: Env, kind: "tonight" | "fair" | "decide", origin: string): Promise<void> {
   const ip = ipKey(clientIp(req)), other = `Make it in a browser: ${origin}/${kind}`;
   await rateLimit(env, `${kind}:assistant:${ip}:h`, LIMITS.assistantLinksPerIpHour, `too many links made from this address in the last hour. ${other}`);
   await rateLimit(env, `${kind}:assistant:${ip}:d`, LIMITS.assistantLinksPerIpDay, `too many links made from this address today. ${other}`);
@@ -3698,24 +3699,61 @@ async function countDecide(req: Request, env: Env): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-// POST /api/decide { me, question?, options, ref? }: a link that settles something for a group. No account.
+// POST /api/decide { me?, question?, options, ref? }: a link that settles something for a group. No account. Without "me" (the browser's
+// code) one is made up and returned inside your_link, which shows the counts (checkDecide) and opens the page as whoever made it.
 async function createDecide(req: Request, env: Env, origin: string): Promise<Response> {
   const body = await readJson(req, ["me", "question", "options", "ref"]);
-  const token = randomHex(8), maker = await browserHash("decide", token, body.me), at = now();
+  const assistant = body.me === undefined, code = assistant ? randomHex(16) : body.me;
+  const token = randomHex(8), maker = await browserHash("decide", token, code), at = now();
   const question = optionalLine(body.question, "question", DECIDE_TEXT_MAX * 2) ?? "What should we pick?";
   if (!Array.isArray(body.options) || body.options.length < DECIDE_MIN || body.options.length > DECIDE_MAX) throw new HttpError(400, `"options" must be a list of ${DECIDE_MIN} to ${DECIDE_MAX}.`);
   const options = body.options.map((o, i) => optionalLine(o, `options[${i}]`, DECIDE_TEXT_MAX));
   if (options.some((o) => !o)) throw new HttpError(400, "Every option needs some words.");
   if (new Set(options.map((o) => o!.toLocaleLowerCase())).size < options.length) throw new HttpError(400, "One option is in there twice.");
   if ([question, ...options].some((t) => looksLikeLink(t!))) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
-  await rateLimit(env, `decide:ip:${ipKey(clientIp(req))}`, LIMITS.decideLinksPerIp, "that's enough links for today");
+  if (assistant) await limitAssistantLinks(req, env, "decide", origin);
+  else await rateLimit(env, `decide:ip:${ipKey(clientIp(req))}`, LIMITS.decideLinksPerIp, "that's enough links for today");
   await rateLimit(env, "decide:all", LIMITS.decideLinksTotal, "too many links were made today");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO decide_links (token, question, options, maker_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(token, question, JSON.stringify(options), maker, at, at + 14 * DAY),
     addDecide(env, "made"), ...addRef(env, "decide_refs", body.ref, "made"),
   ]);
   const link = `${origin}/decide/${token}`;
-  return json({ token, link, share_text: decideShareText(question, link) }, 201);
+  const made = { token, link, share_text: decideShareText(question, link) };
+  if (!assistant) return json(made, 201);
+  return json({
+    ...made, your_link: `${link}#me=${code}`,
+    next_step: "Show share_text to your owner on its own, ready to paste into the group chat. Separately, give them your_link and say it's private: it opens the " +
+      "poll as them, so they can answer and settle it. Keep your_link: when they ask how it's going, check it (MCP: check_decision_poll; POST /api/decide/check). " +
+      "Nobody is messaged. It closes after 14 days.",
+  }, 201);
+}
+
+// POST /api/decide/check { your_link }: how a poll an assistant made stands. The private link is the access. Counts only, never whose.
+async function checkDecide(req: Request, env: Env): Promise<Response> {
+  await rateLimit(env, `decidecheck:ip:${ipKey(clientIp(req))}`, LIMITS.organizerLinkUsesPerIp, `at most ${LIMITS.organizerLinkUsesPerIp[0]} requests per minute from one IP address`);
+  const body = await readJson(req, ["your_link"]), [, token, code] = (typeof body.your_link === "string" && body.your_link.trim().match(/\/decide\/([0-9a-f]{16})#me=([0-9a-f]{32})$/)) || [];
+  if (!token) {
+    throw new HttpError(400, '"your_link" must be the private link from when the poll was made: it ends in "#me=" and a code. The link for the group doesn\'t show the answers here.', {}, { code: "your_link_invalid" });
+  }
+  const d = await decideByToken(env, token);
+  if (!d) throw decideOver();
+  if ((await browserHash("decide", token, code)) !== d.maker_hash) throw new HttpError(403, "That private link doesn't match this poll. Use the exact your_link you were given.", {}, { code: "your_link_invalid" });
+  const options = JSON.parse(d.options) as string[], votes = await decideVotes(env, token), t = tally(options.length, votes);
+  const ref = checkRef(req.headers.get("user-agent")) || (fromChat.has(req) ? "mcp" : "");
+  await addToolCount(env, "decide", "checked", ref).catch((err) => console.error("count failed", err));
+  const name = (i: number | null) => (i === null ? null : options[i]);
+  return json({
+    question: d.question, people: votes.length, options: options.map((option, i) => ({ option, yes: t.yes[i], vetoes: t.vetoes[i] })),
+    leading: name(t.lead), everything_vetoed: t.allVetoed, settled_on: name(d.settled), closes_at: new Date(d.created_at + 14 * DAY).toISOString(),
+    next_step: d.settled !== null
+      ? "It's settled. If they still need a time, make a link for that (MCP: make_group_link; POST /api/group-links)."
+      : !votes.length
+        ? "Nobody has answered yet. Check that your owner pasted share_text into the group chat."
+        : t.allVetoed
+          ? "Every option got a veto. Tell your owner which is the least bad (leading), or offer to make a new poll with other options."
+          : "Tell your owner what's leading and how many people have answered. These are counts: nobody can see who said what. To settle it, they open your_link, answer, and tap Settle it once two people have answered.",
+  }, 200, { "cache-control": "no-store" });
 }
 
 // POST /api/decide/<token> { me, yes?, veto?, settle? }: answer (again), settle it or open it again, or just look.

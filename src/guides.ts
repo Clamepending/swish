@@ -836,7 +836,7 @@ export function privacyPage(origin: string): string {
     the last day it was used, not who you are. All of it is deleted when whoever runs it ends it, or within the hour after 120 days without a settled date. Counts stay: how many browsers
     opened it, clubs made, calendars that added one, polls asked, answered and settled, taps on the share buttons, and the tag on the address that brought people.</p>
   <p class="note">A "one veto each" link (/decide) keeps the question, the options and each answer, with no names. A random code in your
-    browser marks your answer, so you can change it. All of it is deleted within the hour after two weeks. Counts stay: how many browsers opened it,
+    browser marks your answer, so you can change it. If an AI assistant made the link, a private link shows the counts, never who said what. All of it is deleted within the hour after two weeks. Counts stay: how many browsers opened it, how often an assistant checked one,
     links made, answers, links settled and taps on the share buttons, and the tag on the address that brought people (like ?ref=footer).</p>
   <p class="note">A "who has it worst?" link (/fair) keeps first names, each person's time zone and how many turns they've taken. Everyone
     with the link sees the names and local times, not the time zones. You can remove yourself and anyone you added, and whoever made
