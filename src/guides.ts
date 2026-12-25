@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/fair">Fairest time across time zones</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -822,6 +822,8 @@ export function privacyPage(origin: string): string {
     made that day, how many of those by an AI assistant, and how many got a second person.</p>
   <p class="note">A chat you paste on /when-is-everyone-free is read by your browser and never sent to us. Counts stay: how many browsers opened the
     page, read a chat, made a poll and tapped a share button, and the tag on the address that brought people.</p>
+  <p class="note">On /days-off we keep counts only: how many browsers opened the front page, opened a page for a group of countries, made a poll and shared it, and the
+    tag on the address that brought them. We don't keep which countries. The poll it makes is a /decide link.</p>
   <p class="note">A printed notice (/notice) is an ordinary group link that lasts until its last time has passed. The question, the place and who is asking are on the paper for
     anyone to read. Names and notes of people who answer go only to whoever made it. Counts stay: how many browsers opened the page, made a notice and printed it,
     the tag on the address that brought them, and how many times notices were scanned, typed in, scanned a third time and answered.</p>

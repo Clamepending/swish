@@ -28,7 +28,10 @@ import ogDecide from "../assets/og-decide.png";
 import ogClub from "../assets/og-club.png";
 import ogFree from "../assets/og-free.png";
 import ogNotice from "../assets/og-notice.png";
+import ogDaysOff from "../assets/og-days-off.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
+import { daysOffHeaders, daysOffHubPage, daysOffPage, daysOffPaths } from "./days-off";
+import { COUNTRIES, MAX_COUNTRIES, pathFor, readPath } from "./holidays";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
 import { offerWalls, stepWall } from "./club-time";
@@ -172,7 +175,7 @@ const LIMITS = {
   tonightLinksPerIp: [10, DAY], // /tonight links made, per client IP
   tonightLinksTotal: [1000, DAY],
   tonightTapsPerIp: [60, 60 * MINUTE], // "I'm in" and "I can't after all", per client IP
-  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free and /notice, per client IP
+  toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice and /days-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
   clubChangesPerIp: [60, 60 * MINUTE], // picking, moving and ending, per client IP
@@ -299,7 +302,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-decide.png": ogDecide, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -323,7 +326,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url><url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -383,6 +386,8 @@ const worker = {
           return c ? new Response(clubPage(origin, c), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(clubMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
+        const off = url.pathname.match(/^\/days-off(?:\/([^/]{1,200}))?\/?$/);
+        if (off) return showDaysOff(url, origin, off[1]);
         if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
         const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
         if (notice) return await showNotice(req, env, origin, notice[1] === "n", notice[2]);
@@ -3757,7 +3762,7 @@ async function sweepDecide(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -3772,6 +3777,24 @@ async function countTool(req: Request, env: Env): Promise<Response> {
      ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1`,
   ).bind(dayOf(now()), tool, step, ref).run();
   return new Response(null, { status: 204 });
+}
+
+// ---------- /days-off (src/days-off.ts) ----------
+
+// /days-off picks countries, and its form comes back as ?c=uk&c=us, which goes on to the one address for that group: /days-off/uk-and-us.
+function showDaysOff(url: URL, origin: string, given: string | undefined): Response {
+  const ref = url.searchParams.get("ref") ?? "", kept = /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref) ? ref : "", query = kept ? `?ref=${kept}` : "";
+  const go = (path: string, status: number) => new Response(null, { status, headers: { location: `${origin}${path}${query}`, "cache-control": "no-store" } });
+  if (given === undefined) {
+    const asked = url.searchParams.getAll("c"), chosen = COUNTRIES.filter((c) => asked.includes(c.slug));
+    if (!asked.length) return new Response(daysOffHubPage(origin, [], "", kept), { headers: daysOffHeaders });
+    if (chosen.length >= 2 && chosen.length <= MAX_COUNTRIES) return go(pathFor(chosen), 302);
+    return new Response(daysOffHubPage(origin, chosen, chosen.length < 2 ? "Pick at least two countries." : `Pick up to ${MAX_COUNTRIES} countries.`, kept), { headers: { ...daysOffHeaders, ...NOINDEX } });
+  }
+  const chosen = readPath(given);
+  if (!chosen) return new Response(daysOffHubPage(origin, [], "We don't have that one. Pick the countries here."), { status: 404, headers: { ...daysOffHeaders, ...NOINDEX } });
+  if (url.pathname !== pathFor(chosen)) return go(pathFor(chosen), 301);
+  return new Response(daysOffPage(origin, chosen, dayOf(now())), { headers: { ...daysOffHeaders, ...(chosen.length > 2 ? NOINDEX : {}) } });
 }
 
 // ---------- /notice (src/notice.ts) ----------
