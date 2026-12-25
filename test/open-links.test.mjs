@@ -291,3 +291,19 @@ test("a club asks again once it has met, settles the best time itself, tries aga
   assert.equal((await fetch(`${LINKS_BASE}/club/${token}.ics`)).status, 404);
   assert.equal((await rows()).length, 0);
 });
+
+test("a /days-off calendar that's still fetched counts once at a week and once at a month, and is forgotten after 60 quiet days", async () => {
+  const code = Math.random().toString(16).slice(2, 10).padEnd(8, "0"), back = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const fetchIt = async () => assert.equal((await fetch(`${LINKS_BASE}/days-off/uk-and-us.ics?s=${code}`)).status, 200);
+  const counts = async () => { const t = (await stats()).tools.filter((r) => r.tool === "daysoff"); return ["calendar", "calendar_week", "calendar_month"].map((s) => t.find((r) => r.step === s)?.n ?? 0); };
+  const age = (first, last) => sql(`UPDATE daysoff_feeds SET first_day = '${back(first)}', last_day = '${back(last)}' WHERE feed = '${code}'`);
+  const start = await counts(), up = async () => (await counts()).map((n, i) => n - start[i]);
+  await fetchIt(); assert.deepEqual(await up(), [1, 0, 0]);
+  await age(6, 1); await fetchIt(); assert.deepEqual(await up(), [1, 0, 0]);
+  await age(8, 3); await fetchIt(); await fetchIt(); assert.deepEqual(await up(), [1, 1, 0]);
+  await age(9, 1); await fetchIt(); assert.deepEqual(await up(), [1, 1, 0], "the week is counted once");
+  await age(31, 3); await fetchIt(); await fetchIt(); assert.deepEqual(await up(), [1, 1, 1]);
+  await age(100, 61);
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.equal((await sql(`SELECT COUNT(*) AS n FROM daysoff_feeds WHERE feed = '${code}'`))[0].n, 0);
+});
