@@ -266,7 +266,7 @@ export function whosOffMakerPage(origin: string, gone = false): string {
   <p>Most people away: Aug 9 to 13 (Maya and Jo).</p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Not booked yet? <a href="/time-off?ref=whosoff">See which days get you the most time off</a>. Friends abroad? <a href="/days-off?ref=whosoff">See the public holidays you share</a>.</p>
+  <p style="margin-top:22px">Not booked yet? <a href="/time-off?ref=whosoff">See which days get you the most time off</a>. Friends abroad? <a href="/days-off?ref=whosoff">See the public holidays you share</a>. Same group, for fun: <a href="/sealed?ref=whosoff">seal your 2027 predictions until New Year's Eve</a>.</p>
   ${feedbackHtml("plan", "whosoff-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

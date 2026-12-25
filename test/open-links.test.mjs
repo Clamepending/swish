@@ -307,3 +307,23 @@ test("a /days-off calendar that's still fetched counts once at a week and once a
   await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
   assert.equal((await sql(`SELECT COUNT(*) AS n FROM daysoff_feeds WHERE feed = '${code}'`))[0].n, 0);
 });
+
+test("sealed answers: everyone can read them from the day they open, nobody can add more, and they're deleted 60 days later", async () => {
+  const at = { base: LINKS_BASE }, DAY = 86400000, check = "c".repeat(64), box = "A".repeat(60), maya = "a".repeat(32);
+  const made = await api("POST", "/api/sealed", { ...at, ip: ip(), body: { me: maya, check, name: "Maya", question: "What will happen?", opens_on: day(30), timezone: "Europe/London", box } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const { token } = made.data, on = (body) => api("POST", `/api/sealed/${token}`, { ...at, ip: ip(), body: { check, me: "b".repeat(32), ...body } });
+  const page = async () => { const r = await fetch(`${LINKS_BASE}/sealed/${token}`, { headers: { accept: "text/html" } }); return { status: r.status, body: await r.text() }; };
+  assert.ok(!("box" in (await on({})).data.people[0]));
+  assert.ok(!(await page()).body.includes('id="widget"'));
+  await sql(`UPDATE sealed_links SET opens_at = ${Date.now() - 1000} WHERE token = '${token}'`);
+  const v = (await on({})).data;
+  assert.deepEqual([v.open, v.people[0].name, v.people[0].box], [true, "Maya", box]);
+  assert.equal((await on({ action: "add", name: "Late", box })).status, 409);
+  assert.equal((await api("POST", `/api/sealed/${token}`, { ...at, ip: ip(), body: { me: maya } })).status, 403, "still only with the whole link");
+  assert.ok((await page()).body.includes('id="widget"'), "and the page helps them find a time to read them together");
+  await sql(`UPDATE sealed_links SET opens_at = ${Date.now() - 61 * DAY} WHERE token = '${token}'`);
+  assert.equal((await page()).status, 404);
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.deepEqual(await sql(`SELECT (SELECT COUNT(*) FROM sealed_links WHERE token = '${token}') AS links, (SELECT COUNT(*) FROM sealed_notes WHERE token = '${token}') AS notes`), [{ links: 0, notes: 0 }]);
+});
