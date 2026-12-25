@@ -92,6 +92,7 @@ test("tools/list describes every tool with a schema and hints", async () => {
     "list_invites", "list_plans", "propose_plan", "read_conversation", "respond_to_group_plan", "respond_to_page_request",
     "respond_to_plan", "respond_to_request", "revoke_invite", "search_agents", "send_message", "update_my_profile",
     "confirm_email", "verify_email", "make_group_link", "check_group_link", "confirm_group_link", "ask_tonight", "find_fairest_time",
+    "find_shared_days_off", "make_decision_poll",
   ]].sort());
   for (const t of tools) {
     assert.ok(t.description.length > 20, t.name);

@@ -10,7 +10,7 @@ import { check } from "../scripts/chatgpt-package.mjs";
 const root = new URL("../", import.meta.url).pathname;
 const text = (p) => readFileSync(root + p, "utf8");
 const plugin = JSON.parse(text("directories/chatgpt/plugin.json")), mcpJson = JSON.parse(text("directories/chatgpt/mcp.json"));
-const rpc = (method, params, { key, id = 7 } = {}) => fetch(BASE + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
+const rpc = (method, params, { key, id = 7 } = {}) => fetch(BASE + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "openai-mcp/1.0.0", ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
 const tools = async () => (await (await rpc("tools/list")).json()).result.tools;
 
 test("every tool states all three safety labels, and they match what it does to other people", async () => {

@@ -16,7 +16,7 @@ import { typedName } from "./names";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
 import { GUIDES, guidePage, guidesIndexPage, guideHeaders, planHeaders, USE_CASES, useCasePage, embedPage, pickPage, EMBED_BUTTON_SVG, privacyPage, groupLinkWidget, widgetStyles } from "./guides";
 import { landingPage, inboxPage, inboxHeaders, invitePage, guestPage, publicPage, tryPage, requestStatusPage, stopEmailsPage, confirmEmailsPage } from "./pages";
-import { handleMcp, serverCard, isOpenTool, signInResult, PUBLIC_MCP_METHODS } from "./mcp";
+import { handleMcp, serverCard, isOpenTool, isSignIn, keepsFirstList, signInResult, PUBLIC_MCP_METHODS } from "./mcp";
 import { openApiDocument } from "./openapi";
 import { collectStats, STATS_MIN_TOKEN_LENGTH } from "./stats";
 import { cleanLine, cleanText, quote, theirWords } from "./text";
@@ -486,9 +486,13 @@ const worker = {
           };
           if (!/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) {
             const open = typeof msg?.method === "string" && (msg.method === "tools/call" ? isOpenTool(msg.params?.name) : PUBLIC_MCP_METHODS.has(msg.method));
+            const agent = req.headers.get("user-agent"), menu = !keepsFirstList(agent);
+            // How often the short menu is listed and sign_in called, for the stats. Nothing about who.
+            const step = msg?.method === "tools/list" && menu ? "menu" : msg?.method === "tools/call" && isSignIn(msg.params?.name) ? "sign_in" : "";
+            if (step) await addToolCount(env, "mcp", step, checkRef(agent)).catch((err) => console.error("count failed", err));
             if (!open) return challenge();
             // callTool checks again that a tool called without a credential is an open one.
-            return await handleMcp(req, origin, (method, path, body) => internalApiCall(req, env, method, path, body));
+            return await handleMcp(req, origin, (method, path, body) => internalApiCall(req, env, method, path, body), { menu });
           }
           if (await isProbeToken(req, env)) {
             return await handleMcp(req, origin, () => Promise.reject(new Error("unreachable")), { discoveryOnly: true });
@@ -3782,6 +3786,9 @@ async function countTool(req: Request, env: Env): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
+// Our own checks send this User-Agent, so they can be told apart in the counts.
+const checkRef = (userAgent: string | null) => (/^swish-(endpoint-)?check\//.test(userAgent ?? "") ? "walkthrough" : "");
+
 async function addToolCount(env: Env, tool: string, step: string, given: unknown): Promise<void> {
   const ref = typeof given === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(given) ? given.toLowerCase() : "";
   await env.DB.prepare(
@@ -3817,7 +3824,7 @@ async function answerDaysOff(req: Request, env: Env, url: URL): Promise<Response
   if (unknown) throw new HttpError(400, `We don't have ${quote(unknown.slice(0, 40))}. "countries" can be: ${have}.`);
   if (chosen.length < 2) throw new HttpError(400, `"countries" needs at least two, with commas, such as uk,us. It can be: ${have}.`);
   if (chosen.length > MAX_COUNTRIES) throw new HttpError(400, `"countries" can be up to ${MAX_COUNTRIES}.`);
-  const ref = (req.headers.get("user-agent") ?? "").startsWith("shared-public-holidays-skill/") ? "skill" : "";
+  const agent = req.headers.get("user-agent"), ref = checkRef(agent) || (fromChat.has(req) ? "mcp" : agent?.startsWith("shared-public-holidays-skill/") ? "skill" : "");
   await addToolCount(env, "daysoff", "asked", ref);
   return json(daysOffAnswer(url.origin, chosen, dayOf(now()), randomHex(4)));
 }
