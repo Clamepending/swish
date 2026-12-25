@@ -6,6 +6,7 @@ import { footer, head, ldJson, planHeaders } from "./guides";
 import { breaks, COUNTRIES, MAX_COUNTRIES, pathFor, sharedDays, type Break, type Country } from "./holidays";
 import { DECIDE_MAX, DECIDE_TEXT_MAX } from "./decide";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
+import { icsText } from "./play";
 
 const and = (l: string[]) => (l.length < 3 ? l.join(" and ") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const fmt = (o: Intl.DateTimeFormatOptions) => (d: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...o }).format(Date.parse(d));
@@ -100,16 +101,46 @@ function leaveText(cs: Country[], b: Break): string {
 // What the poll says: the dates, and the length when there's room for it.
 const optionText = (b: Break) => `${span(b)} (${b.days} days)`.slice(0, DECIDE_TEXT_MAX);
 
-// The best three that leave a month to plan, or the best three there are.
-function best(cs: Country[], found: Break[], today: string): Break[] {
+// The best few that leave a month to plan, or the best there are.
+function best(cs: Country[], found: Break[], today: string, many = 3): Break[] {
   const worth = (b: Break) => b.days - b.leave.reduce((x, y) => x + y, 0) / cs.length;
   const month = new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10), later = found.filter((b) => b.start > month);
-  return (later.length < 2 ? [...found] : later).sort((a, b) => worth(b) - worth(a)).slice(0, 3);
+  return (later.length < 2 ? [...found] : later).sort((a, b) => worth(b) - worth(a)).slice(0, many);
 }
 const from = (today: string) => new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10);
 
+// /days-off/uk-and-us.ics: the days for a calendar that keeps fetching. The shared days, the best breaks of the year, and six weeks before each
+// one (from January 4) a day to ask the others, with that break ticked on the page. It doesn't depend on today, so entries never move or vanish.
+const CHECKED = "20261224T000000Z", CALENDAR_BREAKS = 5, ASK_AHEAD = 42, FIRST_ASK = "2027-01-04";
+export function daysOffIcs(origin: string, cs: Country[]): string[] {
+  const path = pathFor(cs), page = `${origin}${path}?ref=calendar`, who = and(cs.map((c) => c.name)), name = `Days off: ${and(cs.map((c) => c.short))}`;
+  const move = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), plain = (d: string) => d.replace(/-/g, "");
+  const top = best(cs, breaks(cs, "2027-01-01").short, "2027-01-01", CALENDAR_BREAKS), shared = sharedDays(cs);
+  const holidays = (a: string, b: string) => cs.map((c) => { const l = c.days.filter((d) => d.date >= a && d.date <= b).map((d) => `${d.name} (${md(d.date)}${d.note ? `, ${d.note}` : ""})`); return `${c.short}: ${l.length ? l.join(", ") : "no public holiday"}.`; });
+  const range = (b: Break) => `${md(b.start)} to ${b.start.slice(0, 7) === b.end.slice(0, 7) ? Number(b.end.slice(8)) : md(b.end)}`;
+  const entry = (kind: string, start: string, end: string, summary: string, text: string[], url: string, of = start) => ({ start, lines: [
+    "BEGIN:VEVENT", `UID:daysoff-${path.slice(10)}-${kind}-${of}@swish.vibe-research.net`, `DTSTAMP:${CHECKED}`, `DTSTART;VALUE=DATE:${plain(start)}`, `DTEND;VALUE=DATE:${plain(move(end, 1))}`,
+    "TRANSP:TRANSPARENT", `SUMMARY:${icsText(summary)}`, `DESCRIPTION:${[...text, url].map(icsText).join("\\n")}`, `URL:${url}`, "END:VEVENT"] });
+  return [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Swish//Days off//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `NAME:${icsText(name)}`, `X-WR-CALNAME:${icsText(name)}`,
+    "REFRESH-INTERVAL;VALUE=DURATION:P1D", "X-PUBLISHED-TTL:P1D",
+    ...[
+      ...shared.filter((d) => !top.some((b) => b.start <= d.date && d.date <= b.end)).map((d) =>
+        entry("day", d.date, d.date, `Day off in ${who}${new Set(d.names).size === 1 ? `: ${d.names[0]}` : ""}`, [...holidays(d.date, d.date), "Every day off you share:"], page)),
+      ...top.flatMap((b) => {
+        const free = b.leave.every((n) => n === 0), at = `${page}#${b.start}`, early = move(b.start, -ASK_AHEAD), ask = early < FIRST_ASK ? FIRST_ASK : early;
+        return [
+          entry("break", b.start, b.end, free ? `Long weekend for ${who}: no leave needed` : `${b.days} days off for ${who} (${leaveText(cs, b)})`, [...holidays(b.start, b.end), "Ask your employer before you book. All the dates:"], at),
+          entry("ask", ask, ask, `Ask the others: ${range(b)} off together?`, [`${b.days} days off, ${leaveText(cs, b)}.`, "Make a poll for the group, no account needed:"], at, b.start),
+        ];
+      }),
+    ].sort((a, b) => (a.start < b.start ? -1 : 1)).flatMap((e) => e.lines),
+    "END:VCALENDAR",
+  ];
+}
+
 // GET /api/days-off: the same answer for an assistant. Only what's still to come.
-export function daysOffAnswer(origin: string, cs: Country[], today: string) {
+export function daysOffAnswer(origin: string, cs: Country[], today: string, feed: string) {
   const every = sharedDays(cs), shared = every.filter((d) => d.date >= today), found = breaks(cs, from(today)), who = and(cs.map((c) => c.name)), path = `${origin}${pathFor(cs)}`;
   const each = <T>(l: T[]) => Object.fromEntries(cs.map((c, i) => [c.short, l[i]]));
   const out = (l: Break[]) => l.map(({ start, end, days, leave }) => ({ start, end, days, leave_days: each(leave) }));
@@ -124,6 +155,7 @@ export function daysOffAnswer(origin: string, cs: Country[], today: string) {
     longer_breaks: out(found.weeks),
     share_text: [first, ...(top.length ? ["Breaks that could work for all of us:", ...top.map((b) => `- ${span(b)} (${b.days} days, ${leaveText(cs, b)})`)] : []), `See them all, or start a poll: ${path}?ref=shared`].join("\n"),
     page: `${path}?ref=assistant`,
+    calendar: `${path}.ics?s=${feed}&ref=assistant`,
   };
 }
 
@@ -137,13 +169,13 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
   const next = free.length ? ` You all get a long weekend without taking leave on ${and(free.map((b) => `${md(b.start)} to ${md(b.end)}`))}.`
     : found.short.length ? " Every long weekend takes a day or two of leave from someone." : "";
   const all = [...new Set(cs.flatMap((c) => c.days.map((d) => d.date)))].sort();
-  const row = (b: Break, tick: boolean) => `<li><label class="b"><input type="checkbox" data-option="${escapeHtml(optionText(b))}"${tick ? " checked" : ""}><span>${escapeHtml(span(b))}<small>${b.days} days off, ${escapeHtml(leaveText(cs, b))}</small></span></label></li>`;
+  const row = (b: Break, tick: boolean) => `<li><label class="b"><input type="checkbox" data-start="${b.start}" data-option="${escapeHtml(optionText(b))}"${tick ? " checked" : ""}><span>${escapeHtml(span(b))}<small>${b.days} days off, ${escapeHtml(leaveText(cs, b))}</small></span></label></li>`;
   const faq: [string, string][] = [
     [`How many public holidays do ${who} share in 2027?`, answer],
     ["Does everyone really get these days off?", `Not always. ${cs.map((c) => `${cap(c.name)}: ${c.about}`).join(" ")}`],
     ["How is the leave worked out?", "We assume everyone has Saturdays and Sundays off, then count the working days in between that aren't a public holiday in that country."],
   ];
-  const others = pair;
+  const others = pair, webcal = `${origin}${path}.ics`.replace(/^https?:/, "webcal:");
   return `${head(origin, path, `${shorts}: shared public holidays and long weekends in 2027 \u00b7 Swish`, `${answer} See every long weekend that works for both, and how much leave each side needs.`.replace("both", pair ? "both" : "everyone").replace("each side", pair ? "each side" : "each of you").slice(0, 300),
     `${pair ? "" : `<meta name="robots" content="noindex">\n`}${ldJson({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) })}
 <style>${styles}</style>`, "og-days-off")}
@@ -163,6 +195,10 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
     <p class="hint" id="c-text"></p>
     <div class="c-row"><button class="c-btn primary" id="c-native" hidden>Share\u2026</button><a class="c-btn" id="c-wa" target="_blank" rel="noopener">WhatsApp</a><a class="c-btn" id="c-sms">Messages</a><button class="c-btn" id="c-copy">Copy</button><a class="c-btn" id="c-open">Answer it yourself</a></div>
   </div>` : "<p>There are no more shared breaks left in 2027.</p>"}
+  <h2 id="calendar">Put these in your calendar</h2>
+  <p>A calendar with the days off you share, the five best breaks with the leave each of you needs, and a note about six weeks before each one: time to ask the others.</p>
+  <div class="c-row"><a class="c-btn" id="k-apple" href="${escapeHtml(webcal)}">Apple Calendar</a><a class="c-btn" id="k-google" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}">Google Calendar</a><a class="c-btn" id="k-outlook" target="_blank" rel="noopener" href="https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(origin + path + ".ics")}&amp;name=${encodeURIComponent(`Days off: ${shorts}`)}">Outlook</a><button class="c-btn" id="k-copy" hidden>Copy the address</button></div>
+  <p class="hint">Google Calendar: do this on a computer. Its phone app can't add a calendar like this one, but shows it once it's there. Anything else that takes a calendar address: <a href="${path}.ics">the calendar itself</a>. Dates are for 2027.</p>
   <h2>Every public holiday, side by side</h2>
   <div class="t-wrap"><table><thead><tr><th>2027</th>${cs.map((c) => `<th>${escapeHtml(c.short)}</th>`).join("")}</tr></thead><tbody>
   ${all.map((date) => `<tr><td>${short(date)}</td>${cs.map((c) => { const d = c.days.find((x) => x.date === date); return `<td>${d ? escapeHtml(d.name) + (d.note ? `<small>${escapeHtml(d.note)}</small>` : "") : ""}</td>`; }).join("")}</tr>`).join("\n  ")}
@@ -182,6 +218,23 @@ ${COUNT_JS}
 ${SHARE_LINKS_JS}
 const $ = (id) => document.getElementById(id), MAX = ${DECIDE_MAX}, make = $("c-make");
 count("pair");
+// Each calendar's address has a random code of its own, so calendars can be counted without knowing whose they are.
+const ICS = ${JSON.stringify(`${origin}${path}.ics`)}, NAME = ${JSON.stringify(`Days off: ${shorts}`)}, tag = /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(ref || "") ? "&ref=" + ref : "";
+const code = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const K = "swish_daysoff_feed:" + location.pathname;
+let feed = null;
+try { feed = localStorage.getItem(K); } catch (e) {}
+if (!/^[0-9a-f]{8}$/.test(feed || "")) { feed = code(); try { localStorage.setItem(K, feed); } catch (e) {} }
+const address = ICS + "?s=" + feed + tag, webcal = address.replace(/^https?:/, "webcal:");
+$("k-apple").href = webcal;
+$("k-google").href = "https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(webcal);
+$("k-outlook").href = "https://outlook.live.com/calendar/0/addfromweb?url=" + encodeURIComponent(address) + "&name=" + encodeURIComponent(NAME);
+$(/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "k-apple" : "k-google").classList.add("primary");
+$("k-copy").hidden = false;
+$("k-copy").onclick = async () => { const own = ICS + "?s=" + code() + tag; try { await navigator.clipboard.writeText(own); $("k-copy").textContent = "Copied"; } catch (e) { prompt("Copy this address:", own); } };
+// An entry in the calendar points at its break: /days-off/uk-and-us#2027-05-29.
+const wanted = /^#2027-\\d\\d-\\d\\d$/.test(location.hash) && document.querySelector('[data-start="' + location.hash.slice(1) + '"]');
+if (wanted) { wanted.checked = true; wanted.closest("li").scrollIntoView({ block: "center" }); }
 if (!make) return;
 make.hidden = false;
 const ticks = () => [...document.querySelectorAll("[data-option]")].filter((x) => x.checked);

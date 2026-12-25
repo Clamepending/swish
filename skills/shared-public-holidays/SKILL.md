@@ -36,6 +36,7 @@ You get back, from today to the end of 2027:
 - `longer_breaks`: the same for 9 to 12 days.
 - `countries`: what each list covers (`about`) and its source. Some holidays are only for part of a country.
 - `share_text`: a message for the group chat, with a link.
+- `calendar`: an address to subscribe to in any calendar app, with these days and a reminder to ask the others about six weeks before each of the best breaks.
 - `page`: the same answer for the user to open. There they tick the breaks they like and get a poll for the group.
 
 ## 3. Answer
@@ -43,7 +44,8 @@ You get back, from today to the end of 2027:
 1. The shared days, or that there are none.
 2. The two or three breaks that fit what they asked, with the leave each side needs. If they gave a season or a length, go by that.
 3. Anything in `notes` or `about` that matters to them, such as a holiday that Scotland or some employers don't have.
-4. `page`, and `share_text`, unchanged, in a code block if they want to ask the others.
+4. If they want to keep track of the dates, `calendar`. They add it themselves, by address or from `page`.
+5. `page`, and `share_text`, unchanged, in a code block if they want to ask the others.
 
 Leave is worked out for people who have Saturdays and Sundays off. Nobody is messaged. Only the user sends the link.
 

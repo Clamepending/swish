@@ -30,7 +30,7 @@ import ogFree from "../assets/og-free.png";
 import ogNotice from "../assets/og-notice.png";
 import ogDaysOff from "../assets/og-days-off.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
-import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffPage, daysOffPaths } from "./days-off";
+import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
 import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath } from "./holidays";
 import { NOTICE_CLIENT, NOTICE_MAX_GUESTS, noticeMakerPage, noticeSheetPage } from "./notice";
 import { CLUB_CLIENT, CLUB_LENGTH, CLUB_STEPS, CLUB_WHAT_MAX, clubIcs, clubMakerPage, clubPage, type Club, type ClubDate } from "./club";
@@ -387,6 +387,7 @@ const worker = {
             : new Response(clubMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const off = url.pathname.match(/^\/days-off(?:\/([^/]{1,200}))?\/?$/);
+        if (off?.[1]?.endsWith(".ics")) return daysOffFeed(env, url, off[1].slice(0, -4));
         if (off) return showDaysOff(url, origin, off[1]);
         if (/^\/notice\/?$/.test(url.pathname)) return new Response(noticeMakerPage(origin), { headers: planHeaders });
         const notice = url.pathname.match(/^\/(notice|n)\/([^/]{1,60})\/?$/);
@@ -504,7 +505,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([sweepTonight(env), sweepDecide(env), sweepFair(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -3772,13 +3773,17 @@ async function countTool(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `toolcount:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "that's a lot of visits");
   const body = await readJson(req, ["tool", "step", "ref"]), tool = Object.keys(TOOL_STEPS).find((t) => t === body.tool), step = tool && TOOL_STEPS[tool].find((s) => s === body.step);
   if (!tool || !step) throw new HttpError(400, `"tool" must be one of: ${Object.keys(TOOL_STEPS).join(", ")}, and "step" one of its steps.`);
-  const ref = typeof body.ref === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(body.ref) ? body.ref.toLowerCase() : "";
+  await addToolCount(env, tool, step, body.ref);
+  return new Response(null, { status: 204 });
+}
+
+async function addToolCount(env: Env, tool: string, step: string, given: unknown): Promise<void> {
+  const ref = typeof given === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(given) ? given.toLowerCase() : "";
   await env.DB.prepare(
     `INSERT INTO tool_counts (day, tool, step, ref, n)
      SELECT ?1, ?2, ?3, CASE WHEN ?4 = '' OR EXISTS (SELECT 1 FROM tool_counts WHERE day = ?1 AND ref = ?4) OR (SELECT COUNT(DISTINCT ref) FROM tool_counts WHERE day = ?1) < 200 THEN ?4 ELSE '' END, 1 WHERE true
      ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1`,
   ).bind(dayOf(now()), tool, step, ref).run();
-  return new Response(null, { status: 204 });
 }
 
 // ---------- /days-off (src/days-off.ts) ----------
@@ -3808,8 +3813,27 @@ async function answerDaysOff(req: Request, env: Env, url: URL): Promise<Response
   if (chosen.length < 2) throw new HttpError(400, `"countries" needs at least two, with commas, such as uk,us. It can be: ${have}.`);
   if (chosen.length > MAX_COUNTRIES) throw new HttpError(400, `"countries" can be up to ${MAX_COUNTRIES}.`);
   const ref = (req.headers.get("user-agent") ?? "").startsWith("shared-public-holidays-skill/") ? "skill" : "";
-  await env.DB.prepare("INSERT INTO tool_counts (day, tool, step, ref, n) VALUES (?, 'daysoff', 'asked', ?, 1) ON CONFLICT (day, tool, step, ref) DO UPDATE SET n = n + 1").bind(dayOf(now()), ref).run();
-  return json(daysOffAnswer(url.origin, chosen, dayOf(now())));
+  await addToolCount(env, "daysoff", "asked", ref);
+  return json(daysOffAnswer(url.origin, chosen, dayOf(now()), randomHex(4)));
+}
+
+// GET /days-off/uk-and-us.ics?s=<random code>&ref=: what calendars fetch, again and again. The code only tells calendars apart. Counted when
+// it's first fetched, and when it's still fetched a week and a month later. Past the daily limit the calendar works, uncounted.
+async function daysOffFeed(env: Env, url: URL, given: string): Promise<Response> {
+  const chosen = readPath(given), feed = url.searchParams.get("s"), ref = url.searchParams.get("ref"), today = dayOf(now());
+  if (!chosen) return new Response("We don't have a calendar for that.\n", { status: 404, headers: NOINDEX });
+  if (feed && /^[0-9a-f]{8}$/.test(feed)) {
+    const known = await env.DB.prepare("SELECT first_day, last_day FROM daysoff_feeds WHERE feed = ?").bind(feed).first<{ first_day: string; last_day: string }>();
+    if (!known) {
+      const added = await env.DB.prepare("INSERT INTO daysoff_feeds (feed, first_day, last_day) SELECT ?1, ?2, ?2 WHERE (SELECT COUNT(*) FROM daysoff_feeds WHERE first_day = ?2) < 2000 ON CONFLICT DO NOTHING").bind(feed, today).run();
+      if (added.meta.changes) await addToolCount(env, "daysoff", "calendar", ref);
+    } else if (known.last_day !== today) {
+      const moved = await env.DB.prepare("UPDATE daysoff_feeds SET last_day = ?1 WHERE feed = ?2 AND last_day = ?3").bind(today, feed, known.last_day).run();
+      const age = (d: string) => (Date.parse(d) - Date.parse(known.first_day)) / DAY;
+      if (moved.meta.changes) for (const [step, days] of [["calendar_week", 7], ["calendar_month", 30]] as const) if (age(known.last_day) < days && age(today) >= days) await addToolCount(env, "daysoff", step, ref);
+    }
+  }
+  return new Response(daysOffIcs(url.origin, chosen).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-cache", ...NOINDEX } });
 }
 
 // ---------- /notice (src/notice.ts) ----------

@@ -164,7 +164,7 @@ test("the shared-public-holidays skill: valid, searchable by what people type, a
   assert.match(opts, /-A "shared-public-holidays-skill\/1\.0"/);
   const r = await ask(u.search);
   assert.equal(r.status, 200);
-  for (const field of ["shared_days", "long_weekends", "longer_breaks", "leave_days", "countries", "share_text", "page"]) assert.ok(skill.includes("`" + field + "`"), field);
+  for (const field of ["shared_days", "long_weekends", "longer_breaks", "leave_days", "countries", "share_text", "page", "calendar"]) assert.ok(skill.includes("`" + field + "`"), field);
 });
 
 test("the guide and the privacy page mention it", async () => {
@@ -172,3 +172,63 @@ test("the guide and the privacy page mention it", async () => {
   assert.ok(guide.slice(0, guide.indexOf("## What to do first")).includes("/api/days-off?countries="));
   assert.match((await get("/privacy")).body.replace(/\s+/g, " "), /how many times an assistant asked/);
 });
+
+// /days-off/<countries>.ics: the shared days in the calendar people already open.
+const ics = async (path, base = BASE) => {
+  const r = await fetch(base + path, { redirect: "manual", headers: { "cf-connecting-ip": ip() } }), raw = await r.text(), lines = raw.replace(/\r\n[ \t]/g, "").split("\r\n");
+  const events = raw.replace(/\r\n[ \t]/g, "").split("BEGIN:VEVENT\r\n").slice(1).map((e) => Object.fromEntries(e.split("\r\n").filter((l) => l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")), l.slice(l.indexOf(":") + 1)])));
+  return { status: r.status, headers: r.headers, raw, lines, events };
+};
+const day = (e, k = "DTSTART") => e[`${k};VALUE=DATE`];
+
+test("the calendar: shared days, the best breaks with the leave, and a day to ask six weeks before each", async () => {
+  const c = await ics("/days-off/uk-and-us.ics");
+  assert.equal(c.status, 200);
+  assert.match(c.headers.get("content-type"), /^text\/calendar/); assert.match(c.headers.get("x-robots-tag"), /noindex/);
+  assert.equal(c.lines[0], "BEGIN:VCALENDAR"); assert.equal(c.lines.at(-2), "END:VCALENDAR");
+  assert.ok(c.raw.split("\r\n").every((l) => Buffer.byteLength(l) <= 75), "folded");
+  assert.ok(c.lines.includes("X-WR-CALNAME:Days off: UK and US"));
+  const kind = (k) => c.events.filter((e) => e.UID.includes(`-${k}-`));
+  assert.ok(kind("break").length >= 3 && kind("break").length <= 5 && c.events.length <= 14, "not a flood");
+  assert.equal(kind("ask").length, kind("break").length);
+  const may = kind("break").find((e) => day(e) === "20270529");
+  assert.deepEqual([day(may, "DTEND"), may.SUMMARY], ["20270601", "Long weekend for the UK and the US: no leave needed"], "the end is the day after, as calendars want");
+  const easter = kind("break").find((e) => day(e) === "20270326");
+  assert.equal(easter.SUMMARY, "4 days off for the UK and the US (leave: UK none\\, US 2 days)");
+  const ask = kind("ask").find((e) => day(e) === "20270417");
+  assert.equal(ask.SUMMARY, "Ask the others: May 29 to 31 off together?");
+  assert.ok(ask.URL.endsWith("/days-off/uk-and-us?ref=calendar#2027-05-29") && ask.DESCRIPTION.includes(ask.URL));
+  assert.deepEqual(kind("day").map((e) => [day(e), e.SUMMARY]), [["20270101", "Day off in the UK and the US: New Year's Day"]], "May 31 is already in a break");
+  for (const e of c.events) { assert.equal(e.TRANSP, "TRANSPARENT"); assert.match(e.DTSTAMP, /^\d{8}T\d{6}Z$/); }
+  assert.equal(new Set(c.events.map((e) => e.UID)).size, c.events.length);
+  assert.ok(!c.raw.includes("\u2014"));
+  assert.equal((await ics("/days-off/uk-and-us.ics")).raw, c.raw, "the same every time, so nothing jumps around in the calendar");
+});
+
+test("every group has a calendar, either order works, and a wrong one says so", async () => {
+  assert.equal((await ics("/days-off/us-uk.ics?s=zz")).raw, (await ics("/days-off/uk-and-us.ics")).raw);
+  assert.ok((await ics("/days-off/france-and-germany-and-uk-and-us.ics")).events.length > 5);
+  assert.ok((await ics("/days-off/india-and-us.ics")).events.length > 4, "even with no shared holiday");
+  const nz = (await ics("/days-off/australia-and-new-zealand.ics")).events;
+  assert.ok(nz.some((e) => e.UID.includes("-ask-2027-02-06@") && day(e) === "20270104"), "six weeks before Waitangi Day is still 2026, when nobody has the calendar yet");
+  assert.ok(nz.every((e) => day(e) >= "20270101"));
+  assert.equal((await ics("/days-off/uk-and-mars.ics")).status, 404);
+  assert.equal((await ics("/days-off/uk.ics")).status, 404);
+});
+
+test("the page offers the calendar, and ticks the break a calendar entry points to", async () => {
+  const { body } = await get("/days-off/uk-and-us");
+  for (const s of ["Put these in your calendar", 'href="/days-off/uk-and-us.ics"', "calendar.google.com/calendar/render?cid=", 'data-start="2027-05-29"']) assert.ok(body.includes(s), s);
+  assert.match((await get("/privacy")).body.replace(/\s+/g, " "), /random code in its address/);
+  assert.match((await ask("?countries=uk,us")).data.calendar, /\/days-off\/uk-and-us\.ics\?s=[0-9a-f]{8}&ref=assistant$/);
+});
+
+test("a calendar is counted once, by where it came from", () => countingAlone(async () => {
+  const stats = async () => Object.fromEntries((await api("GET", "/api/admin/stats", { base: STATS_BASE, ip: ip(), headers: { authorization: `Bearer ${process.env.SWISH_TEST_STATS_TOKEN}` } })).data.tools.filter((r) => r.tool === "daysoff" && r.step === "calendar").map((r) => [r.ref, r.n]));
+  const before = await stats(), up = (now, ref) => (now[ref] ?? 0) - (before[ref] ?? 0), s = () => Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+  const mine = s();
+  for (const q of [`?s=${mine}&ref=ytqr`, `?s=${mine}&ref=ytqr`, `?s=${s()}`, "", "?s=nonsense"]) assert.equal((await ics(`/days-off/uk-and-us.ics${q}`, STATS_BASE)).status, 200, q);
+  assert.equal((await api("POST", "/api/count", { base: STATS_BASE, ip: ip(), body: { tool: "daysoff", step: "calendar" } })).status, 400);
+  const now = await stats();
+  assert.deepEqual([up(now, "ytqr"), up(now, "")], [1, 1]);
+}));
