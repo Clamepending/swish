@@ -3,7 +3,7 @@
 // checked on December 24, 2026 (Hong Kong, the Philippines and South Africa on December 26) against the source named with it. To add a year, check every list again: moon-dated holidays move.
 export type Holiday = { date: string; name: string; note?: string };
 // "sunday": calendars there start the week on Sunday.
-export type Country = { slug: string; name: string; short: string; sunday?: true; about: string; source: [string, string]; days: Holiday[] };
+export type Country = { slug: string; name: string; short: string; sunday?: true; own?: string; about: string; source: [string, string]; days: Holiday[] };
 
 const list = (text: string): Holiday[] => text.trim().split("\n").map((l) => { const [d, name, note] = l.trim().split(" | "); return { date: `2027-${d}`, name, ...(note ? { note } : {}) }; });
 
@@ -224,6 +224,17 @@ export function readPath(given: string): Country[] | null {
   if (!new RegExp(`^(?:${one})(?:-(?:and-)?(?:${one}))+$`).test(given)) return null;
   const slugs = given.match(new RegExp(one, "g"))!, found = COUNTRIES.filter((c) => slugs.includes(c.slug));
   return found.length === slugs.length && found.length >= 2 && found.length <= MAX_COUNTRIES ? found : null;
+}
+
+// The holidays somebody's employer really gives, from an address: "not" is days to leave out and "also" days of their own, as 0415.0616. The
+// result has "own", those two in one fixed order for the next address. A weekend, a day that's a holiday anyway, and nonsense are left out.
+export function ownList(c: Country, not: string | null, also: string | null): Country {
+  const read = (s: string | null) => [...new Set((s ?? "").slice(0, 200).split("."))].filter((d) => /^\d{4}$/.test(d)).sort(), full = (d: string) => `2027-${d.slice(0, 2)}-${d.slice(2)}`;
+  const out = read(not).filter((d) => c.days.some((x) => x.date === full(d)));
+  const more = read(also).filter((d) => { const t = Date.parse(full(d)); return !Number.isNaN(t) && iso(t) === full(d) && !weekend(t) && !c.days.some((x) => x.date === full(d)); }).slice(0, 10);
+  if (!out.length && !more.length) return c;
+  const days = [...c.days.filter((x) => !out.some((d) => full(d) === x.date)), ...more.map((d) => ({ date: full(d), name: "Your own day" }))].sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { ...c, days, own: [out.length ? `not=${out.join(".")}` : "", more.length ? `also=${more.join(".")}` : ""].filter(Boolean).join("&") };
 }
 
 // What an assistant might write for a country, besides its slug and names. Scotland and Northern Ireland have other holidays, so they aren't here.

@@ -56,7 +56,7 @@ import ogSealed from "../assets/og-sealed.png";
 import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
-import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
+import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
@@ -4269,7 +4269,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "list", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4350,20 +4350,27 @@ function showTimeOff(url: URL, origin: string, given: string | undefined): Respo
     if (!q.has("c")) return html(timeOffHubPage(origin, "", ref));
     const c = findCountry(q.get("c")!);
     if (!c || !days) return html(timeOffHubPage(origin, c ? wrongDays : "Pick a country.", ref), 200, true);
-    return go(`/time-off/${c.slug}?days=${days}&like=${like}${ref ? `&ref=${ref}` : ""}`, 302);
+    const own = ownList(c, q.get("not"), q.get("also")).own;
+    return go(`/time-off/${c.slug}?days=${days}&like=${like}${own ? `&${own}` : ""}${ref ? `&ref=${ref}` : ""}`, 302);
   }
-  const country = findCountry(given);
+  const known = findCountry(given), country = known && ownList(known, q.get("not"), q.get("also"));
   if (!country) return html(timeOffHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
   if (url.pathname !== `/time-off/${country.slug}`) return go(`/time-off/${country.slug}${url.search}`, 301);
+  // The form that changes the list sends the holidays still ticked, and dates.
+  if (q.has("list")) {
+    const has = q.getAll("has"), mmdd = (d: string) => d.slice(5).replace("-", ""), not = known.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()) && !has.includes(mmdd(d.date))).map((d) => mmdd(d.date));
+    const own = ownList(known, not.join("."), q.getAll("day").filter((d) => d.startsWith("2027-")).map(mmdd).join(".")).own;
+    return go(`/time-off/${known.slug}?days=${days ?? DEFAULT_DAYS}&like=${like}${own ? `&${own}` : ""}${ref ? `&ref=${ref}` : ""}`, 302);
+  }
   const other = q.has("with") ? findCountry(q.get("with")!) : undefined, theirs = readDays(q.get("their"));
   const problem = typed !== null && !days ? wrongDays : q.has("with") && !other ? "Pick a country for them." : other && !theirs ? wrongDays : undefined;
-  const a: Ask = { me: { country, days: days ?? DEFAULT_DAYS }, like, ref, problem, ...(other && theirs ? { them: { country: other, days: theirs } } : { ask: q.get("ask") === "1" }) };
+  const a: Ask = { me: { country, days: days ?? DEFAULT_DAYS }, like, ref, problem, ...(other && theirs ? { them: { country: other.slug === country.slug ? country : other, days: theirs } } : { ask: q.get("ask") === "1" }) };
   return html(timeOffPage(origin, a, dayOf(now())), 200, !!(a.them || a.ask));
 }
 
 // GET /time-off/uk.png?days=15&like=best: the plan as a picture to post. With wide=1, the shape link previews want.
 async function leavePicture(url: URL, given: string): Promise<Response> {
-  const q = url.searchParams, country = COUNTRIES.find((c) => c.slug === given), like = STYLES.find((s) => s === q.get("like")) ?? "best";
+  const q = url.searchParams, known = COUNTRIES.find((c) => c.slug === given), country = known && ownList(known, q.get("not"), q.get("also")), like = STYLES.find((s) => s === q.get("like")) ?? "best";
   const plan = country && planLeave([{ country, days: readDays(q.get("days")) ?? DEFAULT_DAYS }], fromDay(dayOf(now())), like);
   if (!country || !plan?.breaks.length) return new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
   return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
@@ -4374,7 +4381,7 @@ async function leavePicture(url: URL, given: string): Promise<Response> {
 async function showCalendar(req: Request, env: Env, url: URL, origin: string, given: string | undefined, kind?: "pdf" | "svg"): Promise<Response> {
   const page = (body: string, status = 200, hide = false) => new Response(body, { status, headers: { ...daysOffHeaders, ...(hide ? NOINDEX : {}) } });
   if (given === undefined) return page(calendarHubPage(origin));
-  const c = findCountry(given), leave = readDays(url.searchParams.get("days")), from = fromDay(dayOf(now()));
+  const known = findCountry(given), c = known && ownList(known, url.searchParams.get("not"), url.searchParams.get("also")), leave = readDays(url.searchParams.get("days")), from = fromDay(dayOf(now()));
   if (!c) return kind ? new Response("There's no calendar here.\n", { status: 404, headers: NOINDEX }) : page(calendarHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
   if (given !== c.slug) return new Response(null, { status: 301, headers: { location: `${origin}/calendar-2027/${c.slug}${kind ? `.${kind}` : ""}${url.search}` } });
   if (!kind) return page(calendarPage(origin, c, leave, from));

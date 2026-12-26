@@ -25,7 +25,8 @@ const cellOf = (c: Country, date: string): [number, number] => {
 // Every day off around a public holiday: in the breaks, and in the long weekends that take no leave. It's how others count, so it compares.
 export const totalOff = (p: Pick<Plan, "free" | "off">) => p.free.reduce((n, b) => n + b.days, p.off);
 const WORD: Record<string, string> = { us: "PTO", canada: "vacation" };
-export const planTitle = (c: Country, p: Plan) => `${days(p.used[0])} of ${WORD[c.slug] ?? "leave"}, ${totalOff(p)} days off`;
+// In India a day of leave is "a leave".
+export const planTitle = (c: Country, p: Plan) => `${c.slug === "india" ? (p.used[0] === 1 ? "1 leave" : `${p.used[0]} leaves`) : `${days(p.used[0])} of ${WORD[c.slug] ?? "leave"}`}, ${totalOff(p)} days off`;
 
 export function yearDrawer({ width, wrap, paint }: Painter) {
   const tall = (c: Country, plan: Plan): Promise<Uint8Array> => paint(1080, 1440, RAMPS, ({ W, small, medium, large, box, line }) => {
