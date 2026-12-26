@@ -207,6 +207,21 @@ export const COUNTRIES: Country[] = [
       12-16 | Day of Reconciliation
       12-25 | Christmas Day
       12-27 | Day of Goodwill, moved from Sunday`) },
+  { slug: "turkey", name: "Turkey", short: "Turkey", source: ["Diyanet, the state's religious authority", "https://vakithesaplama.diyanet.gov.tr/icerik.php?icerik=159"],
+    about: "Every full day of holiday in the law. The afternoons of March 8 and October 28 are off too, so half a day of leave can be enough there. Holidays on a weekend aren't moved.",
+    days: list(`01-01 | New Year's Day
+      03-09 | Eid al-Fitr
+      03-10 | Second day of Eid al-Fitr
+      03-11 | Third day of Eid al-Fitr
+      04-23 | National Sovereignty and Children's Day
+      05-01 | Labour Day
+      05-16 | Eid al-Adha
+      05-17 | Second day of Eid al-Adha
+      05-18 | Third day of Eid al-Adha
+      05-19 | Eid al-Adha and Youth and Sports Day
+      07-15 | Democracy and National Unity Day
+      08-30 | Victory Day
+      10-29 | Republic Day`) },
   { slug: "uk", name: "the UK", short: "UK", source: ["GOV.UK", "https://www.gov.uk/bank-holidays"],
     about: "England and Wales. Scotland has January 4, August 2 and November 30 instead of Easter Monday and August 30. Northern Ireland also has March 17 and July 12.",
     days: list(`01-01 | New Year's Day
@@ -279,7 +294,7 @@ export function bestOptional(c: Country, days: number, from: string, like: Style
 const ALSO: Record<string, string[]> = {
   australia: ["au", "aus"], canada: ["ca", "can"], france: ["fr", "fra"], germany: ["de", "deu", "deutschland"], india: ["in", "ind"], ireland: ["ie", "irl", "republic of ireland"],
   mexico: ["mx", "mex", "méxico"], netherlands: ["nl", "nld", "holland"], "new-zealand": ["nz", "nzl"], singapore: ["sg", "sgp"], "hong-kong": ["hk", "hkg"], philippines: ["ph", "phl"], "south-africa": ["za", "zaf", "rsa"], uk: ["gb", "gbr", "united kingdom", "great britain", "britain", "england", "wales"],
-  us: ["usa", "united states", "united states of america", "america"],
+  turkey: ["tr", "tur", "t\u00fcrkiye", "turkiye"], us: ["usa", "united states", "united states of america", "america"],
 };
 export function findCountry(given: string): Country | undefined {
   const t = given.trim().toLowerCase().replace(/^the /, "");

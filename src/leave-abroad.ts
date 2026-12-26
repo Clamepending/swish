@@ -1,4 +1,4 @@
-// The leave planner in French (/conges-2027) and German (/brueckentage-2027): days of leave and a region in, the best breaks and a picture out.
+// The leave planner in French (/conges-2027), German (/brueckentage-2027) and Turkish (/izin-2027): days of leave and a region in, the best breaks and a picture out.
 // The words are in src/leave-words.ts. Like /time-off, everything is in the address, and it works without a script.
 import { countJs, from, styles } from "./days-off";
 import { head } from "./guides";
@@ -33,7 +33,7 @@ export function abroadPage(origin: string, l: Language, q: URLSearchParams, toda
   ${typed !== null && readDays(typed) === null ? `<p role="alert"><b>${escapeHtml(t.wrong(LEAVE_MAX))}</b></p>` : ""}
   <form class="f" action="${l.path}" method="get">
     <label for="f-days">${escapeHtml(t.howMany)}</label><input id="f-days" name="days" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" required value="${days}">
-    <label for="f-land">${escapeHtml(t.where)}</label><select id="f-land" name="land">${places}</select>
+    ${l.regions.length > 1 ? `<label for="f-land">${escapeHtml(t.where)}</label><select id="f-land" name="land">${places}</select>` : ""}
     <fieldset class="c-pick"><legend>${escapeHtml(t.like)}</legend>${Object.entries(t.likes).map(([v, w]) => `<label><input type="radio" name="like" value="${v}"${v === like ? " checked" : ""}>${escapeHtml(w)}</label>`).join("")}</fieldset>${ref ? `<input type="hidden" name="ref" value="${escapeHtml(ref)}">` : ""}
     <button class="c-btn primary">${escapeHtml(t.button)}</button>
   </form>

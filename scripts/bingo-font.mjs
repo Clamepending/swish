@@ -5,7 +5,7 @@ import { deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(process.env.PW ?? import.meta.url)("playwright-core");
-const chars = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") + "\u2019\u2018\u201c\u201d\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u00e7\u00e8\u00e9\u00ea\u00eb\u00ec\u00ed\u00ee\u00ef\u00f1\u00f2\u00f3\u00f4\u00f5\u00f6\u00f8\u00f9\u00fa\u00fb\u00fc\u00df\u00c0\u00c1\u00c4\u00c5\u00c7\u00c9\u00d3\u00d6\u00d8\u00dc\u00a3\u20ac\u00bf\u00a1";
+const chars = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") + "\u2019\u2018\u201c\u201d\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u00e7\u00e8\u00e9\u00ea\u00eb\u00ec\u00ed\u00ee\u00ef\u00f1\u00f2\u00f3\u00f4\u00f5\u00f6\u00f8\u00f9\u00fa\u00fb\u00fc\u00df\u00c0\u00c1\u00c4\u00c5\u00c7\u00c9\u00d3\u00d6\u00d8\u00dc\u00a3\u20ac\u00bf\u00a1\u0131\u0130\u011f\u011e\u015f\u015e";
 const browser = await chromium.launch({ executablePath: process.env.CHROME }), page = await browser.newPage();
 const draw = (size, weight) => page.evaluate(async ([chars, size, weight]) => {
   const font = `${weight} ${size}px Geist`; await document.fonts.load(font);
