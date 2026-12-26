@@ -876,7 +876,7 @@ export function privacyPage(origin: string): string {
     Counts stay: how many browsers opened the front page, typed names, took a copy, opened a team's page and tapped a share button, how many schedules were made, how many people changed one, how many got a third person, how many calendars added one,
     and the tag on the address that brought them.</p>
   <p class="note">If you open a page from a search engine or an AI assistant, your browser usually says which site you came from. We add one to a count of that site's name and which tool you opened, and nothing else: not what you searched for, and not who you are.
-    We also count pages that search engines' crawlers read.
+    We also count pages that search engines' crawlers read, and pages an AI assistant opens to answer someone: the assistant's name and which tool, never who asked or what.
     When you go from one of our pages to another, the counts say which page you came from.</p>
   <p class="note">A "who gets to the new year first?" link (/midnight) is the same kind of link as /fair below, and what's said there holds here too. Everyone with the link sees when it's midnight for each person.
     Counts stay: how many browsers opened the front page and a link, shared it, sent someone a wish and saved the calendar file, how many links were made, how many people joined, how many got a third person, and the tag on the address that brought them.</p>
