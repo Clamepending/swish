@@ -1,3 +1,4 @@
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 export const styles = `
 :root { --bg: #fff; --text: #111; --muted: #8a8a8a; --line: #ececec; --soft: #f5f5f5; color-scheme: light dark; }
@@ -858,8 +859,9 @@ function signedIn(agent) {
   $("s4").hidden = false;
 }
 // Campaign tag from /try?ref=<tag>, kept for this tab so it survives a reload. Bad tags are dropped, not sent.
+${CAME_FROM_JS}
 const ref = (() => {
-  let r = new URLSearchParams(location.search).get("ref");
+  let r = cameFrom();
   try { if (r) sessionStorage.setItem("swish_ref", r); else r = sessionStorage.getItem("swish_ref"); } catch (e) {}
   return r && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r) ? r : null;
 })();

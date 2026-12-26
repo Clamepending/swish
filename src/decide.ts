@@ -3,6 +3,7 @@
 //
 // Nobody sees how it stands until they've answered, and nobody ever sees who said what: the server sends counts only (decideView in
 // index.ts). Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, groupLinkWidget, head, ldJson, widgetStyles } from "./guides";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
@@ -66,7 +67,8 @@ async function call(path, body) {
   if (!r.ok) { const e = new Error(d.error || "Something went wrong. Try again."); e.status = r.status; throw e; }
   return d;
 }
-const ref = new URLSearchParams(location.search).get("ref") || undefined;
+${CAME_FROM_JS}
+const ref = cameFrom();
 function count(step, key) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_decide_" + key;
   if (kept(k) === today) return;

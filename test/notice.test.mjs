@@ -34,7 +34,7 @@ test("the page can be found, its script parses, and it says who sees what", asyn
   assert.equal((await fetch(BASE + "/og-notice.png")).headers.get("content-type"), "image/png");
   assert.ok((await get("/sitemap.xml")).body.includes("/notice</loc>"));
   assert.match((await get("/privacy")).body, /printed notice \(\/notice\)/);
-  assert.ok((await get("/")).body.includes("/notice?ref=home"));
+  assert.ok((await get("/")).body.includes('href="/notice"'));
 });
 
 test("the sheet: the question, the times, a code that is the group link, and a short address to type", async () => {

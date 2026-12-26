@@ -104,7 +104,7 @@ test("the pages: found by search, linked from others, and safe with odd words", 
   assert.match(hub.body, /<link rel="canonical" href="[^"]+\/sealed">/);
   assert.ok(!hub.body.includes("\u2014") && !/noindex/.test(hub.body) && /og-sealed\.png/.test(hub.body));
   assert.ok((await get("/sitemap.xml")).body.includes("/sealed</loc>"));
-  for (const [path, ref] of [["/", "home"], ["/whos-off", "whosoff"], ["/decide", "decide"]]) assert.ok((await get(path)).body.includes(`/sealed?ref=${ref}`), path);
+  for (const path of ["/", "/whos-off", "/decide"]) assert.ok((await get(path)).body.includes('href="/sealed"'), path);
   assert.equal((await fetch(BASE + "/og-sealed.png")).headers.get("content-type"), "image/png");
   assert.match((await get("/privacy")).body, /\/sealed/);
   const s = await make({ question: '</script><img src=x onerror="alert(1)">?' }), r = await get(`/sealed/${s.token}`);

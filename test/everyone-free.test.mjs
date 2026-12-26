@@ -19,7 +19,7 @@ test("the page works in the browser, can be found, and says the chat isn't sent"
   assert.equal((await fetch(BASE + "/og-free.png")).headers.get("content-type"), "image/png");
   assert.ok((await page("/sitemap.xml")).includes("/when-is-everyone-free</loc>"));
   assert.match(await page("/privacy"), /when-is-everyone-free is read by your browser/);
-  assert.ok((await page("/")).includes("/when-is-everyone-free?ref=home"));
+  assert.ok((await page("/")).includes('href="/when-is-everyone-free"'));
 });
 
 test("counts: steps and sources, and nothing else", async () => {

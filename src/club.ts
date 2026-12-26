@@ -4,6 +4,7 @@
 //
 // Calendars fetch on their own schedule, some once a day or less, so nothing here may promise that an entry shows up at once.
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson } from "./guides";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
@@ -73,7 +74,8 @@ async function call(path, body) {
   if (!r.ok) { const e = new Error(d.error || "Something went wrong. Try again."); e.status = r.status; throw e; }
   return d;
 }
-const ref = new URLSearchParams(location.search).get("ref") || undefined;
+${CAME_FROM_JS}
+const ref = cameFrom();
 function count(step, key) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_club_" + key;
   if (kept(k) === today) return;

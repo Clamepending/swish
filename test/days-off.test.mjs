@@ -94,7 +94,7 @@ test("the front page finds the pair without a script, and every pair can be craw
   assert.equal((await get("/days-off/uk-and-mars")).status, 404);
   const three = await get("/days-off/germany-and-uk-and-us");
   assert.equal(three.status, 200); assert.match(three.body, /noindex/);
-  assert.ok((await get("/")).body.includes("/days-off?ref=home"));
+  assert.ok((await get("/")).body.includes('href="/days-off"'));
   assert.equal((await fetch(BASE + "/og-days-off.png")).headers.get("content-type"), "image/png");
 });
 

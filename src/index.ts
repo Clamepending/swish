@@ -19,6 +19,7 @@ import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
 import { typedName } from "./names";
 import { arrival } from "./arrivals";
+import { cleanLinks } from "./clean-links";
 import { snackText, type SnackSlot } from "./snack-text";
 import { SNACKS_BRINGING_MAX, SNACKS_MAX_SLOTS, SNACKS_NOTE_MAX, SNACKS_TITLE_MAX, snacksIcs, snacksMakerPage, snacksPage, type SnackLink, type SnacksView } from "./snacks";
 import { answeredExpiry, clientName, LINK_UNANSWERED_DAYS, ipKey, looksLikeLink, organizerLink, parseOrganizerLink, readTimes, unansweredExpiry } from "./group-links";
@@ -612,7 +613,8 @@ const worker = {
     await handleWhenEmail(message, whenEmailDeps(env, origin, bindings.WHEN_EMAIL));
   },
 } satisfies ExportedHandler<Env>;
-// Pages opened from a search engine or an assistant, and pages a search engine's crawler read, are counted (src/arrivals.ts).
+// Every page goes out through here. Those opened from a search engine or an assistant, and those a search engine's crawler read, are counted
+// (src/arrivals.ts). Those a search engine may index get clean links (src/clean-links.ts).
 export default {
   ...worker,
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -620,6 +622,7 @@ export default {
     if (req.method === "GET" && res.status === 200 && (res.headers.get("content-type") ?? "").startsWith("text/html")) {
       const from = arrival({ path: new URL(req.url).pathname, referer: req.headers.get("referer"), agent: req.headers.get("user-agent") ?? "", category: req.cf?.verifiedBotCategory });
       if (from) ctx.waitUntil(addToolCount(env, "found", from.step, from.ref).catch((err) => console.error(err)));
+      if (!/noindex/.test(res.headers.get("x-robots-tag") ?? "")) return new Response(cleanLinks(await res.text()), res);
     }
     return res;
   },

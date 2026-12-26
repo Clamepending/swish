@@ -1,6 +1,7 @@
 // /when-is-everyone-free: paste the group chat, see who can do which day, and turn the best days into a poll. The chat is read in the
 // browser (read-chat.ts) and never sent: the server gets a count that a chat was read, and later the poll, if they make one.
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, groupLinkWidget, head, ldJson, widgetStyles } from "./guides";
 import { escapeHtml } from "./pages";
@@ -68,7 +69,8 @@ export function everyoneFreePage(origin: string): string {
 (() => {
 ${READ_CHAT_JS}
 const $ = (id) => document.getElementById(id), EXAMPLE = ${JSON.stringify(EXAMPLE)};
-const ref = new URLSearchParams(location.search).get("ref") || undefined;
+${CAME_FROM_JS}
+const ref = cameFrom();
 function count(step) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_paste_" + step;
   try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (e) {}
