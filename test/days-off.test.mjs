@@ -13,7 +13,7 @@ let n = 0;
 const ip = () => `10.97.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
 
 test("the dates: real, in order, and on the weekdays the law puts them", () => {
-  assert.equal(COUNTRIES.length, 15);
+  assert.equal(COUNTRIES.length, 16);
   for (const c of COUNTRIES) {
     const dates = c.days.map((d) => d.date);
     assert.deepEqual(dates, [...new Set(dates)].sort(), c.slug);
@@ -33,7 +33,10 @@ test("the dates: real, in order, and on the weekdays the law puts them", () => {
   has("philippines", "Maundy Thursday", "2027-03-25"); has("philippines", "National Heroes Day", "2027-08-30"); has("philippines", "Labor Day", "2027-05-01");
   assert.ok(!by("philippines").days.some((d) => /Eid|EDSA/.test(d.name)) && /Eid/.test(by("philippines").about), "dates that aren't set yet are left out, and the page says so");
   has("hong-kong", "Ching Ming", "2027-04-05"); has("hong-kong", "The first weekday after Christmas", "2027-12-27");
-  for (const [slug, n] of [["south-africa", 12], ["philippines", 18], ["hong-kong", 17]]) assert.equal(by(slug).days.length, n, `${slug}: as many as its list has`);
+  // Diyanet's list. May 19 is both the last day of the feast and Youth and Sports Day. The afternoons of March 8 and October 28 are half days, so they aren't counted.
+  has("turkey", "Eid al-Fitr", "2027-03-09"); has("turkey", "Republic Day", "2027-10-29"); assert.match(by("turkey").days.find((d) => d.date === "2027-05-19").name, /Youth and Sports Day/);
+  assert.ok(!by("turkey").days.some((d) => ["2027-03-08", "2027-10-28"].includes(d.date)) && /afternoons? of March 8 and October 28/.test(by("turkey").about));
+  for (const [slug, n] of [["turkey", 13], ["south-africa", 12], ["philippines", 18], ["hong-kong", 17]]) assert.equal(by(slug).days.length, n, `${slug}: as many as its list has`);
   for (const [slug, re] of [["uk", /bank holiday/], ["ireland", /holiday$/], ["mexico", /Constitution|Juárez|Revolution/]]) for (const d of by(slug).days) if (re.test(d.name)) assert.equal(dow(d.date), 1, `${slug} ${d.name}`);
 });
 
@@ -70,7 +73,7 @@ test("addresses: one per group, in one order", () => {
   assert.deepEqual(readPath("new-zealand-and-germany")?.map((c) => c.slug), ["germany", "new-zealand"]);
   for (const typed of ["uk-us", "us-uk", "us-and-uk"]) assert.equal(pathFor(readPath(typed)), "/days-off/uk-and-us", typed);
   assert.equal(pathFor(readPath("south-africa-hong-kong")), "/days-off/hong-kong-and-south-africa");
-  for (const [said, slug] of [["PH", "philippines"], ["the Philippines", "philippines"], ["RSA", "south-africa"], ["za", "south-africa"], ["HK", "hong-kong"]]) assert.equal(findCountry(said)?.slug, slug, said);
+  for (const [said, slug] of [["T\u00fcrkiye", "turkey"], ["TR", "turkey"], ["PH", "philippines"], ["the Philippines", "philippines"], ["RSA", "south-africa"], ["za", "south-africa"], ["HK", "hong-kong"]]) assert.equal(findCountry(said)?.slug, slug, said);
   assert.deepEqual(readPath("us-new-zealand-uk")?.map((c) => c.slug), ["new-zealand", "uk", "us"]);
   for (const bad of ["uk-", "uk-us-", "uk-usa", "uk", "uk-and-uk", "uk-and-mars", "", "uk-and-us-and-india-and-france-and-germany-and-mexico-and-canada"]) assert.equal(readPath(bad), null, bad);
 });
@@ -91,7 +94,7 @@ test("the front page finds the pair without a script, and every pair can be craw
   const hub = await get("/days-off"), sitemap = (await get("/sitemap.xml")).body;
   assert.equal(hub.status, 200);
   const links = new Set([...hub.body.matchAll(/href="(\/days-off\/[a-z-]+)"/g)].map((m) => m[1]));
-  assert.equal(links.size, 105);
+  assert.equal(links.size, 120);
   for (const l of links) assert.ok(sitemap.includes(`${l}</loc>`), l);
   assert.ok(sitemap.includes("/days-off</loc>"));
   const go = async (path) => { const r = await get(path); return [r.status, r.headers.get("location") && new URL(r.headers.get("location"), BASE).pathname + new URL(r.headers.get("location"), BASE).search]; };
@@ -182,7 +185,7 @@ test("a long weekend that takes no leave is never left out, even inside a longer
 test("the table in docs/ is the one these dates make, and the README links to it", () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), doc = read("docs/shared-public-holidays-2027.md");
   assert.equal(doc, sharedHolidaysDoc(), "run: node scripts/shared-holidays-doc.mjs");
-  assert.equal(doc.split("\n").filter((l) => l.startsWith("| [")).length, 105);
+  assert.equal(doc.split("\n").filter((l) => l.startsWith("| [")).length, 120);
   assert.ok(doc.includes("| [UK and US](https://swish.vibe-research.net/days-off/uk-and-us?ref=github) | Fri, Jan 1; Mon, May 31 | Jan 1 to Jan 3; May 29 to May 31 |"));
   assert.ok(read("README.md").includes("(docs/shared-public-holidays-2027.md)") && !doc.includes("\u2014"));
 });

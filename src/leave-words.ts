@@ -39,6 +39,10 @@ const deDate = (d: string) => `${day(d)}. ${DE_MONTHS[month(d)]}`, deRange = (a:
 const deLeave = (n: number) => (n === 1 ? "1 Urlaubstag" : `${n} Urlaubstage`), deDays = (n: number) => (n === 1 ? "1 Tag" : `${n} Tage`), deTitle = (leave: number, off: number) => `${deLeave(leave)}, ${off} Tage frei`;
 const deList = (dates: string[]) => join(runs(dates).map(([a, b]) => deRange(a, b)), "und");
 
+const TR_MONTHS = ["Ocak", "\u015eubat", "Mart", "Nisan", "May\u0131s", "Haziran", "Temmuz", "A\u011fustos", "Eyl\u00fcl", "Ekim", "Kas\u0131m", "Aral\u0131k"], TR_DAYS = ["Pazar", "Pazartesi", "Sal\u0131", "\u00c7ar\u015famba", "Per\u015fembe", "Cuma", "Cumartesi"];
+const trDate = (d: string) => `${day(d)} ${TR_MONTHS[month(d)]}`, trLong = (d: string) => `${trDate(d)} ${TR_DAYS[at(d).getUTCDay()]}`, trRange = (a: string, b: string) => (a === b ? trDate(a) : `${sameMonth(a, b) ? day(a) : trDate(a)} - ${trDate(b)}`);
+const trDays = (n: number) => `${n} g\u00fcn`, trTitle = (leave: number, off: number) => `${leave} g\u00fcn izin, ${off} g\u00fcn tatil`, trList = (dates: string[]) => join(runs(dates).map(([a, b]) => trRange(a, b)), "ve");
+
 export const LANGUAGES: Language[] = [
   {
     lang: "fr", tool: "conges", path: "/conges-2027", shorts: ["/conges", "/ponts-2027"], country: "france", days: 25,
@@ -81,6 +85,26 @@ export const LANGUAGES: Language[] = [
       table: "Und mit mehr oder weniger Urlaub?", tableHead: ["Du hast", "Du nimmst", "Du hast frei"], dayCount: deDays, spare: (n) => `${n === 1 ? "Ein Urlaubstag bleibt" : `${n} Urlaubstage bleiben`} dir f\u00fcr den Rest des Jahres.`,
       holidays: "Feiertage 2027, die auf einen Werktag fallen", about: "Wir rechnen mit einer Woche von Montag bis Freitag. Feiertage, die nur in einzelnen Gemeinden gelten, fehlen hier. Frag deinen Arbeitgeber, bevor du buchst.", source: ["Daten vom ADAC", "https://www.adac.de/news/reise-feiertage-brueckentage-2027/"],
       private: "Ohne Konto. Deine Angaben speichern wir nicht, sie stehen nur im Link.", english: "Diese Seite auf Englisch", calendar: "Kalender 2027 zum Ausdrucken (auf Englisch)", policy: "Datenschutz (auf Englisch)",
+    },
+  },
+  {
+    lang: "tr", tool: "izin", path: "/izin-2027", shorts: ["/izin"], country: "turkey", days: 14, regions: [{ slug: "", name: "T\u00fcrkiye", also: "" }],
+    names: { "0101": "Y\u0131lba\u015f\u0131", "0309": "Ramazan Bayram\u0131", "0310": "Ramazan Bayram\u0131 2. g\u00fcn", "0311": "Ramazan Bayram\u0131 3. g\u00fcn", "0423": "Ulusal Egemenlik ve \u00c7ocuk Bayram\u0131", "0501": "Emek ve Dayan\u0131\u015fma G\u00fcn\u00fc", "0516": "Kurban Bayram\u0131", "0517": "Kurban Bayram\u0131 2. g\u00fcn", "0518": "Kurban Bayram\u0131 3. g\u00fcn", "0519": "Kurban Bayram\u0131 4. g\u00fcn ve 19 May\u0131s Gen\u00e7lik ve Spor Bayram\u0131", "0715": "Demokrasi ve Mill\u00ee Birlik G\u00fcn\u00fc", "0830": "Zafer Bayram\u0131", "1029": "Cumhuriyet Bayram\u0131" },
+    months: TR_MONTHS, letters: "PS\u00c7PCCP", place: "T\u00fcrkiye, 2027", address: "swish.vibe-research.net/izin", make: "Sizin g\u00fcnleriniz: swish.vibe-research.net/izin",
+    book: "\u0130zin al\u0131n", holiday: "Resmi tatil", off: "Tatil",
+    title: trTitle, range: trRange, list: trList, daysOff: trDays, ask: (d) => `\u0130zin: ${d}`, askDays: (n) => `${n} g\u00fcn izin`,
+    rest: (more, free) => `Ayr\u0131ca ${[more ? `${more} tatil daha` : "", free ? `izin gerektirmeyen ${free} uzun tatil` : ""].filter(Boolean).join(" ve ")}`,
+    span: (a, b) => `${trLong(a)} - ${trLong(b)}`, long: trLong,
+    t: {
+      title: "2027 izin plan\u0131: hangi g\u00fcnlerde izin almal\u0131", description: "Ka\u00e7 g\u00fcn izniniz oldu\u011funu yaz\u0131n, 2027 resmi tatillerini en uzun tatile \u00e7eviren g\u00fcnleri g\u00f6r\u00fcn. Kesin tarihler ve kaydedip payla\u015fabilece\u011finiz bir g\u00f6rsel. \u00dccretsiz, hesap gerekmez.",
+      h1: "2027'de hangi g\u00fcnlerde izin almal\u0131?", lede: "Ka\u00e7 g\u00fcn izniniz oldu\u011funu yaz\u0131n. Resmi tatillerin etraf\u0131nda size en \u00e7ok tatil kazand\u0131ran g\u00fcnleri bulal\u0131m.",
+      sum: (booked, breaks, free) => `Hafta sonlar\u0131 ve resmi tatiller dahil. ${free ? `${booked} g\u00fcn\u00fc izin ald\u0131\u011f\u0131n\u0131z ${breaks} tatilde, kalan\u0131 izin gerektirmeyen ${free} uzun tatilde.` : `Hepsi ${breaks} tatilde.`}`,
+      none: "2027'de izinle uzat\u0131lacak resmi tatil kalmad\u0131.", row: (off, leave, dates) => `${leave} g\u00fcn izinle ${off} g\u00fcn tatil: ${dates}.`, freeRow: (off) => `${off} g\u00fcn tatil, izin gerekmez.`, free: "\u0130zin gerektirmeyen uzun tatiller",
+      picture: "Y\u0131l\u0131n\u0131z tek g\u00f6rselde", share: "G\u00f6rseli payla\u015f", save: "G\u00f6rseli kaydet", send: "Tarihlerinizi g\u00f6nderin", sendText: (leave, off, url) => `2027 izin plan\u0131m: ${trTitle(leave, off)}. Sizinki? ${url}`, more: "Payla\u015f\u2026", copy: "Kopyala", copied: "Kopyaland\u0131", copyThis: "Bu metni kopyalay\u0131n:",
+      change: "G\u00fcnleri de\u011fi\u015ftir", howMany: "2027'de ka\u00e7 g\u00fcn izin kullanabilirsiniz?", where: "Nerede \u00e7al\u0131\u015f\u0131yorsunuz?", like: "Hangisini tercih edersiniz?", likes: { best: "En \u00e7ok tatil", weekends: "Uzun hafta sonlar\u0131", weeks: "Tam haftalar" }, button: "Tarihlerimi g\u00f6ster", wrong: (max) => `1 ile ${max} aras\u0131nda bir say\u0131 yaz\u0131n.`,
+      table: "\u0130zniniz daha az ya da daha \u00e7oksa?", tableHead: ["\u0130zniniz", "Kulland\u0131\u011f\u0131n\u0131z", "Tatil"], dayCount: trDays, spare: (n) => `${n} g\u00fcn izniniz diledi\u011finiz zamana kal\u0131r.`,
+      holidays: "2027'de hafta i\u00e7ine denk gelen resmi tatiller", about: "Cumartesi ve pazar \u00e7al\u0131\u015fmad\u0131\u011f\u0131n\u0131z\u0131 varsay\u0131yoruz. Baz\u0131 i\u015fyerleri cumartesiyi de izinden sayar. 8 Mart ve 28 Ekim \u00f6\u011fleden sonra da tatildir, o g\u00fcnler i\u00e7in yar\u0131m g\u00fcn izin yetebilir. Yer ay\u0131rtmadan \u00f6nce i\u015fvereninize sorun.", source: ["Tarihler: Diyanet \u0130\u015fleri Ba\u015fkanl\u0131\u011f\u0131", "https://vakithesaplama.diyanet.gov.tr/icerik.php?icerik=159"],
+      private: "Hesap gerekmez. Yazd\u0131klar\u0131n\u0131z kaydedilmez, yaln\u0131zca ba\u011flant\u0131da durur.", english: "Bu sayfan\u0131n \u0130ngilizcesi", calendar: "Yazd\u0131r\u0131labilir 2027 takvimi (\u0130ngilizce)", policy: "Gizlilik (\u0130ngilizce)",
     },
   },
 ];
