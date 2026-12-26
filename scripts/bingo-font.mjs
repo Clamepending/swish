@@ -1,4 +1,4 @@
-// Draws the letters for the previews of shared bingo cards (src/bingo-image.ts) and writes src/bingo-font.ts. Only needed to change the font or
+// Draws the letters for the previews of shared bingo cards (src/bingo-image.ts) and leave pictures (src/leave-image.ts), and writes src/bingo-font.ts. Only needed to change the font or
 // add letters. Needs playwright-core, a Chrome (CHROME=/path/to/chrome) and the Geist font (OFL) installed:
 //   CHROME=... node scripts/bingo-font.mjs
 import { deflateSync } from "node:zlib";
@@ -24,7 +24,7 @@ const sheet = ({ size, high, widths, out }) => {
 };
 writeFileSync(new URL("../src/bingo-font.ts", import.meta.url), `// Made by scripts/bingo-font.mjs from the Geist font (OFL). Every letter as rows of dots, 4 bits each, one letter after the other.
 export type Sheet = { size: number; high: number; widths: number[]; dots: string };
-export type Font = { chars: string; small: Sheet; large: Sheet };
-export const FONT: Font = { chars: ${JSON.stringify(chars)}, small: ${sheet(await draw(23, 600))}, large: ${sheet(await draw(54, 700))} };
+export type Font = { chars: string; small: Sheet; medium: Sheet; large: Sheet };
+export const FONT: Font = { chars: ${JSON.stringify(chars)}, small: ${sheet(await draw(23, 600))}, medium: ${sheet(await draw(30, 600))}, large: ${sheet(await draw(54, 700))} };
 `);
 await browser.close();
