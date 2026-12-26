@@ -327,3 +327,17 @@ test("sealed answers: everyone can read them from the day they open, nobody can 
   await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
   assert.deepEqual(await sql(`SELECT (SELECT COUNT(*) FROM sealed_links WHERE token = '${token}') AS links, (SELECT COUNT(*) FROM sealed_notes WHERE token = '${token}') AS notes`), [{ links: 0, notes: 0 }]);
 });
+
+test("dates calendars: gone 30 days after their last day, with everyone's days", async () => {
+  const at = { base: LINKS_BASE }, me = "a".repeat(32), made = await api("POST", "/api/which-days", { ...at, ip: ip(), body: { me, name: "Maya", first: day(1), last: day(3), length: 1, days: "111" } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const { token } = made.data, look = async () => (await api("POST", `/api/which-days/${token}`, { ...at, ip: ip(), body: { me } })).status, ends = (d) => sql(`UPDATE dates_links SET last = '${day(d)}' WHERE token = '${token}'`);
+  const left = () => sql(`SELECT (SELECT COUNT(*) FROM dates_links WHERE token = '${token}') AS links, (SELECT COUNT(*) FROM dates_people WHERE token = '${token}') AS people`);
+  await ends(-29);
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.deepEqual([await look(), await left()], [200, [{ links: 1, people: 1 }]]);
+  await ends(-31);
+  assert.equal(await look(), 404, "even before the cleanup has run");
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.deepEqual(await left(), [{ links: 0, people: 0 }]);
+});

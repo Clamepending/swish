@@ -134,7 +134,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/fair">Fairest time across time zones</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/which-days">Find dates for a trip</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/fair">Fairest time across time zones</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -592,6 +592,7 @@ export function useCasePage(origin: string, slug: string): string | null {
   <h1>${escapeHtml(u.title)}</h1>
   <p class="lede">${escapeHtml(u.lede)}</p>
   ${widget(u)}
+  ${["weekend-trip-poll", "when2meet-alternative"].includes(u.slug) ? `<p>Could be any day in the next few months? <a href="/which-days">Let everyone mark the days they can make</a> on one calendar.</p>` : ""}
 
   ${feedbackHtml("plan", u.slug, "Not what you need? Tell us why")}
 
@@ -828,6 +829,9 @@ export function privacyPage(origin: string): string {
   <p class="note">On /time-off the country and the days of leave are only in the address of the page and in the link you send, which our server reads to work out the plan and
     doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, made a poll and tapped a share button, how many times
     an assistant asked, and the tag on the address that brought them.</p>
+  <p class="note">A dates calendar (/which-days) keeps the title, first names and the days each person can make. Everyone with the link sees them. You can remove yourself, and whoever made it can remove anyone or delete it. A random code in your browser
+    marks what's yours. All of it is deleted within the hour 30 days after the last day on the calendar. Counts stay: how many browsers opened the front page, marked days, opened a group's page and tapped a share button, how many calendars were made, joined, got a
+    third person and had dates picked, and the tag on the address that brought them.</p>
   <p class="note">Sealed answers (/sealed) are encrypted in the browser of whoever writes them, with a key that is only in the link, after the #. Browsers don't send that part to us, so
     we can't read the answers. We keep the question, the first names, the day it opens and the encrypted answers, and give nobody else's answer out before that day. From then on everyone with the whole link can read
     them all. If you add the day to Google Calendar, Google gets the whole link. A random code in your browser marks which answer is yours. You can remove yours, and whoever made the page can remove anyone or delete it. All of it is deleted within the hour
