@@ -18,7 +18,7 @@ What leaves this conversation: the list of countries. Send nothing else.
 
 Two to six, **including the user's own**. If you don't know where the user or a friend lives, ask. Don't guess.
 
-Covered: Australia, Canada, France, Germany, Hong Kong, India, Ireland, Mexico, Netherlands, New Zealand, Philippines, Singapore, South Africa, UK, US. Names and two-letter
+Covered: Australia, Canada, France, Germany, Hong Kong, India, Ireland, Mexico, Netherlands, New Zealand, Philippines, Singapore, South Africa, Turkey, UK, US. Names and two-letter
 codes both work. If one isn't covered, say so, and don't fill it in from memory without saying that you did.
 
 ## 2. Ask
