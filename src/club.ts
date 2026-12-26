@@ -221,7 +221,7 @@ export function clubMakerPage(origin: string, over = false): string {
   <p id="c-say" role="alert"></p>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Just meeting once? <a href="/plan/find-a-time-with-friends">Find a time with friends</a>. Rather meet on birthdays? <a href="/birthdays?ref=club">Keep everyone's in one calendar</a>.</p>
+  <p style="margin-top:22px">Just meeting once? <a href="/plan/find-a-time-with-friends">Find a time with friends</a>. Rather meet on birthdays? <a href="/birthdays?ref=club">Keep everyone's in one calendar</a>. Snacks for a team? <a href="/snack-schedule?ref=club">Make a snack schedule</a>.</p>
   ${feedbackHtml("plan", "club-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>
