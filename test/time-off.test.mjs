@@ -131,3 +131,20 @@ test("each step is counted, and nothing about who", () => countingAlone(async ()
   const now = await stats();
   for (const k of [...steps.map((s) => `timeoff ${s} friend`), "timeoff asked "]) assert.equal((now[k] ?? 0) - (before[k] ?? 0), 1, k);
 }));
+
+test("countries that ask for long weekends: that's the title, and every page lists the ones that take no leave", async () => {
+  const ph = await get("/time-off/philippines"), za = await get("/time-off/south-africa"), uk = await get("/time-off/uk?days=25");
+  assert.match(ph.body, /<title>Long weekends 2027 in the Philippines, and how to maximize your leave/);
+  assert.match(za.body, /<title>Long weekends 2027 in South Africa, and how to maximise your leave/);
+  assert.match(uk.body, /<title>How to maximise your annual leave in 2027: UK/);
+  // Worked out by hand from the lists.
+  const free = (slug) => planLeave(who([slug, 0]), FROM, "best").free.map((b) => `${b.start.slice(5)} ${b.end.slice(5)}`);
+  assert.deepEqual(free("philippines"), ["01-01 01-03", "03-25 03-28", "04-09 04-11", "08-28 08-30", "10-30 11-02", "12-24 12-26", "12-30 01-02"]);
+  assert.deepEqual(free("south-africa"), ["01-01 01-03", "03-20 03-22", "03-26 03-29", "08-07 08-09", "09-24 09-26", "12-25 12-27"]);
+  for (const [r, slug] of [[ph, "philippines"], [za, "south-africa"], [uk, "uk"]]) {
+    const listed = words(r.body).match(/Long weekends that take no leave: (.*?)\. /)?.[1].split("; ") ?? [];
+    assert.equal(listed.length, planLeave(who([slug, 0]), LIVE, "best").free.length, `${slug}: also the ones this plan makes longer`);
+  }
+  assert.match(words(ph.body), /Thu, Dec 30 to Sun, Jan 2/);
+  assert.match(words(ph.body), /Eid/);
+});

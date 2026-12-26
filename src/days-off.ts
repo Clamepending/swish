@@ -80,7 +80,7 @@ export function daysOffHubPage(origin: string, chosen: Country[], problem = "", 
   <p class="lede">For friends and family in different countries who want to take one trip. See the public holidays you share, the long weekends that work, and how much leave each of you needs.</p>
   ${problem ? `<p role="alert"><b>${escapeHtml(problem)}</b></p>` : ""}
   ${picker(chosen, "Show the days", ref)}
-  <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked on December 24, 2026 against a published list for each country, linked on its page.</p>
+  <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked in December 2026 against a published list for each country, linked on its page.</p>
   <h2>Any two countries</h2>
   ${COUNTRIES.slice(0, -1).map((a, i) => `<h3>${escapeHtml(cap(a.name))}</h3><ul class="pairs">${COUNTRIES.slice(i + 1).map((b) => `<li><a href="${pathFor([a, b])}">${escapeHtml(a.short)} and ${escapeHtml(b.short)}</a></li>`).join("")}</ul>`).join("\n  ")}
   <p>Want the dates themselves? <a href="/public-holidays-2027">Every 2027 public holiday in these countries</a>, as a table, CSV or JSON.</p>
@@ -246,7 +246,7 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
   </tbody></table></div>
   <h2>Who actually gets them</h2>
   ${cs.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.</p>`).join("\n  ")}
-  <p class="hint">Checked on December 24, 2026. We assume everyone has Saturdays and Sundays off. Ask your employer before you book.</p>
+  <p class="hint">Checked in December 2026. We assume everyone has Saturdays and Sundays off. Ask your employer before you book.</p>
   <h2>Someone lives somewhere else?</h2>
   ${picker(cs, "Show these countries", "")}
   ${others ? `<ul class="pairs">${cs.map((c) => COUNTRIES.filter((o) => !cs.includes(o)).slice(0, 5).map((o) => `<li><a href="${pathFor([c, o])}">${escapeHtml(and(COUNTRIES.filter((x) => x === c || x === o).map((x) => x.short)))}</a></li>`).join("")).join("")}<li><a href="/days-off">Any other pair</a></li></ul>` : `<p><a href="/days-off">Start again with other countries</a>.</p>`}

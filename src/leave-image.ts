@@ -19,7 +19,7 @@ function book(dates: string[]): string {
   return runs.map(([a, b], i) => { const t = range(a, b); return i && runs[0][1].slice(0, 7) === a.slice(0, 7) ? t.slice(4) : t; }).join(" and ");
 }
 // Where calendars start the week on Sunday.
-const sunday = (c: Country) => ["us", "canada"].includes(c.slug);
+const sunday = (c: Country) => ["us", "canada", "hong-kong", "philippines"].includes(c.slug);
 const cellOf = (c: Country, date: string): [number, number] => {
   const m = Number(date.slice(5, 7)) - 1, d = Number(date.slice(8)), first = (new Date(Date.UTC(2027, m, 1)).getUTCDay() + (sunday(c) ? 0 : 6)) % 7, n = first + d - 1;
   return [LEFT + (m % 3) * ACROSS + (n % 7) * CW, TOP + Math.floor(m / 3) * DOWN + HEAD + Math.floor(n / 7) * CH];

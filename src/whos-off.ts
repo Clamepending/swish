@@ -247,7 +247,7 @@ const EXAMPLE: [string, string, number, number][] = [["Maya", "Aug 2 to 13", 2, 
 export function whosOffMakerPage(origin: string, gone = false): string {
   const faq = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) };
   const strip = (a: number, b: number) => `<div class="g" aria-hidden="true">${Array.from({ length: 31 }, (_, i) => `<i class="${i + 1 >= a && i + 1 <= b ? "x" : [0, 6].includes(new Date(Date.UTC(2027, 7, i + 1)).getUTCDay()) ? "e" : ""}"></i>`).join("")}</div>`;
-  return `${head(origin, "/whos-off", "Team holiday calendar 2027: see who's off when, with one link \u00b7 Swish", "One link where your team, family or friends add the days they're off in 2027. See who's away when, with public holidays in 12 countries. Free, no account.", `${gone ? '<meta name="robots" content="noindex">\n' : ldJson(faq)}
+  return `${head(origin, "/whos-off", "Team holiday calendar 2027: see who's off when, with one link \u00b7 Swish", `One link where your team, family or friends add the days they're off in 2027. See who's away when, with public holidays in ${COUNTRIES.length} countries. Free, no account.`, `${gone ? '<meta name="robots" content="noindex">\n' : ldJson(faq)}
 <style>${styles}${more}</style>`, "og-whos-off")}
 <body><main>
   <a class="brand" href="/">Swish</a>

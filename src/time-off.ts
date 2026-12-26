@@ -58,6 +58,9 @@ function ranges(dates: string[]): string {
 }
 // What people call it where they live.
 const WORDS: Record<string, string> = { us: "maximize your PTO", canada: "maximize your vacation days" };
+// Where people search for the long weekends first, the title starts with them.
+const LONG: Record<string, string> = { philippines: "maximize your leave", "south-africa": "maximise your leave" };
+const titleOf = (c: Country) => (LONG[c.slug] ? `Long weekends 2027 in ${c.name}, and how to ${LONG[c.slug]}` : `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short}`);
 const oneCountry = (ps: Person[]) => ps.every((p) => p.country === ps[0].country);
 // The public holidays on weekdays that one country has in a break, with what's uncertain about them: "Christmas Day (moved from Saturday)".
 const holidays = (c: Country, b: Planned) => c.days.filter((d) => d.date >= b.start && d.date <= b.end && ![0, 6].includes(new Date(d.date).getUTCDay())).map((d) => {
@@ -131,7 +134,7 @@ export function timeOffHubPage(origin: string, problem = "", ref = ""): string {
 
 const about = (cs: Country[]) => `<h2>Who gets these holidays</h2>
   ${cs.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.</p>`).join("\n  ")}
-  <p class="hint">Dates checked on December 24, 2026. We assume you have Saturdays and Sundays off. Ask your employer before you book.</p>`;
+  <p class="hint">Dates checked in December 2026. We assume you have Saturdays and Sundays off. Ask your employer before you book.</p>`;
 const spare = (n: number) => (n > 0 ? ` You'd have ${days(n)} left for whenever you like.` : "");
 
 export function timeOffPage(origin: string, a: Ask, today: string): string {
@@ -167,10 +170,10 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${about(same ? [c] : [c, a.them.country])}`, "both", `${SHARE_JS}\n${pollJs("timeoff", "Which break shall we take?", "Which one shall we take?")}`, true);
   }
 
-  const invite = `I have ${leave(a.me.days)} for 2027. Add yours and see when we're both off: ${address(origin, a, "friend", true)}`, weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()));
+  const invite = `I have ${leave(a.me.days)} for 2027. Add yours and see when we're both off: ${address(origin, a, "friend", true)}`, weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay())), long3 = planLeave([{ country: c, days: 0 }], from(today), "best").free;
   const far = [5, 10, 15, 20, 25].map((n) => [n, planLeave([{ country: c, days: n }], from(today), "best")] as const);
   const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = `${leave(plan.used[0])}, ${totalOff(plan)} days off`;
-  const html = page(origin, path, `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short} \u00b7 Swish`, `How to get the most days off in ${c.name} in 2027: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
+  const html = page(origin, path, `${titleOf(c)} \u00b7 Swish`, `${LONG[c.slug] ? `Every long weekend in ${c.name} in 2027, and how` : "How"} to get the most days off${LONG[c.slug] ? "" : ` in ${c.name} in 2027`}: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
     `<h1>Which days to take off in ${escapeHtml(c.name)} in 2027</h1>
   ${problem}
   ${plan.breaks.length ? `<p class="sum">${off}</p>
@@ -193,6 +196,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   </tbody></table></div>
   <h2>Public holidays on weekdays in 2027</h2>
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
+  ${long3.length ? `<p>Long weekends that take no leave: ${long3.map(span).join("; ")}.</p>` : ""}
   ${about([c])}
   <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", `${SHARE_JS}\n${PICTURE_JS}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
   // The preview of the link is the plan itself.
