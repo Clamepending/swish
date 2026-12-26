@@ -56,7 +56,7 @@ import ogSealed from "../assets/og-sealed.png";
 import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
-import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
+import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, bestOptional, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
@@ -4356,6 +4356,12 @@ function showTimeOff(url: URL, origin: string, given: string | undefined): Respo
   const known = findCountry(given), country = known && ownList(known, q.get("not"), q.get("also"));
   if (!country) return html(timeOffHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
   if (url.pathname !== `/time-off/${country.slug}`) return go(`/time-off/${country.slug}${url.search}`, 301);
+  // The two best optional holidays, in place of any chosen before.
+  if (q.has("pick")) {
+    const also = (q.get("also") ?? "").split(".").filter((d) => !known.optional?.days.some((x) => x.date.slice(5).replace("-", "") === d)), rest = ownList(known, q.get("not"), also.join("."));
+    const own = ownList(known, q.get("not"), [...also, ...bestOptional(rest, days ?? DEFAULT_DAYS, fromDay(dayOf(now())), like)].join(".")).own;
+    return go(`/time-off/${known.slug}?days=${days ?? DEFAULT_DAYS}&like=${like}${own ? `&${own}` : ""}${ref ? `&ref=${ref}` : ""}`, 302);
+  }
   // The form that changes the list sends the holidays still ticked, and dates.
   if (q.has("list")) {
     const has = q.getAll("has"), mmdd = (d: string) => d.slice(5).replace("-", ""), not = known.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()) && !has.includes(mmdd(d.date))).map((d) => mmdd(d.date));
