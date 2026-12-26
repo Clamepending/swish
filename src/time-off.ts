@@ -35,6 +35,11 @@ export const more = `
 .o label.b input { margin: 0; }
 .f input[type=date] { font: inherit; width: 100%; min-height: 48px; box-sizing: border-box; padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .sum { font-size: 21px; font-weight: 600; line-height: 1.35; }
+.q { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 16px; }
+.q label { flex-basis: 100%; color: var(--muted); }
+.q input[type=number] { font: inherit; width: 84px; min-height: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.q .c-btn { margin: 0; }
+.q a { margin-left: auto; }
 `;
 const select = (name: string, chosen?: Country) => `<select id="f-${name}" name="${name}" required><option value="">Pick a country</option>${COUNTRIES.map((c) => `<option value="${c.slug}"${c.slug === chosen?.slug ? " selected" : ""}>${escapeHtml(c.short)}</option>`).join("")}</select>`;
 const number = (name: string, value: number | "") => `<input id="f-${name}" name="${name}" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" required value="${value}">`;
@@ -52,6 +57,11 @@ const theirForm = (a: Ask, whose: "you" | "they", button: string) => `<form clas
     <label for="f-with">Where do ${whose} live?</label>${select("with", a.them?.country)}
     <label for="f-their">How many days of leave can ${whose} use in 2027?</label>${number("their", a.them?.days ?? "")}
     <button class="c-btn primary">${button}</button>
+  </form>`;
+
+// Right under the total, for someone who has just seen the plan with another number of days.
+const quickForm = (a: Ask) => `<form class="q" id="quick" action="/time-off/${a.me.country.slug}" method="get">${hidden({ like: a.like, ref: a.ref, ...ownFields(a.me.country) })}
+    <label for="q-days">Your days of leave</label><input id="q-days" name="days" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" required value="${a.me.days}"><button class="c-btn primary">Show</button><a href="/time-off">Another country</a>
   </form>`;
 
 // ["2027-03-22", ..., "2027-03-25"] -> "Mar 22 to 25"
@@ -216,6 +226,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
     `<h1>Which days to take off in ${escapeHtml(c.name)} in 2027</h1>
   ${problem}
   ${plan.breaks.length ? `<p class="sum">${off}</p>
+  ${quickForm(a)}
   <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
   ${changes(c)}${c.own ? `<p><a href="${path}?days=${a.me.days}">Use the official list again</a></p>` : ""}${pickForm(a, today)}${ownForm(a)}
   ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>

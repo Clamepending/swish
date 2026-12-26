@@ -27,7 +27,7 @@ import { typedName } from "./names";
 import { arrival } from "./arrivals";
 import { abroadPage, languageAt, languagePaths, pictureIn, shortAddress } from "./leave-abroad";
 import { calendarFile, calendarHubPage, calendarPage, calendarPaths } from "./calendar-page";
-import { DATA_PATH, dataCsv, dataJson, dataPage } from "./holiday-data";
+import { countryAt, DATA_PATH, dataCsv, dataJson, dataPage } from "./holiday-data";
 import { cleanLinks } from "./clean-links";
 import { snackText, type SnackSlot } from "./snack-text";
 import { SNACKS_BRINGING_MAX, SNACKS_MAX_SLOTS, SNACKS_NOTE_MAX, SNACKS_TITLE_MAX, snacksIcs, snacksMakerPage, snacksPage, type SnackLink, type SnacksView } from "./snacks";
@@ -58,6 +58,7 @@ import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
 import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, bestOptional, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
+import { arriveAt } from "./arrive-at";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
@@ -456,7 +457,7 @@ const worker = {
         const drawn = url.pathname.match(/^\/time-off\/([^/]{1,60})\.png$/);
         if (drawn) return leavePicture(url, drawn[1]);
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
-        if (time) return showTimeOff(url, origin, time[1]);
+        if (time) return showTimeOff(url, origin, time[1], countryAt(req.cf?.country));
         const away = url.pathname.match(/^\/whos-off(?:\/([^/]{1,60}))?\/?$/);
         if (away && !away[1]) return new Response(whosOffMakerPage(origin), { headers: planHeaders });
         if (away) {
@@ -4345,12 +4346,14 @@ async function answerDaysOff(req: Request, env: Env, url: URL): Promise<Response
 
 // /time-off picks a country, and its form comes back as ?c=uk&days=15&like=best, which goes on to /time-off/uk?days=15&like=best. There, ask=1 is
 // the link one person sends, and with=us&their=10 is the other's answer. Wrong values fall back to something that works, and say so.
-function showTimeOff(url: URL, origin: string, given: string | undefined): Response {
+function showTimeOff(url: URL, origin: string, given: string | undefined, at?: string): Response {
   const q = url.searchParams, tag = q.get("ref") ?? "", ref = /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(tag) ? tag : "", like = STYLES.find((s) => s === q.get("like")) ?? "best";
   const headers = daysOffHeaders, html = (body: string, status = 200, hide = false) => new Response(body, { status, headers: { ...headers, ...(hide ? NOINDEX : {}) } });
   const go = (path: string, status: number) => new Response(null, { status, headers: { location: `${origin}${path}`, "cache-control": "no-store" } });
   const typed = q.get("days"), days = readDays(typed), wrongDays = `Leave can be 1 to ${LEAVE_MAX} days.`;
   if (given === undefined) {
+    const there = q.has("c") ? undefined : arriveAt(ref, at);
+    if (there) return go(there, 302);
     if (!q.has("c")) return html(timeOffHubPage(origin, "", ref));
     const c = findCountry(q.get("c")!);
     if (!c || !days) return html(timeOffHubPage(origin, c ? wrongDays : "Pick a country.", ref), 200, true);
