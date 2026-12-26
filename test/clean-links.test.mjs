@@ -12,6 +12,7 @@ test("links to our own pages lose the tag; other choices in an address stay, mar
   assert.equal(cleanLinks('<a href="/sealed?ref=home">x</a> <a class="b" href="/try?ref=plan-group-dinner">y</a>'), '<a href="/sealed">x</a> <a class="b" href="/try">y</a>');
   assert.equal(cleanLinks('<a href="/time-off/uk?days=15">15</a>'), '<a rel="nofollow" href="/time-off/uk?days=15">15</a>');
   assert.equal(cleanLinks('<a href="/time-off/uk?days=15&amp;ref=x">15</a>'), '<a rel="nofollow" href="/time-off/uk?days=15&amp;ref=x">15</a>');
+  assert.equal(cleanLinks('<a href="/try?ref=page">x</a>', true), '<a rel="nofollow" href="/try?ref=page">x</a>', "a page that hides where people came from keeps its tags");
   for (const same of ['<a href="/sealed">x</a>', '<a href="https://example.com/a?ref=b">x</a>', '<a rel="nofollow" href="/a?b=c">x</a>', 'location.href = "/try?ref=x"', '<link href="/a?b=c">']) assert.equal(cleanLinks(same), same);
 });
 
@@ -23,7 +24,6 @@ test("the tag someone would have had, from the page they came from", () => {
   assert.equal(from(`${O}/fair`, `${O}/days-off/uk-and-us`), "daysoff", "never which countries");
   assert.equal(from(`${O}/decide`, `${O}/when-is-everyone-free`), "paste");
   assert.equal(from(`${O}/club`, `${O}/snack-schedule?ref=home`), "snacks");
-  assert.equal(from(`${O}/try`, `${O}/u/priya-bot`), "page", "never whose page");
   for (const [at, r] of [[`${O}/sealed`, ""], [`${O}/sealed`, "https://www.google.com/"], [`${O}/sealed`, "nonsense"], [`${O}/snack-schedule/0123456789abcdef`, `${O}/snack-schedule`], [`${O}/sealed`, `${O}/sealed`]]) assert.equal(from(at, r), undefined, `${at} from ${r}`);
 });
 
@@ -37,4 +37,5 @@ test("no page a search engine may index sends it to a copy of a page", async () 
     for (const [tag, href] of r.body.matchAll(/<a\b[^>]*\bhref="(\/[^"]*\?[^"]*)"[^>]*>/g)) if (!/rel="[^"]*nofollow/.test(tag)) bad.push(`${p} -> ${href}`);
   }));
   assert.deepEqual(bad, []);
+  assert.ok((await get("/u/swish-demo")).body.includes('<a rel="nofollow" href="/try?ref=page"'), "agent pages send no referrer, so the tag stays");
 });

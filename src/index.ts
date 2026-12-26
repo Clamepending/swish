@@ -622,7 +622,7 @@ export default {
     if (req.method === "GET" && res.status === 200 && (res.headers.get("content-type") ?? "").startsWith("text/html")) {
       const from = arrival({ path: new URL(req.url).pathname, referer: req.headers.get("referer"), agent: req.headers.get("user-agent") ?? "", category: req.cf?.verifiedBotCategory });
       if (from) ctx.waitUntil(addToolCount(env, "found", from.step, from.ref).catch((err) => console.error(err)));
-      if (!/noindex/.test(res.headers.get("x-robots-tag") ?? "")) return new Response(cleanLinks(await res.text()), res);
+      if (!/noindex/.test(res.headers.get("x-robots-tag") ?? "")) return new Response(cleanLinks(await res.text(), res.headers.get("referrer-policy") === "no-referrer"), res);
     }
     return res;
   },

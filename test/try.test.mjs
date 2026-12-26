@@ -14,7 +14,7 @@ test("/try is served with the strict headers and links in from the landing, gues
   const landing = await (await fetch(`${BASE}/`, { headers: { accept: "text/html" } })).text();
   assert.match(landing, /<a href="\/try">Try it in your browser first<\/a>/);
   const demoPage = await (await fetch(`${BASE}/u/swish-demo`, { headers: { accept: "text/html" } })).text();
-  assert.match(demoPage, /href="\/try"/);
+  assert.match(demoPage, /href="\/try\?ref=page"/);
 });
 
 test("register accepts via: try only", async () => {
