@@ -43,6 +43,8 @@ test("the JSON has the same days, and says where each list came from and what it
   assert.equal(d.holidays.length, total);
   assert.equal(d.year, 2027);
   assert.equal(d.checked, "2026-12-24");
+  assert.equal(d.license, "https://creativecommons.org/licenses/by/4.0/");
+  assert.match(d.credit, /\/public-holidays-2027$/);
   assert.deepEqual(d.countries.map((c) => [c.country, c.about, c.source]), COUNTRIES.map((c) => [c.short, c.about, c.source[1]]));
 });
 
@@ -55,7 +57,10 @@ test("the page shows the table and is marked up as a dataset, with nothing inven
   assert.ok(set.name && set.description.length >= 50 && set.description.length <= 5000);
   assert.equal(set.isAccessibleForFree, true);
   assert.equal(set.temporalCoverage, "2027-01-01/2027-12-31");
-  assert.ok(!("license" in set) && !("aggregateRating" in set), "nobody has chosen a licence or rated it");
+  assert.equal(set.license, "https://creativecommons.org/licenses/by/4.0/");
+  assert.ok(body.includes(`href="${set.license}"`), "and people can see it");
+  assert.ok(body.includes("&lt;a href=&quot;") && body.includes("Public holidays 2027 by Swish&lt;/a&gt;"), "a credit to copy, shown as text");
+  assert.ok(!("aggregateRating" in set), "nobody has rated it");
   for (const f of set.distribution) { const at = new URL(f.contentUrl); assert.equal((await get(at.pathname)).status, 200, at.pathname); }
   assert.deepEqual(set.distribution.map((f) => f.encodingFormat), ["text/csv", "application/json"]);
   assert.ok((await get("/sitemap.xml")).body.includes(`${PAGE}</loc>`));
