@@ -5,6 +5,7 @@ import { and, cap, countJs, days, from, long, md, optionText, POLL_HTML, pollJs,
 import { feedbackHtml } from "./feedback";
 import { footer, head, trail } from "./guides";
 import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style } from "./holidays";
+import { totalOff } from "./leave-image";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 export type Person = { country: Country; days: number };
@@ -168,12 +169,12 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
 
   const invite = `I have ${leave(a.me.days)} for 2027. Add yours and see when we're both off: ${address(origin, a, "friend", true)}`, weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()));
   const far = [5, 10, 15, 20, 25].map((n) => [n, planLeave([{ country: c, days: n }], from(today), "best")] as const);
-  const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = `${leave(plan.used[0])}, ${plan.off} days off`;
+  const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = `${leave(plan.used[0])}, ${totalOff(plan)} days off`;
   const html = page(origin, path, `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short} \u00b7 Swish`, `How to get the most days off in ${c.name} in 2027: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
     `<h1>Which days to take off in ${escapeHtml(c.name)} in 2027</h1>
   ${problem}
-  ${plan.breaks.length ? `<p class="sum">${leave(plan.used[0])}, ${plan.off} days off, in ${breaksIn(plan.breaks.length)}</p>
-  <p>That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
+  ${plan.breaks.length ? `<p class="sum">${off}</p>
+  <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
   ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>`}
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}
   ${plan.breaks.length ? `<h2>Your year as a picture</h2>
@@ -188,7 +189,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${myForm("Show my days", a.ref, a)}
   <h2>How far leave goes in ${escapeHtml(c.name)}</h2>
   <div class="t-wrap"><table><thead><tr><th>Leave you have</th><th>Leave used</th><th>Days off</th></tr></thead><tbody>
-  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(p.off)}, in ${breaksIn(p.breaks.length)}</td></tr>`).join("")}
+  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(totalOff(p))}</td></tr>`).join("")}
   </tbody></table></div>
   <h2>Public holidays on weekdays in 2027</h2>
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>

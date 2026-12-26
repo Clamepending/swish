@@ -3,7 +3,7 @@
 import type { Painter } from "./draw";
 import type { Country, Planned } from "./holidays";
 
-type Plan = { breaks: Planned[]; used: number[]; off: number };
+type Plan = { breaks: Planned[]; free: Planned[]; used: number[]; off: number };
 export const YEAR_COLOURS = { plain: "#ffffff", take: "#e8590c", off: "#ffe0c7", holiday: "#1c4f9c" };
 const INK = "#1a1a1a", RAMPS = [[YEAR_COLOURS.plain, INK], [YEAR_COLOURS.take, "#ffffff"], [YEAR_COLOURS.off, INK], [YEAR_COLOURS.holiday, "#ffffff"], ["#ffffff", "#6b6b6b"]] as [string, string][];
 const [PLAIN, TAKE, OFF, HOLIDAY, GREY] = [0, 1, 2, 3, 4], ADDRESS = "swish.vibe-research.net/leave";
@@ -24,12 +24,15 @@ const cellOf = (c: Country, date: string): [number, number] => {
   const m = Number(date.slice(5, 7)) - 1, d = Number(date.slice(8)), first = (new Date(Date.UTC(2027, m, 1)).getUTCDay() + (sunday(c) ? 0 : 6)) % 7, n = first + d - 1;
   return [LEFT + (m % 3) * ACROSS + (n % 7) * CW, TOP + Math.floor(m / 3) * DOWN + HEAD + Math.floor(n / 7) * CH];
 };
-export const planTitle = (p: Plan) => `${days(p.used[0])} of leave, ${days(p.off)} off`;
+// Every day off around a public holiday: in the breaks, and in the long weekends that take no leave. It's how others count, so it compares.
+export const totalOff = (p: Pick<Plan, "free" | "off">) => p.free.reduce((n, b) => n + b.days, p.off);
+const WORD: Record<string, string> = { us: "PTO", canada: "vacation" };
+export const planTitle = (c: Country, p: Plan) => `${days(p.used[0])} of ${WORD[c.slug] ?? "leave"}, ${totalOff(p)} days off`;
 
 export function yearDrawer({ width, wrap, paint }: Painter) {
   const tall = (c: Country, plan: Plan): Promise<Uint8Array> => paint(1080, 1440, RAMPS, ({ W, small, medium, large, box, line }) => {
     const middle = (f: typeof small, s: string, y: number, ramp: number) => line(f, s, Math.round((W - width(f, s)) / 2), y, ramp);
-    middle(large, planTitle(plan), 12, PLAIN);
+    middle(large, planTitle(c, plan), 12, PLAIN);
     middle(medium, `${c.short}, 2027`, 86, GREY);
     const take = new Set(plan.breaks.flatMap((b) => b.take[0])), holiday = new Set(c.days.map((d) => d.date));
     MONTHS.forEach((name, m) => {
@@ -38,7 +41,7 @@ export function yearDrawer({ width, wrap, paint }: Painter) {
       [..."MTWTFSS"].forEach((_, i) => { const l = (sunday(c) ? "SMTWTFS" : "MTWTFSS")[i]; line(small, l, x + i * CW + Math.round((CW - width(small, l)) / 2), y + 38, GREY); });
       for (let d = 1; d <= new Date(Date.UTC(2027, m + 1, 0)).getUTCDate(); d++) {
         const date = `2027-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, [cx, cy] = cellOf(c, date);
-        const ramp = take.has(date) ? TAKE : holiday.has(date) ? HOLIDAY : plan.breaks.some((b) => b.start <= date && date <= b.end) ? OFF : PLAIN;
+        const ramp = take.has(date) ? TAKE : holiday.has(date) ? HOLIDAY : [...plan.breaks, ...plan.free].some((b) => b.start <= date && date <= b.end) ? OFF : PLAIN;
         if (ramp !== PLAIN) box(cx, cy, CW, CH, ramp * 16);
         line(medium, String(d), cx + Math.round((CW - width(medium, String(d))) / 2), cy - 2, ramp);
       }
@@ -50,7 +53,7 @@ export function yearDrawer({ width, wrap, paint }: Painter) {
   });
 
   const wide = (c: Country, plan: Plan): Promise<Uint8Array> => paint(1200, 630, RAMPS, ({ W, H, medium, large, box, line }) => {
-    line(large, planTitle(plan), 50, 22, PLAIN);
+    line(large, planTitle(c, plan), 50, 22, PLAIN);
     line(medium, `${c.short}, 2027`, 50, 98, GREY);
     const rows = plan.breaks.slice(0, plan.breaks.length > 7 ? 6 : 7);
     rows.forEach((b, i) => {
@@ -61,7 +64,9 @@ export function yearDrawer({ width, wrap, paint }: Painter) {
       line(medium, days(b.days) + " off", 390, y + 5, OFF);
       line(medium, width(medium, dates) <= 480 ? dates : `Book ${days(b.take[0].length)}`, 640, y + 5, OFF);
     });
-    if (rows.length < plan.breaks.length) line(medium, `And ${plan.breaks.length - rows.length} more`, 78, 152 + rows.length * 56, GREY);
+    const more = plan.breaks.length - rows.length, free = plan.free.length;
+    const rest = [more ? `${more} more` : "", free ? `${free === 1 ? "a long weekend" : `${free} long weekends`} you have anyway` : ""].filter(Boolean).join(", and ");
+    if (rest) line(medium, `And ${rest}`, 78, 152 + rows.length * 56, GREY);
     line(medium, ADDRESS, W - 50 - width(medium, ADDRESS), H - 50, GREY);
   });
   // The top left dot of a day in the tall picture.

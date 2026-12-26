@@ -4,7 +4,7 @@ import { inflateSync, crc32 } from "node:zlib";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 import { painter } from "../src/draw.ts";
 import { FONT } from "../src/bingo-font.ts";
-import { yearDrawer, YEAR_COLOURS } from "../src/leave-image.ts";
+import { planTitle, totalOff, yearDrawer, YEAR_COLOURS } from "../src/leave-image.ts";
 import { COUNTRIES, planLeave } from "../src/holidays.ts";
 
 // /time-off as a picture: 12 months with the days to book. The tests read the colour of each day back out of the PNG.
@@ -26,10 +26,20 @@ test("each day of the year has the colour of what it is", async () => {
     assert.deepEqual([p.w, p.h], [1080, 1440]);
     const take = new Set(plan.breaks.flatMap((b) => b.take[0])), names = new Set(country.days.map((d) => d.date));
     for (const d of every) {
-      const [x, y] = dayAt(country, d), want = take.has(d) ? "take" : names.has(d) ? "holiday" : plan.breaks.some((b) => b.start <= d && d <= b.end) ? "off" : "plain";
+      const [x, y] = dayAt(country, d), want = take.has(d) ? "take" : names.has(d) ? "holiday" : [...plan.breaks, ...plan.free].some((b) => b.start <= d && d <= b.end) ? "off" : "plain";
       assert.equal(p.at(x, y), YEAR_COLOURS[want], `${slug} ${d} ${want}`);
     }
   }
+});
+
+test("the total counts each day off once, long weekends without leave too", () => {
+  for (const country of COUNTRIES) for (const days of [1, 10, 15, 30]) {
+    const plan = planLeave([{ country, days }], "2027-01-01", "best"), all = new Set();
+    for (const b of [...plan.breaks, ...plan.free]) for (let t = Date.parse(b.start); t <= Date.parse(b.end); t += 864e5) all.add(t);
+    assert.equal(totalOff(plan), all.size, `${country.slug} ${days}`);
+  }
+  const us = planLeave([{ country: by("us"), days: 15 }], "2027-01-01", "best");
+  assert.equal(planTitle(by("us"), us), "15 days of PTO, 55 days off");
 });
 
 test("every country and every number of days can be drawn, tall and wide", async () => {
@@ -61,6 +71,7 @@ test("the page shows it, offers it, and previews with it, in the words people se
   assert.match(uk, /<title>How to maximise your annual leave in 2027: UK/);
   assert.match(us, /<title>How to maximize your PTO in 2027: US/);
   assert.match(uk, /<img [^>]*src="\/time-off\/uk\.png"[^>]*alt="[^"]*UK[^"]*\d+ days off/);
+  assert.equal(uk.match(/class="sum">([^<]+)</)[1], uk.match(/og:image:alt" content="(.*?) in the UK/)[1], "the page and the picture say the same");
   assert.match(uk, /download="[^"]+\.png"/);
   assert.match(uk, /og:image" content="[^"]*\/time-off\/uk\.png\?wide=1"/);
   assert.match(twenty, /og:image" content="[^"]*\/time-off\/uk\.png\?wide=1&amp;days=20&amp;like=weeks"/);
