@@ -26,8 +26,21 @@ test("a crawler counts only if Cloudflare says it's the real one", () => {
   const agent = "Mozilla/5.0 (Linux; Android 6.0.1) (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
   assert.deepEqual(at("/time-off/uk", { agent, category: "Search Engine Crawler" }), { step: "crawl", ref: "googlebot-time-off" });
   assert.deepEqual(at("/", { agent: "Mozilla/5.0 (compatible; bingbot/2.0)", category: "Search Engine Crawler" }), { step: "crawl", ref: "bingbot-home" });
-  assert.deepEqual(at("/", { agent: "Mozilla/5.0 (compatible; NewBot/1.0)", category: "Search Engine Crawler" }), { step: "crawl", ref: "other-home" });
+  assert.deepEqual(at("/", { agent: "Mozilla/5.0 (compatible; NewBot/1.0)", category: "Search Engine Crawler" }), { step: "crawl", ref: "newbot-home" }, "one we don't know goes by the name it gives");
+  assert.deepEqual(at("/", { agent: "Mozilla/5.0 (Windows NT 10.0)", category: "Search Engine Crawler" }), { step: "crawl", ref: "other-home" });
+  const long = at("/when-is-everyone-free", { agent: "Averyveryveryverylongnamebot/1.0", category: "Search Engine Crawler" }).ref;
+  assert.ok(long.length <= 40 && long.endsWith("-when-is-everyone-free"), "short enough to be kept as a tag");
+  assert.equal(at("/", { agent: "Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)", category: "Search Engine Crawler" }).ref, "yeti-home");
   assert.equal(at("/", { agent }), null);
+});
+
+test("an assistant that opened a page for someone counts apart from one that reads for its index", () => {
+  const user = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot";
+  for (const category of ["AI Assistant", "Agent"]) assert.deepEqual(at("/days-off/uk-and-us", { agent: user, category }), { step: "asked", ref: "chatgpt-user-days-off" });
+  assert.deepEqual(at("/llms.txt", { agent: "Claude-User/1.0", category: "AI Assistant" }), { step: "asked", ref: "claude-user-llms" });
+  for (const category of ["AI Search", "Search"]) assert.deepEqual(at("/bingo", { agent: "Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)", category }), { step: "crawl", ref: "oai-searchbot-bingo" });
+  assert.equal(at("/bingo", { agent: user }), null, "anyone can call itself that");
+  for (const category of ["AI Crawler", "Monitoring & Analytics", "Search Engine Optimization", "Page Preview"]) assert.equal(at("/bingo", { agent: "SomeBot/1.0", category }), null, category);
 });
 
 test("counted when the page is really there, once for each time it's opened", () => countingAlone(async () => {

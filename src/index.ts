@@ -648,10 +648,10 @@ export default {
   ...worker,
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const res = await worker.fetch(req, env, ctx);
-    if (req.method === "GET" && res.status === 200 && (res.headers.get("content-type") ?? "").startsWith("text/html")) {
+    if (req.method === "GET" && res.status === 200 && /^text\/(html|markdown)/.test(res.headers.get("content-type") ?? "")) {
       const from = arrival({ path: new URL(req.url).pathname, referer: req.headers.get("referer"), agent: req.headers.get("user-agent") ?? "", category: req.cf?.verifiedBotCategory });
       if (from) ctx.waitUntil(addToolCount(env, "found", from.step, from.ref).catch((err) => console.error(err)));
-      if (!/noindex/.test(res.headers.get("x-robots-tag") ?? "")) return new Response(cleanLinks(await res.text(), res.headers.get("referrer-policy") === "no-referrer"), res);
+      if (/^text\/html/.test(res.headers.get("content-type") ?? "") && !/noindex/.test(res.headers.get("x-robots-tag") ?? "")) return new Response(cleanLinks(await res.text(), res.headers.get("referrer-policy") === "no-referrer"), res);
     }
     return res;
   },
