@@ -2,7 +2,8 @@
 // Dates are the days people are actually off: a holiday that moves from a weekend to a weekday is listed on the weekday. Each list was
 // checked on December 24, 2026 (Hong Kong, the Philippines and South Africa on December 26) against the source named with it. To add a year, check every list again: moon-dated holidays move.
 export type Holiday = { date: string; name: string; note?: string };
-export type Country = { slug: string; name: string; short: string; about: string; source: [string, string]; days: Holiday[] };
+// "sunday": calendars there start the week on Sunday.
+export type Country = { slug: string; name: string; short: string; sunday?: true; about: string; source: [string, string]; days: Holiday[] };
 
 const list = (text: string): Holiday[] => text.trim().split("\n").map((l) => { const [d, name, note] = l.trim().split(" | "); return { date: `2027-${d}`, name, ...(note ? { note } : {}) }; });
 
@@ -18,7 +19,7 @@ export const COUNTRIES: Country[] = [
       06-14 | King's Birthday | not in Queensland or Western Australia
       12-27 | Christmas Day, moved from Saturday
       12-28 | Boxing Day, moved from Sunday`) },
-  { slug: "canada", name: "Canada", short: "Canada", source: ["Ontario's employment standards guide", "https://www.ontario.ca/document/your-guide-employment-standards-act-0/public-holidays"],
+  { slug: "canada", name: "Canada", short: "Canada", sunday: true, source: ["Ontario's employment standards guide", "https://www.ontario.ca/document/your-guide-employment-standards-act-0/public-holidays"],
     about: "Ontario's nine public holidays. Other provinces differ, mostly in February, in August and on November 11. Christmas Day and Boxing Day fall on a weekend, and which days people get instead depends on the employer.",
     days: list(`01-01 | New Year's Day
       02-15 | Family Day | not in every province
@@ -53,7 +54,7 @@ export const COUNTRIES: Country[] = [
       10-03 | German Unity Day
       12-25 | Christmas Day
       12-26 | Second day of Christmas`) },
-  { slug: "hong-kong", name: "Hong Kong", short: "Hong Kong", source: ["the Hong Kong government", "https://www.gov.hk/en/about/abouthk/holiday/2027.htm"],
+  { slug: "hong-kong", name: "Hong Kong", short: "Hong Kong", sunday: true, source: ["the Hong Kong government", "https://www.gov.hk/en/about/abouthk/holiday/2027.htm"],
     about: "The general holidays, when banks, schools and most offices close. Some jobs only give the statutory holidays, which are fewer.",
     days: list(`01-01 | New Year's Day
       02-06 | Lunar New Year's Day
@@ -135,7 +136,7 @@ export const COUNTRIES: Country[] = [
       10-25 | Labour Day
       12-27 | Christmas Day, moved from Saturday
       12-28 | Boxing Day, moved from Sunday`) },
-  { slug: "philippines", name: "the Philippines", short: "Philippines", source: ["Proclamation No. 1427, as published by GMA News", "https://www.gmanetwork.com/news/topstories/nation/1001999/malaca-ang-bares-holidays-for-2027/story/"],
+  { slug: "philippines", name: "the Philippines", short: "Philippines", sunday: true, source: ["Proclamation No. 1427, as published by GMA News", "https://www.gmanetwork.com/news/topstories/nation/1001999/malaca-ang-bares-holidays-for-2027/story/"],
     about: "Regular holidays and special non-working days. Eid'l Fitr and Eid'l Adha will be holidays too, but their dates aren't announced yet, so they aren't here. Holidays on a weekend aren't moved.",
     days: list(`01-01 | New Year's Day
       02-06 | Chinese New Year | special day, some people work
@@ -193,7 +194,7 @@ export const COUNTRIES: Country[] = [
       08-30 | Summer bank holiday | not in Scotland
       12-27 | Christmas Day, moved from Saturday
       12-28 | Boxing Day, moved from Sunday`) },
-  { slug: "us", name: "the US", short: "US", source: ["the Office of Personnel Management", "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/"],
+  { slug: "us", name: "the US", short: "US", sunday: true, source: ["the Office of Personnel Management", "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/"],
     about: "Federal holidays. Private employers choose their own, and many stay open on the ones marked here.",
     days: list(`01-01 | New Year's Day
       01-18 | Martin Luther King Jr. Day | many people work

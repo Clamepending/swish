@@ -62,7 +62,7 @@ export function dataPage(origin: string): string {
   <p>A holiday that moves from a weekend to a weekday is listed on the weekday. We checked each list between December 24 and 26, 2026. Governments can still add or move a day.</p>
   ${COUNTRIES.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.</p>`).join("\n  ")}
   <h2>Planning something with them?</h2>
-  <p><a href="/days-off">See which days off two or more countries share</a>, or <a href="/time-off">which days of leave to take</a>.</p>
+  <p><a href="/days-off">See which days off two or more countries share</a>, or <a href="/time-off">which days of leave to take</a>. For the wall, <a href="/calendar-2027">a one-page 2027 calendar to print</a>.</p>
   ${feedbackHtml("plan", "holidays", "Something wrong with a date? Tell us")}
   ${footer}
 <script>

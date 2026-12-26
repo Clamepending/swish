@@ -25,6 +25,7 @@ import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
 import { typedName } from "./names";
 import { arrival } from "./arrivals";
+import { calendarFile, calendarHubPage, calendarPage, calendarPaths } from "./calendar-page";
 import { DATA_PATH, dataCsv, dataJson, dataPage } from "./holiday-data";
 import { cleanLinks } from "./clean-links";
 import { snackText, type SnackSlot } from "./snack-text";
@@ -379,7 +380,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths(), ...calendarPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -444,6 +445,8 @@ const worker = {
         if (off) return showDaysOff(url, origin, off[1]);
         const data = url.pathname.match(/^\/public-holidays-2027(?:\.(csv|json))?\/?$/);
         if (data) return data[1] ? holidayFile(req, env, origin, data[1] === "csv" ? "csv" : "json") : new Response(dataPage(origin), { headers: planHeaders });
+        const wall = url.pathname.match(/^\/calendar-2027(?:\/([^/.]{1,60})(?:\.(pdf|svg))?)?\/?$/);
+        if (wall) return showCalendar(req, env, url, origin, wall[1], wall[2] as "pdf" | "svg" | undefined);
         // The short address on every leave picture (src/leave-image.ts).
         if (url.pathname === "/leave") return new Response(null, { status: 302, headers: { location: "/time-off?ref=picture", ...NOINDEX } });
         const drawn = url.pathname.match(/^\/time-off\/([^/]{1,60})\.png$/);
@@ -4266,7 +4269,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4364,6 +4367,28 @@ async function leavePicture(url: URL, given: string): Promise<Response> {
   const plan = country && planLeave([{ country, days: readDays(q.get("days")) ?? DEFAULT_DAYS }], fromDay(dayOf(now())), like);
   if (!country || !plan?.breaks.length) return new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
   return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
+}
+
+// GET /calendar-2027/uk, and .pdf and .svg at the same address; ?days=15 marks the best days of leave, ?paper=letter is the other size. PDFs are
+// counted, except for crawlers. Past the hourly limit the file still comes, uncounted.
+async function showCalendar(req: Request, env: Env, url: URL, origin: string, given: string | undefined, kind?: "pdf" | "svg"): Promise<Response> {
+  const page = (body: string, status = 200, hide = false) => new Response(body, { status, headers: { ...daysOffHeaders, ...(hide ? NOINDEX : {}) } });
+  if (given === undefined) return page(calendarHubPage(origin));
+  const c = findCountry(given), leave = readDays(url.searchParams.get("days")), from = fromDay(dayOf(now()));
+  if (!c) return kind ? new Response("There's no calendar here.\n", { status: 404, headers: NOINDEX }) : page(calendarHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
+  if (given !== c.slug) return new Response(null, { status: 301, headers: { location: `${origin}/calendar-2027/${c.slug}${kind ? `.${kind}` : ""}${url.search}` } });
+  if (!kind) return page(calendarPage(origin, c, leave, from));
+  const agent = req.headers.get("user-agent");
+  if (kind === "pdf" && req.method === "GET" && !req.cf?.verifiedBotCategory && !/bot|crawl|spider/i.test(agent ?? "")) {
+    try {
+      await rateLimit(env, `calendar:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "");
+      await addToolCount(env, "calendar", leave ? "pdf_leave" : "pdf", checkRef(agent));
+    } catch (err) { if (!(err instanceof HttpError)) console.error(err); }
+  }
+  // A PDF without choices may be found by itself. The picture belongs to its page.
+  const headers = { "content-type": kind === "pdf" ? "application/pdf" : "image/svg+xml; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": kind === "pdf" ? "no-store" : "public, max-age=3600",
+    ...(kind === "pdf" ? { "content-disposition": `inline; filename="2027-calendar-${c.slug}.pdf"` } : {}), ...(url.search ? NOINDEX : {}) };
+  return new Response(calendarFile(origin, c, kind, leave, url.searchParams.get("paper"), from), { headers });
 }
 
 // GET /api/time-off?country=uk&days=15&with_country=us&their_days=10&like=weeks: the same for an assistant. A count, not what was asked.
