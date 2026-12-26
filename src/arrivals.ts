@@ -15,7 +15,7 @@ const KINDS: Record<string, "crawl" | "asked"> = { "Search Engine Crawler": "cra
 const named = (agent: string) => (agent.match(/[a-z][a-z-]*(?:bot|spider|crawler|-user)(?![a-z])|\byeti\b/i)?.[0] ?? "other").toLowerCase().slice(0, 15);
 
 export function arrival(v: { path: string; referer: string | null; agent: string; category: unknown }): { step: "search" | "assistant" | "crawl" | "asked"; ref: string } | null {
-  const first = (v.path.split("/")[1] ?? "").replace(/\.(txt|md)$/, ""), section = first === "" ? "home" : /^[a-z][a-z-]{0,23}$/.test(first) ? first : "other";
+  const first = (v.path.split("/")[1] ?? "").replace(/\.(txt|md)$/, ""), section = first === "" ? "home" : /^[a-z][a-z0-9-]{0,23}$/.test(first) ? first : "other";
   // Anyone can call itself Googlebot. Cloudflare checks the network it comes from, and says so in the category.
   const kind = typeof v.category === "string" && Object.hasOwn(KINDS, v.category) ? KINDS[v.category] : undefined;
   if (kind) return { step: kind, ref: `${named(v.agent)}-${section}` };

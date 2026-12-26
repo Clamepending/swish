@@ -25,6 +25,7 @@ import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
 import { typedName } from "./names";
 import { arrival } from "./arrivals";
+import { abroadPage, languageAt, languagePaths, pictureIn, shortAddress } from "./leave-abroad";
 import { calendarFile, calendarHubPage, calendarPage, calendarPaths } from "./calendar-page";
 import { DATA_PATH, dataCsv, dataJson, dataPage } from "./holiday-data";
 import { cleanLinks } from "./clean-links";
@@ -380,7 +381,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths(), ...calendarPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths(), ...languagePaths(), ...calendarPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -449,6 +450,9 @@ const worker = {
         if (wall) return showCalendar(req, env, url, origin, wall[1], wall[2] as "pdf" | "svg" | undefined);
         // The short address on every leave picture (src/leave-image.ts).
         if (url.pathname === "/leave") return new Response(null, { status: 302, headers: { location: "/time-off?ref=picture", ...NOINDEX } });
+        const short = shortAddress(url.pathname), abroad = languageAt(url.pathname);
+        if (short) return new Response(null, { status: 302, headers: { location: `${short.path}?ref=picture`, ...NOINDEX } });
+        if (abroad) return new Response(abroadPage(origin, abroad, url.searchParams, dayOf(now())), { headers: daysOffHeaders });
         const drawn = url.pathname.match(/^\/time-off\/([^/]{1,60})\.png$/);
         if (drawn) return leavePicture(url, drawn[1]);
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
@@ -4269,7 +4273,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "list", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "picture", "shared"], brueckentage: ["plan", "picture", "shared"], holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "list", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4376,10 +4380,10 @@ function showTimeOff(url: URL, origin: string, given: string | undefined): Respo
 
 // GET /time-off/uk.png?days=15&like=best: the plan as a picture to post. With wide=1, the shape link previews want.
 async function leavePicture(url: URL, given: string): Promise<Response> {
-  const q = url.searchParams, known = COUNTRIES.find((c) => c.slug === given), country = known && ownList(known, q.get("not"), q.get("also")), like = STYLES.find((s) => s === q.get("like")) ?? "best";
+  const q = url.searchParams, known = COUNTRIES.find((c) => c.slug === given), said = pictureIn(given, q), country = known && ownList(known, q.get("not"), said?.also || q.get("also")), like = STYLES.find((s) => s === q.get("like")) ?? "best";
   const plan = country && planLeave([{ country, days: readDays(q.get("days")) ?? DEFAULT_DAYS }], fromDay(dayOf(now())), like);
   if (!country || !plan?.breaks.length) return new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
-  return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
+  return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan, said?.words), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
 }
 
 // GET /calendar-2027/uk, and .pdf and .svg at the same address; ?days=15 marks the best days of leave, ?paper=letter is the other size. PDFs are

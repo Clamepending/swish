@@ -130,8 +130,8 @@ export function trail(origin: string, steps: [string, string][]): { ld: string; 
   };
 }
 
-export const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+export const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og", lang = "en") => `<!doctype html>
+<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${escapeHtml(origin + path)}">
@@ -838,7 +838,7 @@ export function privacyPage(origin: string): string {
     calendar, a random code in its address lets us count how many calendars there are, and how many are still in use after a week and a month. It's forgotten after 60 days without use. The poll it makes is a /decide link.</p>
   <p class="note">On /public-holidays-2027 we count how many browsers opened the page and copied the credit, and how often each file was downloaded, leaving out crawlers, and the tag on the address that brought people.</p>
   <p class="note">On /calendar-2027 we count how many browsers opened a page and sent the PDF, and how often PDFs were downloaded, with and without days of leave, leaving out crawlers, and the tag on the address that brought people. We don't keep which country or how many days.</p>
-  <p class="note">On /time-off the country, the days of leave and any holidays you change are only in the address of the page and in the link you send, which our server reads to work out the plan and
+  <p class="note">On /time-off, also in French (/conges-2027) and German (/brueckentage-2027), the country or region, the days of leave and any holidays you change are only in the address of the page and in the link you send, which our server reads to work out the plan and
     doesn't save. Counts stay: how many browsers opened the front page, a plan, a plan with a changed list, a link someone sent and a plan for two, took the picture, made a poll and tapped a share button, how many times
     an assistant asked, and the tag on the address that brought them.</p>
   <p class="note">A birthdays page (/birthdays) keeps the group's name, first names, and the day and month of each birthday. We don't ask for the year. Everyone with the link sees them, and so does any calendar

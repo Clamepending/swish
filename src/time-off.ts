@@ -6,6 +6,7 @@ import { feedbackHtml } from "./feedback";
 import { footer, head, trail } from "./guides";
 import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style } from "./holidays";
 import { planTitle, totalOff } from "./leave-image";
+import { LANGUAGES } from "./leave-words";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 export type Person = { country: Country; days: number };
@@ -20,7 +21,7 @@ const address = (origin: string, a: Pick<Ask, "me" | "like" | "them">, ref: stri
 const people = (a: Pick<Ask, "me" | "them">) => (a.them ? [a.me, a.them] : [a.me]);
 const leave = (n: number) => `${days(n)} of leave`;
 
-const more = `
+export const more = `
 .f { margin: 14px 0 18px; }
 .f label, .f legend { display: block; font-weight: 500; margin: 12px 0 6px; padding: 0; }
 .f select, .f input[type=number] { font: inherit; width: 100%; min-height: 48px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
@@ -116,14 +117,14 @@ const breaksIn = (n: number) => (n === 1 ? "1 break" : `${n} breaks`);
 
 const shareRow = (text: string) => `<p class="hint" id="s-text">${escapeHtml(text)}</p>
   <div class="c-row"><button class="c-btn primary" id="s-native" hidden>Share\u2026</button><a class="c-btn primary" id="s-wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><button class="c-btn" id="s-copy" hidden>Copy</button></div>`;
-const SHARE_JS = `const text = $("s-text") && $("s-text").textContent;
+export const SHARE_JS = `const text = $("s-text") && $("s-text").textContent;
 if (text) {
   $("s-wa").addEventListener("click", () => count("shared"));
   $("s-copy").hidden = false;
-  $("s-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("s-copy").textContent = "Copied"; count("shared"); } catch (e) { prompt("Copy this:", text); } };
+  $("s-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("s-copy").textContent = $("s-copy").dataset.done || "Copied"; count("shared"); } catch (e) { prompt($("s-copy").dataset.ask || "Copy this:", text); } };
   if (navigator.share) { $("s-native").hidden = false; $("s-wa").classList.remove("primary"); $("s-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
 }`;
-const PICTURE_JS = `const save = $("y-save"), send = $("y-share");
+export const PICTURE_JS = `const save = $("y-save"), send = $("y-share");
 if (save) {
   save.addEventListener("click", () => count("picture"));
   // Phones can hand the picture itself to another app.
@@ -239,7 +240,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   ${long3.length ? `<p>Long weekends that take no leave: ${long3.map(span).join("; ")}.</p>` : ""}
   ${about([c])}
-  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", `${SHARE_JS}\n${PICTURE_JS}${c.own ? `\ncount("list");` : ""}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
+  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>${LANGUAGES.filter((l) => l.country === c.slug).map((l) => `\n  <p lang="${l.lang}"><a href="${l.path}" hreflang="${l.lang}">${escapeHtml(l.t.h1)}</a></p>`).join("")}`, "plan", `${SHARE_JS}\n${PICTURE_JS}${c.own ? `\ncount("list");` : ""}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
   // The preview of the link is the plan itself.
   return plan.breaks.length ? html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${escapeHtml(chosen)}`).replace(/(og:image:alt" content=")[^"]*/, `$1${escapeHtml(`${off} in ${c.name} in 2027, break by break`)}`) : html;
 }
