@@ -234,7 +234,7 @@ export function birthdaysMakerPage(origin: string, year: number, gone = false): 
   <div id="b-poll" hidden>${widget("Which evening works for yours?")}</div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Meet every month? <a href="/club?ref=birthdays">Get a calendar that asks for the next date</a>. Friends abroad? <a href="/days-off?ref=birthdays">See the days off you share</a>.</p>
+  <p style="margin-top:22px">What else will 2027 bring? <a href="/bingo?ref=birthdays">Make your bingo card</a>. Meet every month? <a href="/club?ref=birthdays">Get a calendar that asks for the next date</a>. Friends abroad? <a href="/days-off?ref=birthdays">See the days off you share</a>.</p>
   ${feedbackHtml("plan", "birthdays-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

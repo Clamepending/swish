@@ -1,6 +1,7 @@
 // /days-off: which 2027 days off people in different countries share, and the breaks they could take together (dates in src/holidays.ts).
 // The answer is in the HTML, so it can be read and found without a script. The script only turns ticked breaks into a /decide poll.
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson, planHeaders } from "./guides";
 import { breaks, COUNTRIES, freeWeekends, MAX_COUNTRIES, pathFor, sharedDays, type Break, type Country } from "./holidays";
@@ -63,7 +64,8 @@ const picker = (chosen: Country[], button: string, ref: string) => `<form action
   </form>`;
 
 // Counts a step once a day per browser.
-export const countJs = (tool: string) => `const ref = new URLSearchParams(location.search).get("ref") || undefined;
+export const countJs = (tool: string) => `${CAME_FROM_JS}
+const ref = cameFrom();
 function count(step) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_${tool}_" + step;
   try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (e) {}

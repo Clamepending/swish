@@ -59,7 +59,7 @@ test("the pages: who's first in the preview, private, and safe with odd words", 
   assert.ok(hub.body.includes(`Who gets to ${year} first?`) && !hub.body.includes("\u2014") && !one.body.includes("\u2014") && !/noindex/.test(hub.body));
   assert.deepEqual([gone.status, /doesn't work any more/.test(gone.body)], [404, true]);
   assert.ok((await get("/sitemap.xml")).body.includes("/midnight</loc>"));
-  for (const [path, ref] of [["/", "home"], ["/fair", "fair"]]) assert.ok((await get(path)).body.includes(`/midnight?ref=${ref}`), path);
+  for (const path of ["/", "/fair"]) assert.ok((await get(path)).body.includes('href="/midnight"'), path);
   assert.equal((await fetch(BASE + "/og-midnight.png")).headers.get("content-type"), "image/png");
   assert.match((await get("/privacy")).body, /\/midnight/);
 });

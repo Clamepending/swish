@@ -229,7 +229,7 @@ export function sealedMakerPage(origin: string, gone = false): string {
   </div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Planning the year too? <a href="/whos-off?ref=sealed">See who's off when</a>, or <a href="/birthdays?ref=sealed">keep everyone's birthdays</a>. Can't agree on something? <a href="/decide?ref=sealed">Give everyone one veto</a>.</p>
+  <p style="margin-top:22px">Rather play it all year? <a href="/bingo?ref=sealed">Make a 2027 bingo card</a> with friends. Planning the year too? <a href="/whos-off?ref=sealed">See who's off when</a>, or <a href="/birthdays?ref=sealed">keep everyone's birthdays</a>. Can't agree on something? <a href="/decide?ref=sealed">Give everyone one veto</a>.</p>
   ${feedbackHtml("plan", "sealed-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

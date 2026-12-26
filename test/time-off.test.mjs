@@ -96,7 +96,7 @@ test("the front page finds the country without a script, and odd addresses are h
     assert.equal(r.status, 200, q); assert.ok(!r.body.includes('"><script') && !r.body.includes("<b>\""), q);
   }
   assert.match(words((await get("/time-off/uk?days=999")).body), /1 to 30/);
-  assert.ok((await get("/")).body.includes("/time-off?ref=home") && (await get("/days-off")).body.includes("/time-off?ref=daysoff"));
+  assert.ok((await get("/")).body.includes('href="/time-off"') && (await get("/days-off")).body.includes('href="/time-off"'));
   assert.equal((await fetch(BASE + "/og-time-off.png")).headers.get("content-type"), "image/png");
 });
 

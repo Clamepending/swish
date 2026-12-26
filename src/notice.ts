@@ -1,6 +1,7 @@
 // /notice: a page to print, with a QR code to an ordinary group link, for people with no shared chat (a building, an allotment, a
 // climbing gym). Whoever scans it is a stranger to the rest, so only the organizer sees names: guestPlanView in index.ts.
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson } from "./guides";
 import { escapeHtml, styles as pageStyles } from "./pages";
@@ -18,7 +19,8 @@ const CALL = `const post = async (path, body) => {
   if (!r.ok) throw new Error(d.error || "Something went wrong. Try again.");
   return d;
 };
-const ref = new URLSearchParams(location.search).get("ref") || undefined;
+${CAME_FROM_JS}
+const ref = cameFrom();
 function count(step) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_notice_" + step;
   try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (e) {}

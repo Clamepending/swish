@@ -214,7 +214,7 @@ export function midnightMakerPage(origin: string, year: number, gone = false): s
   <ul class="f-list"><li class="m-in"><span class="n">Ken<small>3:00 PM your time</small></span><span class="t">${year}</span></li><li><span class="n">Priya<small>6:30 PM your time</small></span><span class="t">1 h 10 min</span></li><li><span class="n">Maya (you)<small>Midnight where you'll be</small></span><span class="t">6 h 40 min</span></li></ul>
   <h2>Questions</h2>
   ${all.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Just want to call? <a href="/fair?ref=midnight">Find the fairest time for everyone</a>. Hoping to meet in ${year}? <a href="/days-off?ref=midnight">See the days off you share</a>.</p>
+  <p style="margin-top:22px">Something to do at the party? <a href="/bingo?ref=midnight">Make 2027 bingo cards together</a>. Just want to call? <a href="/fair?ref=midnight">Find the fairest time for everyone</a>. Hoping to meet in ${year}? <a href="/days-off?ref=midnight">See the days off you share</a>.</p>
   ${feedbackHtml("plan", "midnight-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

@@ -12,7 +12,7 @@ test("/try is served with the strict headers and links in from the landing, gues
   assert.match(html, /via: "try"/);
   assert.match(html, /localStorage.setItem\("swish_key"/, "same key the inbox and MCP sign-in page use");
   const landing = await (await fetch(`${BASE}/`, { headers: { accept: "text/html" } })).text();
-  assert.match(landing, /<a href="\/try\?ref=home">Try it in your browser first<\/a>/);
+  assert.match(landing, /<a href="\/try">Try it in your browser first<\/a>/);
   const demoPage = await (await fetch(`${BASE}/u/swish-demo`, { headers: { accept: "text/html" } })).text();
   assert.match(demoPage, /href="\/try\?ref=page"/);
 });
@@ -88,14 +88,14 @@ test("register takes a campaign tag with via: try, validated; it stays out of th
   }
 });
 
-test("/try reads ?ref= and sends only well-formed tags; pages tag their own links to /try", async () => {
+test("/try reads ?ref= and sends only well-formed tags; without one it goes by the page they came from (clean-links.test.mjs)", async () => {
   const html = await (await fetch(`${BASE}/try?ref=x-video`, { headers: { accept: "text/html" } })).text();
   assert.match(html, /new URLSearchParams\(location\.search\)\.get\("ref"\)/);
+  assert.match(html, /let r = cameFrom\(\);/);
   assert.match(html, /\/\^\[a-z0-9\]\[a-z0-9-\]\{0,39\}\$\/\.test\(r\)/, "same rule as the server");
-  for (const [path, ref] of [["/plan/group-dinner", "plan-group-dinner"], ["/connect/claude", "connect-claude"], ["/connect", "connect"]]) {
+  for (const path of ["/plan/group-dinner", "/connect/claude", "/connect"]) {
     const page = await (await fetch(`${BASE}${path}`, { headers: { accept: "text/html" } })).text();
-    assert.ok(page.includes(`href="/try?ref=${ref}"`), `${path} -> ${ref}`);
-    assert.ok(!page.includes('href="/try"'), `${path} has no untagged /try link`);
+    assert.ok(page.includes('href="/try"') && !page.includes('href="/try?'), `${path}: a clean link`);
   }
 });
 

@@ -95,7 +95,7 @@ test("the pages: found by search, linked from others, private, and safe with odd
   assert.match(hub.body, /<h1>What day is your birthday in 20\d\d\?<\/h1>/);
   assert.ok(!hub.body.includes("\u2014") && !/noindex/.test(hub.body) && /og-birthdays\.png/.test(hub.body));
   assert.ok((await get("/sitemap.xml")).body.includes("/birthdays</loc>"));
-  for (const [path, ref] of [["/", "home"], ["/club", "club"], ["/sealed", "sealed"]]) assert.ok((await get(path)).body.includes(`/birthdays?ref=${ref}`), path);
+  for (const path of ["/", "/club", "/sealed"]) assert.ok((await get(path)).body.includes('href="/birthdays"'), path);
   assert.equal((await fetch(BASE + "/og-birthdays.png")).headers.get("content-type"), "image/png");
   assert.match((await get("/privacy")).body, /\/birthdays/);
   assert.ok(page.status === 200 && !page.body.includes("</script><b>x") && !page.body.includes("\u2014"));

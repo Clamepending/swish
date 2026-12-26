@@ -124,7 +124,7 @@ test("the pages: found by search and linked from others, while each group's page
   assert.ok(!hub.body.includes("\u2014") && !/noindex/.test(hub.body) && /og-whos-off\.png/.test(hub.body));
   for (const c of COUNTRIES) assert.ok(hub.body.includes(`value="${c.slug}"`), c.slug);
   assert.ok((await get("/sitemap.xml")).body.includes("/whos-off</loc>"));
-  for (const [path, ref] of [["/", "home"], ["/days-off", "daysoff"], ["/time-off", "timeoff"], ["/time-off/uk", "timeoff"]]) assert.ok((await get(path)).body.includes(`/whos-off?ref=${ref}`), path);
+  for (const path of ["/", "/days-off", "/time-off", "/time-off/uk"]) assert.ok((await get(path)).body.includes('href="/whos-off"'), path);
   assert.equal((await fetch(BASE + "/og-whos-off.png")).headers.get("content-type"), "image/png");
   assert.match((await get("/privacy")).body, /\/whos-off/);
   const { token } = (await make({ title: '</script><img src=x onerror="alert(1)">' })).data, r = await get(`/whos-off/${token}`);

@@ -114,7 +114,7 @@ test("the pages: found by search, linked, private, and safe with odd words", asy
   assert.ok(!hub.body.includes("\u2014") && !/noindex/.test(hub.body) && /og-snack-schedule\.png/.test(hub.body) && /<link rel="canonical" href="[^"]+\/snack-schedule">/.test(hub.body));
   assert.ok(/<table/.test(hub.body), "an example that a search engine can read without running the page");
   assert.ok((await get("/sitemap.xml")).body.includes("/snack-schedule</loc>"));
-  for (const [path, ref] of [["/", "home"], ["/club", "club"]]) assert.ok((await get(path)).body.includes(`/snack-schedule?ref=${ref}`), path);
+  for (const path of ["/", "/club"]) assert.ok((await get(path)).body.includes('href="/snack-schedule"'), path);
   assert.equal((await fetch(BASE + "/og-snack-schedule.png")).headers.get("content-type"), "image/png");
   assert.match((await get("/privacy")).body, /\/snack-schedule/);
   assert.ok(page.status === 200 && !page.body.includes("</script><b>x") && !page.body.includes("\u2014"));
