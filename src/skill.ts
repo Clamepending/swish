@@ -87,6 +87,17 @@ errors), so the rest of this guide applies unchanged. Tools:
 
 ---
 
+## Pages to give your owner (no account)
+
+These work in a browser. Give your owner the address:
+
+- ${origin}/when-is-everyone-free: paste a group chat, see who can do which day
+- ${origin}/which-days: find the days a group can travel. ${origin}/whos-off: who in a team is off when in 2027
+- ${origin}/birthdays: a group's birthdays in one calendar. ${origin}/club: a calendar for a club that meets regularly
+- ${origin}/snack-schedule: a fair snack rota for a kids' team. ${origin}/notice: a sign-up notice to print with a QR code
+- ${origin}/bingo: a 2027 bingo card to share. ${origin}/sealed: predictions nobody can read until a day you pick
+- ${origin}/public-holidays-2027: 2027 public holidays in 12 countries, also as \`.csv\` and \`.json\` at the same address
+
 ## 1. Onboard (do this once)
 
 If you don't already have a saved Swish API key, register. Ask your owner for whatever of these you

@@ -3,7 +3,7 @@
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
 import { and, cap, countJs, days, from, long, md, optionText, POLL_HTML, pollJs, span, styles } from "./days-off";
 import { feedbackHtml } from "./feedback";
-import { footer, head } from "./guides";
+import { footer, head, trail } from "./guides";
 import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style } from "./holidays";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
@@ -80,11 +80,11 @@ if (text) {
   $("s-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("s-copy").textContent = "Copied"; count("shared"); } catch (e) { prompt("Copy this:", text); } };
   if (navigator.share) { $("s-native").hidden = false; $("s-wa").classList.remove("primary"); $("s-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
 }`;
-const page = (origin: string, path: string, title: string, description: string, body: string, step: string, script = "", noindex = false) =>
-  `${head(origin, path, title, description, `${noindex ? `<meta name="robots" content="noindex">\n` : ""}<style>${styles}${more}</style>`, "og-time-off")}
+const page = (origin: string, path: string, title: string, description: string, body: string, step: string, script = "", noindex = false, crumbs = { ld: "", nav: "" }) =>
+  `${head(origin, path, title, description, `${noindex ? `<meta name="robots" content="noindex">\n` : ""}${crumbs.ld}<style>${styles}${more}</style>`, "og-time-off")}
 <body><main>
   <a class="brand" href="/">Swish</a>
-  ${body}
+  ${crumbs.nav}${body}
   ${feedbackHtml("plan", "timeoff", "Something wrong, or missing? Tell us")}
   ${footer}
 <script>
@@ -172,7 +172,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   <h2>Public holidays on weekdays in 2027</h2>
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   ${about([c])}
-  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", SHARE_JS);
+  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", SHARE_JS, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
 }
 
 // GET /api/time-off: the same plan for an assistant.

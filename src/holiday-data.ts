@@ -1,0 +1,71 @@
+// /public-holidays-2027: the dates behind /days-off (src/holidays.ts) as one table, a CSV and a JSON file. Marked up as a schema.org Dataset,
+// which is what Google Dataset Search reads. No licence is named: nobody has chosen one yet.
+import { cap, countJs, styles } from "./days-off";
+import { feedbackHtml } from "./feedback";
+import { footer, head, ldJson, trail } from "./guides";
+import { COUNTRIES } from "./holidays";
+import { escapeHtml } from "./pages";
+
+export const DATA_PATH = "/public-holidays-2027";
+const CHECKED = "2026-12-24", NAME = "Public holidays in 2027 in 12 countries";
+// ISO 3166-1, by the slug in src/holidays.ts.
+const CODES: Record<string, string> = { australia: "AU", canada: "CA", france: "FR", germany: "DE", india: "IN", ireland: "IE", mexico: "MX", netherlands: "NL", "new-zealand": "NZ", singapore: "SG", uk: "GB", us: "US" };
+
+const weekday = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(Date.parse(d));
+const ROWS = COUNTRIES.flatMap((c) => c.days.map((d) => ({ date: d.date, weekday: weekday(d.date), country_code: CODES[c.slug], country: c.short, holiday: d.name, note: d.note ?? "" })))
+  .sort((a, b) => (a.date === b.date ? (a.country < b.country ? -1 : 1) : a.date < b.date ? -1 : 1));
+const COLUMNS = ["date", "weekday", "country_code", "country", "holiday", "note"] as const;
+
+const cell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+export const dataCsv = () => [COLUMNS.join(","), ...ROWS.map((r) => COLUMNS.map((k) => cell(r[k])).join(","))].join("\r\n") + "\r\n";
+export const dataJson = (origin: string) => ({
+  name: NAME, year: 2027, checked: CHECKED, page: `${origin}${DATA_PATH}`,
+  countries: COUNTRIES.map((c) => ({ country_code: CODES[c.slug], country: c.short, about: c.about, source: c.source[1] })),
+  holidays: ROWS,
+});
+
+export function dataPage(origin: string): string {
+  const url = `${origin}${DATA_PATH}`, names = COUNTRIES.map((c) => c.short), crumbs = trail(origin, [["Days off", "/days-off"], ["2027 public holidays", DATA_PATH]]);
+  const about = `${ROWS.length} public holidays in 2027 in ${names.slice(0, -1).join(", ")} and ${names.at(-1)}: the date people are actually off, the weekday, the country and the name of the holiday.`;
+  const limits = "Holidays that only some states, provinces or regions have are marked in a note, or left out: each country's entry says which.";
+  const set = {
+    "@context": "https://schema.org", "@type": "Dataset", name: NAME, description: `${about} ${limits} Checked on December 24, 2026 against a published list for each country.`, url,
+    keywords: ["public holidays 2027", "bank holidays 2027", "federal holidays 2027", "holiday calendar", "CSV", "JSON"], isAccessibleForFree: true, dateModified: CHECKED,
+    creator: { "@type": "Organization", name: "Swish", url: `${origin}/` }, temporalCoverage: "2027-01-01/2027-12-31",
+    spatialCoverage: COUNTRIES.map((c) => ({ "@type": "Place", name: cap(c.name).replace(/^The /, "") })), variableMeasured: [...COLUMNS], isBasedOn: COUNTRIES.map((c) => c.source[1]),
+    distribution: [["CSV", "text/csv", "csv"], ["JSON", "application/json", "json"]].map(([name, encodingFormat, end]) => ({ "@type": "DataDownload", name, encodingFormat, contentUrl: `${url}.${end}` })),
+  };
+  return `${head(origin, DATA_PATH, "Public holidays 2027 in 12 countries: CSV, JSON and table \u00b7 Swish", `${ROWS.length} public holidays in 2027 for ${names.join(", ")}. Download as CSV or JSON, or load it in a spreadsheet. No account.`,
+    `${crumbs.ld}${ldJson(set)}\n<style>${styles}</style>`, "og-days-off")}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  ${crumbs.nav}
+  <h1>Public holidays in 2027, as a file</h1>
+  <p class="lede">${escapeHtml(about)}</p>
+  <div class="c-row"><a class="c-btn primary" href="${DATA_PATH}.csv" download="public-holidays-2027.csv">Download CSV</a><a class="c-btn" href="${DATA_PATH}.json" download="public-holidays-2027.json">Download JSON</a></div>
+  <p class="hint">No account or key. ${escapeHtml(limits)}</p>
+  <h2>Load it straight from here</h2>
+  <p>In Google Sheets:</p>
+  <pre>=IMPORTDATA("${escapeHtml(url)}.csv")</pre>
+  <p style="margin-top:12px">In a terminal:</p>
+  <pre>curl -s ${escapeHtml(url)}.json</pre>
+  <p style="margin-top:12px">Web pages on other sites can fetch both files too.</p>
+  <h2>Every date</h2>
+  <div class="t-wrap"><table><thead><tr><th>Date</th><th>Country</th><th>Holiday</th></tr></thead><tbody>
+  ${ROWS.map((r) => `<tr><td>${r.date}<small>${r.weekday}</small></td><td>${escapeHtml(r.country)}</td><td>${escapeHtml(r.holiday)}${r.note ? `<small>${escapeHtml(r.note)}</small>` : ""}</td></tr>`).join("\n  ")}
+  </tbody></table></div>
+  <h2>Where the dates come from</h2>
+  <p>A holiday that moves from a weekend to a weekday is listed on the weekday. We checked each list on December 24, 2026. Governments can still add or move a day.</p>
+  ${COUNTRIES.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.</p>`).join("\n  ")}
+  <h2>Planning something with them?</h2>
+  <p><a href="/days-off">See which days off two or more countries share</a>, or <a href="/time-off">which days of leave to take</a>.</p>
+  ${feedbackHtml("plan", "holidays", "Something wrong with a date? Tell us")}
+  ${footer}
+<script>
+(() => {
+${countJs("holidays")}
+count("home");
+})();
+</script>
+</main></body></html>`;
+}

@@ -23,6 +23,7 @@ import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
 import { typedName } from "./names";
 import { arrival } from "./arrivals";
+import { DATA_PATH, dataCsv, dataJson, dataPage } from "./holiday-data";
 import { cleanLinks } from "./clean-links";
 import { snackText, type SnackSlot } from "./snack-text";
 import { SNACKS_BRINGING_MAX, SNACKS_MAX_SLOTS, SNACKS_NOTE_MAX, SNACKS_TITLE_MAX, snacksIcs, snacksMakerPage, snacksPage, type SnackLink, type SnacksView } from "./snacks";
@@ -376,7 +377,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -439,6 +440,8 @@ const worker = {
         const off = url.pathname.match(/^\/days-off(?:\/([^/]{1,200}))?\/?$/);
         if (off?.[1]?.endsWith(".ics")) return daysOffFeed(env, url, off[1].slice(0, -4));
         if (off) return showDaysOff(url, origin, off[1]);
+        const data = url.pathname.match(/^\/public-holidays-2027(?:\.(csv|json))?\/?$/);
+        if (data) return data[1] ? holidayFile(req, env, origin, data[1] === "csv" ? "csv" : "json") : new Response(dataPage(origin), { headers: planHeaders });
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
         if (time) return showTimeOff(url, origin, time[1]);
         const away = url.pathname.match(/^\/whos-off(?:\/([^/]{1,60}))?\/?$/);
@@ -4257,7 +4260,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4297,6 +4300,19 @@ function showDaysOff(url: URL, origin: string, given: string | undefined): Respo
   if (!chosen) return new Response(daysOffHubPage(origin, [], "We don't have that one. Pick the countries here."), { status: 404, headers: { ...daysOffHeaders, ...NOINDEX } });
   if (url.pathname !== pathFor(chosen)) return go(pathFor(chosen), 301);
   return new Response(daysOffPage(origin, chosen, dayOf(now())), { headers: { ...daysOffHeaders, ...(chosen.length > 2 ? NOINDEX : {}) } });
+}
+
+// GET /public-holidays-2027.csv and .json. A count, except for crawlers. Past the hourly limit the file still comes, uncounted.
+async function holidayFile(req: Request, env: Env, origin: string, kind: "csv" | "json"): Promise<Response> {
+  const agent = req.headers.get("user-agent");
+  if (req.method === "GET" && !req.cf?.verifiedBotCategory && !/bot|crawl|spider/i.test(agent ?? "")) {
+    try {
+      await rateLimit(env, `holidays:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "");
+      await addToolCount(env, "holidays", kind, checkRef(agent));
+    } catch (err) { if (!(err instanceof HttpError)) console.error(err); }
+  }
+  const headers = { "content-type": kind === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8", "access-control-allow-origin": "*", "x-content-type-options": "nosniff", link: `<${origin}${DATA_PATH}>; rel="canonical"` };
+  return new Response(kind === "csv" ? dataCsv() : JSON.stringify(dataJson(origin), null, 1), { headers });
 }
 
 // GET /api/days-off?countries=uk,us: the same for an assistant. A count, and whether our skill asked. Not which countries.

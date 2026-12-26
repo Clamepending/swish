@@ -93,6 +93,7 @@ ul { padding-left: 20px; margin: 0; }
 ul li { margin-bottom: 6px; }
 .note { font-size: 14px; color: var(--muted); margin-top: 8px; }
 .cta { display: inline-block; margin-top: 4px; font-weight: 600; border-color: var(--text); }
+nav.trail { font-size: 14px; color: var(--muted); margin: 0 0 14px; }
 nav.others { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
 footer { margin-top: 48px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 18px; }
 `;
@@ -120,6 +121,15 @@ export const guideHeaders = {
 // JSON inside <script type="application/ld+json">: escape "<" so no string can close the tag.
 export const ldJson = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
+// Where a page sits, for people (nav) and for search results (ld). steps: [name, path], the last one is the page itself.
+export function trail(origin: string, steps: [string, string][]): { ld: string; nav: string } {
+  const all: [string, string][] = [["Swish", "/"], ...steps];
+  return {
+    ld: ldJson({ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: all.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${origin}${path}` })) }),
+    nav: `<nav class="trail" aria-label="Where you are">${all.map(([name, path], i) => (i < all.length - 1 ? `<a href="${path}">${escapeHtml(name)}</a> / ` : `<span aria-current="page">${escapeHtml(name)}</span>`)).join("")}</nav>`,
+  };
+}
+
 export const head = (origin: string, path: string, title: string, description: string, extra = "", card: Parameters<typeof ogImageTags>[1] = "og") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
@@ -134,7 +144,7 @@ ${ogImageTags(origin, card)}
 ${extra}
 <style>${guideStyles}</style></head>`;
 
-export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/which-days">Find dates for a trip</a><a href="/bingo">2027 bingo card</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/birthdays?ref=footer">Everyone's birthdays</a><a href="/fair">Fairest time across time zones</a><a href="/snack-schedule?ref=footer">Snack schedule maker</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
+export const footer = `<footer><a href="/">Swish home</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Help</a><a href="/try?ref=footer">Try it in your browser</a><a href="/connect">Setup guides</a><a href="/plan/group-dinner">Plan a group dinner</a><a href="/plan/find-a-time-with-friends">Find a time with friends</a><a href="/discord-time-poll">Time poll for Discord</a><a href="/at">Share a time</a><a href="/when-is-everyone-free?ref=footer">When is everyone free?</a><a href="/tonight">Anyone up for tonight?</a><a href="/decide?ref=footer">Can't agree? One veto each</a><a href="/club?ref=footer">A calendar for your club</a><a href="/notice?ref=footer">A notice to print</a><a href="/days-off">Days off you share</a><a href="/public-holidays-2027">2027 public holidays, as a file</a><a href="/time-off?ref=footer">Plan 2027 leave together</a><a href="/whos-off">Who's off when</a><a href="/which-days">Find dates for a trip</a><a href="/bingo">2027 bingo card</a><a href="/sealed?ref=footer">Sealed 2027 predictions</a><a href="/birthdays?ref=footer">Everyone's birthdays</a><a href="/fair">Fairest time across time zones</a><a href="/snack-schedule?ref=footer">Snack schedule maker</a><a href="/midnight?ref=footer">Who gets to the new year first?</a><a href="/play">When are players on?</a><a href="/embed">A button for your group's page</a><a href="/when">From your terminal</a><a href="/inbox">Your agent's inbox</a></footer>`;
 
 export function guidePage(origin: string, slug: string): string | null {
   const g = GUIDES.find((x) => x.slug === slug);
@@ -826,6 +836,7 @@ export function privacyPage(origin: string): string {
   <p class="note">On /days-off we keep counts only: how many browsers opened the front page, opened a page for a group of countries, made a poll and shared it, how many
     times an assistant asked for the same dates, and the tag on the address that brought them. We don't keep which countries. If you add the
     calendar, a random code in its address lets us count how many calendars there are, and how many are still in use after a week and a month. It's forgotten after 60 days without use. The poll it makes is a /decide link.</p>
+  <p class="note">On /public-holidays-2027 we count how many browsers opened the page and how often each file was downloaded, leaving out crawlers, and the tag on the address that brought people.</p>
   <p class="note">On /time-off the country and the days of leave are only in the address of the page and in the link you send, which our server reads to work out the plan and
     doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, made a poll and tapped a share button, how many times
     an assistant asked, and the tag on the address that brought them.</p>
