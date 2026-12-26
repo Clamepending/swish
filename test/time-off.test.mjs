@@ -57,7 +57,9 @@ test("one person's page: the plan is in the HTML, with the days to ask for", asy
   assert.equal(r.status, 200);
   assert.ok(!r.body.includes("\u2014"));
   assert.match(r.body, /<link rel="canonical" href="[^"]+\/time-off\/uk">/);
-  assert.match(text, new RegExp(`${p.used[0]} days of leave`)); assert.match(text, new RegExp(`${p.off} days off`));
+  const all = p.off + p.free.reduce((n, b) => n + b.days, 0);
+  assert.ok(text.includes(`${p.used[0]} days of leave, ${all} days off`), "with the long weekends you have anyway");
+  if (p.free.length) assert.ok(text.includes(`${p.off} of them in `), "and how many are in breaks you book");
   assert.equal((r.body.match(/data-break=/g) ?? []).length, p.breaks.length);
   assert.match(text, /England and Wales/); assert.match(text, /GOV\.UK/);
   for (const [, s] of r.body.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(s));
