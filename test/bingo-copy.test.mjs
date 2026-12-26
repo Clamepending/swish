@@ -4,10 +4,11 @@ import { randomBytes } from "node:crypto";
 import { inflateSync, crc32 } from "node:zlib";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
 import { cardDrawer } from "../src/bingo-image.ts";
+import { painter } from "../src/draw.ts";
 import { FONT } from "../src/bingo-font.ts";
 
 // A bingo card with a public link: the preview is the card itself, and whoever opens it can copy it. No account.
-const { cardPng, canDraw } = cardDrawer(FONT);
+const { cardPng, canDraw } = cardDrawer(painter(FONT));
 const me = () => randomBytes(16).toString("hex");
 let n = 0;
 const ip = () => `10.107.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;

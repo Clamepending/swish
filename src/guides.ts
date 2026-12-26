@@ -838,7 +838,7 @@ export function privacyPage(origin: string): string {
     calendar, a random code in its address lets us count how many calendars there are, and how many are still in use after a week and a month. It's forgotten after 60 days without use. The poll it makes is a /decide link.</p>
   <p class="note">On /public-holidays-2027 we count how many browsers opened the page and copied the credit, and how often each file was downloaded, leaving out crawlers, and the tag on the address that brought people.</p>
   <p class="note">On /time-off the country and the days of leave are only in the address of the page and in the link you send, which our server reads to work out the plan and
-    doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, made a poll and tapped a share button, how many times
+    doesn't save. Counts stay: how many browsers opened the front page, a plan, a link someone sent and a plan for two, took the picture, made a poll and tapped a share button, how many times
     an assistant asked, and the tag on the address that brought them.</p>
   <p class="note">A birthdays page (/birthdays) keeps the group's name, first names, and the day and month of each birthday. We don't ask for the year. Everyone with the link sees them, and so does any calendar
     someone adds it to. People can add their friends' birthdays. You can remove yourself and anyone you added, and whoever made the page can remove anyone or delete it. A random code in your browser marks what's yours. All of it is deleted within the

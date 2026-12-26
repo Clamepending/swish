@@ -16,6 +16,8 @@ import { BIRTHDAYS_MAX_PEOPLE, BIRTHDAYS_TITLE_MAX, birthdaysIcs, birthdaysMaker
 import { BINGO_PEOPLE, BINGO_WRITTEN, bingoCardPage, bingoMakerPage, bingoPage, cardSquares, cardTitle, type BingoLink, type BingoView, type SharedCard, type SharedSquare } from "./bingo";
 import { FONT } from "./bingo-font";
 import { CARD_COLOURS, cardDrawer, type CardColour } from "./bingo-image";
+import { painter } from "./draw";
+import { yearDrawer } from "./leave-image";
 import { BINGO_YEAR, CARD, deal, fill, PACKS, SQUARE_MAX, starterText, swapIn, swapOut, type Pack } from "./bingo-deal";
 import { DATES_MAX_DAYS, DATES_MAX_LENGTH, DATES_MAX_PEOPLE, DATES_TITLE_MAX, lastDay, whichDaysIcs, whichDaysMakerPage, whichDaysPage, type DatesLink, type DatesView } from "./which-days";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
@@ -52,8 +54,8 @@ import ogWhosOff from "../assets/og-whos-off.png";
 import ogSealed from "../assets/og-sealed.png";
 import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
-import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths } from "./days-off";
-import { COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
+import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
+import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
@@ -442,6 +444,10 @@ const worker = {
         if (off) return showDaysOff(url, origin, off[1]);
         const data = url.pathname.match(/^\/public-holidays-2027(?:\.(csv|json))?\/?$/);
         if (data) return data[1] ? holidayFile(req, env, origin, data[1] === "csv" ? "csv" : "json") : new Response(dataPage(origin), { headers: planHeaders });
+        // The short address on every leave picture (src/leave-image.ts).
+        if (url.pathname === "/leave") return new Response(null, { status: 302, headers: { location: "/time-off?ref=picture", ...NOINDEX } });
+        const drawn = url.pathname.match(/^\/time-off\/([^/]{1,60})\.png$/);
+        if (drawn) return leavePicture(url, drawn[1]);
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
         if (time) return showTimeOff(url, origin, time[1]);
         const away = url.pathname.match(/^\/whos-off(?:\/([^/]{1,60}))?\/?$/);
@@ -4103,7 +4109,7 @@ function bingoSquares(v: unknown): SharedSquare[] {
 }
 
 // A card with a public link, to look at and copy.
-const bingoDrawer = cardDrawer(FONT), drawable = (c: SharedCard) => bingoDrawer.canDraw(cardSquares(c).map((s) => s.text).join(" "));
+const painted = painter(FONT), yearPicture = yearDrawer(painted), bingoDrawer = cardDrawer(painted), drawable = (c: SharedCard) => bingoDrawer.canDraw(cardSquares(c).map((s) => s.text).join(" "));
 async function sharedCard(env: Env, id: string): Promise<SharedCard | null> {
   if (!/^[0-9a-f]{10}$/.test(id)) return null;
   const c = await env.DB.prepare("SELECT id, year, name, pack, card, done, colour, owner_hash FROM bingo_cards WHERE id = ?").bind(id).first<Omit<SharedCard, "card" | "done"> & { card: string; done: string }>();
@@ -4260,7 +4266,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { holidays: ["home", "credit"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4350,6 +4356,14 @@ function showTimeOff(url: URL, origin: string, given: string | undefined): Respo
   const problem = typed !== null && !days ? wrongDays : q.has("with") && !other ? "Pick a country for them." : other && !theirs ? wrongDays : undefined;
   const a: Ask = { me: { country, days: days ?? DEFAULT_DAYS }, like, ref, problem, ...(other && theirs ? { them: { country: other, days: theirs } } : { ask: q.get("ask") === "1" }) };
   return html(timeOffPage(origin, a, dayOf(now())), 200, !!(a.them || a.ask));
+}
+
+// GET /time-off/uk.png?days=15&like=best: the plan as a picture to post. With wide=1, the shape link previews want.
+async function leavePicture(url: URL, given: string): Promise<Response> {
+  const q = url.searchParams, country = COUNTRIES.find((c) => c.slug === given), like = STYLES.find((s) => s === q.get("like")) ?? "best";
+  const plan = country && planLeave([{ country, days: readDays(q.get("days")) ?? DEFAULT_DAYS }], fromDay(dayOf(now())), like);
+  if (!country || !plan?.breaks.length) return new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
+  return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
 }
 
 // GET /api/time-off?country=uk&days=15&with_country=us&their_days=10&like=weeks: the same for an assistant. A count, not what was asked.

@@ -5,6 +5,7 @@ import { and, cap, countJs, days, from, long, md, optionText, POLL_HTML, pollJs,
 import { feedbackHtml } from "./feedback";
 import { footer, head, trail } from "./guides";
 import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style } from "./holidays";
+import { totalOff } from "./leave-image";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 export type Person = { country: Country; days: number };
@@ -25,6 +26,7 @@ const more = `
 .f select, .f input[type=number] { font: inherit; width: 100%; min-height: 48px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .f .c-btn { width: 100%; min-height: 54px; font-size: 18px; margin: 18px 0 0; }
 .f .c-pick label { display: inline-flex; font-weight: 400; margin: 0; padding: 8px 14px; }
+.y-pic { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
 .sum { font-size: 21px; font-weight: 600; line-height: 1.35; }
 `;
 const select = (name: string, chosen?: Country) => `<select id="f-${name}" name="${name}" required><option value="">Pick a country</option>${COUNTRIES.map((c) => `<option value="${c.slug}"${c === chosen ? " selected" : ""}>${escapeHtml(c.short)}</option>`).join("")}</select>`;
@@ -54,6 +56,8 @@ function ranges(dates: string[]): string {
   }
   return and(runs.map((r) => (r.length === 1 ? md(r[0]) : `${md(r[0])} to ${r[0].slice(0, 7) === r.at(-1)!.slice(0, 7) ? Number(r.at(-1)!.slice(8)) : md(r.at(-1)!)}`)));
 }
+// What people call it where they live.
+const WORDS: Record<string, string> = { us: "maximize your PTO", canada: "maximize your vacation days" };
 const oneCountry = (ps: Person[]) => ps.every((p) => p.country === ps[0].country);
 // The public holidays on weekdays that one country has in a break, with what's uncertain about them: "Christmas Day (moved from Saturday)".
 const holidays = (c: Country, b: Planned) => c.days.filter((d) => d.date >= b.start && d.date <= b.end && ![0, 6].includes(new Date(d.date).getUTCDay())).map((d) => {
@@ -79,6 +83,20 @@ if (text) {
   $("s-copy").hidden = false;
   $("s-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("s-copy").textContent = "Copied"; count("shared"); } catch (e) { prompt("Copy this:", text); } };
   if (navigator.share) { $("s-native").hidden = false; $("s-wa").classList.remove("primary"); $("s-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
+}`;
+const PICTURE_JS = `const save = $("y-save"), send = $("y-share");
+if (save) {
+  save.addEventListener("click", () => count("picture"));
+  // Phones can hand the picture itself to another app.
+  const probe = typeof File === "function" && navigator.canShare && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
+  if (probe) {
+    send.hidden = false;
+    let file = null;
+    const load = () => (file = file || fetch(save.href).then((r) => r.blob()).then((b) => new File([b], save.download, { type: "image/png" })).catch(() => { file = null; }));
+    // Fetched before the tap: a phone only shares right after one.
+    send.addEventListener("pointerdown", load); send.addEventListener("focus", load);
+    send.onclick = async () => { const f = await load(); if (!f) return save.click(); navigator.share({ files: [f] }).then(() => count("picture")).catch((e) => { if (e.name === "NotAllowedError") save.click(); }); };
+  }
 }`;
 const page = (origin: string, path: string, title: string, description: string, body: string, step: string, script = "", noindex = false, crumbs = { ld: "", nav: "" }) =>
   `${head(origin, path, title, description, `${noindex ? `<meta name="robots" content="noindex">\n` : ""}${crumbs.ld}<style>${styles}${more}</style>`, "og-time-off")}
@@ -151,13 +169,17 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
 
   const invite = `I have ${leave(a.me.days)} for 2027. Add yours and see when we're both off: ${address(origin, a, "friend", true)}`, weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()));
   const far = [5, 10, 15, 20, 25].map((n) => [n, planLeave([{ country: c, days: n }], from(today), "best")] as const);
-  return page(origin, path, `${cap(c.name).replace(/^The /, "")} 2027: which days of leave to take for the longest breaks \u00b7 Swish`, `How to get the most days off in ${c.name} in 2027: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
+  const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = `${leave(plan.used[0])}, ${totalOff(plan)} days off`;
+  const html = page(origin, path, `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short} \u00b7 Swish`, `How to get the most days off in ${c.name} in 2027: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
     `<h1>Which days to take off in ${escapeHtml(c.name)} in 2027</h1>
   ${problem}
-  ${plan.breaks.length ? `<p class="sum">${leave(plan.used[0])}, ${plan.off} days off, in ${breaksIn(plan.breaks.length)}</p>
-  <p>That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
+  ${plan.breaks.length ? `<p class="sum">${off}</p>
+  <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
   ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>`}
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}
+  ${plan.breaks.length ? `<h2>Your year as a picture</h2>
+  <img class="y-pic" src="${escapeHtml(tall)}" width="1080" height="1440" loading="lazy" alt="${escapeHtml(`Calendar of 2027 for ${c.name}: ${off}. ${plan.breaks.map((b) => `${span(b)}`).join(", ")}.`)}">
+  <div class="c-row"><button class="c-btn primary" id="y-share" hidden>Share the picture</button><a class="c-btn" id="y-save" href="${escapeHtml(tall)}" download="2027-leave-${c.slug}.png">Save it</a></div>` : ""}
   <h2>Who are you going with?</h2>
   <p>Send them this. They add their own leave, and you both see every break you can take together.</p>
   ${shareRow(invite)}
@@ -167,12 +189,14 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${myForm("Show my days", a.ref, a)}
   <h2>How far leave goes in ${escapeHtml(c.name)}</h2>
   <div class="t-wrap"><table><thead><tr><th>Leave you have</th><th>Leave used</th><th>Days off</th></tr></thead><tbody>
-  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(p.off)}, in ${breaksIn(p.breaks.length)}</td></tr>`).join("")}
+  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(totalOff(p))}</td></tr>`).join("")}
   </tbody></table></div>
   <h2>Public holidays on weekdays in 2027</h2>
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   ${about([c])}
-  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", SHARE_JS, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
+  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", `${SHARE_JS}\n${PICTURE_JS}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
+  // The preview of the link is the plan itself.
+  return plan.breaks.length ? html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${escapeHtml(chosen)}`).replace(/(og:image:alt" content=")[^"]*/, `$1${escapeHtml(`${off} in ${c.name} in 2027, break by break`)}`) : html;
 }
 
 // GET /api/time-off: the same plan for an assistant.
