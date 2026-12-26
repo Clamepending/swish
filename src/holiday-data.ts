@@ -13,6 +13,8 @@ const CHECKED = "2026-12-26", NAME = `Public holidays in 2027 in ${COUNTRIES.len
 const CODES: Record<string, string> = { australia: "AU", canada: "CA", france: "FR", germany: "DE", india: "IN", ireland: "IE", mexico: "MX", netherlands: "NL", "new-zealand": "NZ", singapore: "SG", "hong-kong": "HK", philippines: "PH", "south-africa": "ZA", uk: "GB", us: "US" };
 
 const weekday = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(Date.parse(d));
+// Where a connection is, as Cloudflare says it ("US"), to the country we have.
+export const countryAt = (code: unknown) => COUNTRIES.find((c) => CODES[c.slug] === code)?.slug;
 const ROWS = COUNTRIES.flatMap((c) => c.days.map((d) => ({ date: d.date, weekday: weekday(d.date), country_code: CODES[c.slug], country: c.short, holiday: d.name, note: d.note ?? "" })))
   .sort((a, b) => (a.date === b.date ? (a.country < b.country ? -1 : 1) : a.date < b.date ? -1 : 1));
 const COLUMNS = ["date", "weekday", "country_code", "country", "holiday", "note"] as const;
