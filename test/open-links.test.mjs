@@ -327,3 +327,18 @@ test("sealed answers: everyone can read them from the day they open, nobody can 
   await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
   assert.deepEqual(await sql(`SELECT (SELECT COUNT(*) FROM sealed_links WHERE token = '${token}') AS links, (SELECT COUNT(*) FROM sealed_notes WHERE token = '${token}') AS notes`), [{ links: 0, notes: 0 }]);
 });
+
+test("snack schedules: kept through the season, deleted 60 days after the last game", async () => {
+  const at = { base: LINKS_BASE }, me = "a".repeat(32), made = await api("POST", "/api/snacks", { ...at, ip: ip(), body: { me, slots: [{ day: day(7), name: "Sam" }, { day: day(14) }] } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const { token } = made.data, look = async () => (await api("POST", `/api/snacks/${token}`, { ...at, ip: ip(), body: { me } })).status, sweep = () => fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  const v = (await api("POST", `/api/snacks/${token}`, { ...at, ip: ip(), body: { me } })).data;
+  await api("POST", `/api/snacks/${token}`, { ...at, ip: ip(), body: { me, action: "set", id: v.slots[1].id, from: null, name: "Jo" } });
+  await sql(`UPDATE snack_links SET created_at = ${Date.now() - 300 * 86400000} WHERE token = '${token}'; UPDATE snack_slots SET day = '${day(-59)}' WHERE token = '${token}' AND name = 'Jo'; UPDATE snack_slots SET day = '${day(-90)}' WHERE token = '${token}' AND name = 'Sam'`);
+  await sweep();
+  assert.equal(await look(), 200, "the last game was 59 days ago");
+  await sql(`UPDATE snack_slots SET day = '${day(-61)}' WHERE token = '${token}' AND name = 'Jo'`);
+  await sweep();
+  assert.equal(await look(), 404);
+  assert.deepEqual(await sql(`SELECT (SELECT COUNT(*) FROM snack_links WHERE token = '${token}') AS links, (SELECT COUNT(*) FROM snack_slots WHERE token = '${token}') AS slots, (SELECT COUNT(*) FROM snack_seen WHERE token = '${token}') AS seen`), [{ links: 0, slots: 0, seen: 0 }]);
+});
