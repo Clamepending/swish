@@ -4282,7 +4282,7 @@ const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "pictur
 // ones, and 200 new ones a day; the rest count without one.
 async function countTool(req: Request, env: Env): Promise<Response> {
   await rateLimit(env, `toolcount:ip:${ipKey(clientIp(req))}`, LIMITS.toolCountsPerIp, "that's a lot of visits");
-  const body = await readJson(req, ["tool", "step", "ref"]), tool = Object.keys(TOOL_STEPS).find((t) => t === body.tool), step = tool && TOOL_STEPS[tool].find((s) => s === body.step);
+  const body = await readJson(req, ["tool", "step", "ref"]), tool = Object.keys(TOOL_STEPS).find((t) => t === body.tool), step = tool && [...TOOL_STEPS[tool], "touched"].find((s) => s === body.step);
   if (!tool || !step) throw new HttpError(400, `"tool" must be one of: ${Object.keys(TOOL_STEPS).join(", ")}, and "step" one of its steps.`);
   await addToolCount(env, tool, step, body.ref);
   return new Response(null, { status: 204 });

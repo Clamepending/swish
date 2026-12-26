@@ -1,6 +1,7 @@
 // /days-off: which 2027 days off people in different countries share, and the breaks they could take together (dates in src/holidays.ts).
 // The answer is in the HTML, so it can be read and found without a script. The script only turns ticked breaks into a /decide poll.
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
+import { TOUCHED_JS } from "./touched";
 import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson, planHeaders, trail } from "./guides";
@@ -70,7 +71,8 @@ function count(step) {
   const today = new Date().toISOString().slice(0, 10), k = "swish_${tool}_" + step;
   try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (e) {}
   fetch("/api/count", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tool: "${tool}", step, ref }), keepalive: true }).catch(() => {});
-}`;
+}
+${TOUCHED_JS}`;
 
 export function daysOffHubPage(origin: string, chosen: Country[], problem = "", ref = ""): string {
   return `${head(origin, "/days-off", "Shared public holidays in 2027: which days off do two countries have in common? \u00b7 Swish", "Friends or family in different countries? See the 2027 public holidays you share, the long weekends that work for everyone, and how much leave each of you needs.", `<style>${styles}</style>`, "og-days-off")}
