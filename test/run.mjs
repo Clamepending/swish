@@ -31,16 +31,19 @@ const { unstable_getMiniflareWorkerOptions } = await import("wrangler");
 const { Miniflare, Log, LogLevel } = createRequire(createRequire(import.meta.url).resolve("wrangler"))("miniflare");
 
 const work = mkdtempSync(join(tmpdir(), "swish-test-")); // the built worker, an empty database, and each worker's own copy
-const stop = async () => {
-  await Promise.allSettled(servers.map((s) => s.mf.dispose()));
+let testing; // the `node --test` process
+const stop = () => Promise.allSettled(servers.map((s) => s.mf.dispose()));
+// Also when stopped early (Ctrl-C, a timeout): the tests end with this process, and Miniflare ends its servers itself.
+process.on("exit", () => {
+  try { process.kill(-testing.pid, "SIGKILL"); } catch {}
   rmSync(work, { recursive: true, force: true });
-};
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
 const fail = async (msg) => {
   console.error(msg);
   await stop();
   process.exit(1);
 };
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => fail(`stopped by ${signal}`));
 
 const wrangler = (...args) => new Promise((resolve) => {
   const p = spawn("npx", ["wrangler", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -146,12 +149,12 @@ const args = process.argv.slice(2), only = args.filter((a) => a.endsWith(".test.
 const files = only.length ? only : readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
 // Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
 const run = await new Promise((resolve) => {
-  const child = spawn("node", ["--test", ...args.filter((a) => !only.includes(a)), ...files], {
+  testing = spawn("node", ["--test", ...args.filter((a) => !only.includes(a)), ...files], {
     env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_DEV_OUTPUT: join(dev.persist, "output.log"), SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base, SWISH_TEST_URL_LINKS: links.base, SWISH_TEST_LINKS_DB: links.persist,
       SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl, SWISH_TEST_DISCORD_PRIVATE_KEY: discordPrivatePem, SWISH_TEST_OPENAI_CHALLENGE: openaiChallenge },
-    stdio: "inherit",
+    stdio: "inherit", detached: true, // a process group of its own, so that everything in it can be ended at once
   });
-  child.on("exit", (code) => resolve({ status: code }));
+  testing.on("exit", (code) => resolve({ status: code }));
 });
 if (run.status !== 0) console.error("\n--- worker logs ---\n" + servers.map((s) => s.log.slice(-3000)).join("\n---\n"));
 await stop();

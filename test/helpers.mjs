@@ -1,8 +1,16 @@
 import { mkdirSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { beforeEach } from "node:test";
 
 export const BASE = process.env.SWISH_TEST_URL ?? "http://localhost:8787";
+
+// Most limits count per clock hour or day (UTC), so a test that uses one up fails if the hour turns over halfway through.
+// No test in a file that imports this one starts in the last 20 seconds of an hour: it waits for the next.
+beforeEach(async () => {
+  const left = 3600_000 - (Date.now() % 3600_000);
+  if (left < 20_000) await new Promise((r) => setTimeout(r, left + 100));
+});
 
 let ipCounter = 0;
 // Each call gets its own fake client IP unless one is passed, so per-IP limits don't couple tests.
