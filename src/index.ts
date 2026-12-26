@@ -13,6 +13,7 @@ import { midnightMakerPage, midnightPage, type MidnightView } from "./midnight";
 import { newYearOf, raceText } from "./midnight-time";
 import { isDay } from "./birthday-days";
 import { BIRTHDAYS_MAX_PEOPLE, BIRTHDAYS_TITLE_MAX, birthdaysIcs, birthdaysMakerPage, birthdaysPage, birthdaysShareText, type BirthdayLink, type BirthdayRow, type BirthdaysView } from "./birthdays";
+import { DATES_MAX_DAYS, DATES_MAX_LENGTH, DATES_MAX_PEOPLE, DATES_TITLE_MAX, lastDay, whichDaysIcs, whichDaysMakerPage, whichDaysPage, type DatesLink, type DatesView } from "./which-days";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
 import { botsMarkdown, botsPage, isBotClient } from "./bots";
@@ -30,6 +31,7 @@ import { cleanLine, cleanText, quote, theirWords } from "./text";
 import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
+import ogWhichDays from "../assets/og-which-days.png";
 import ogFair from "../assets/og-fair.png";
 import ogMidnight from "../assets/og-midnight.png";
 import ogDecide from "../assets/og-decide.png";
@@ -204,6 +206,9 @@ const LIMITS = {
   birthdayLinksPerIp: [10, DAY], // /birthdays pages made, per client IP
   birthdayLinksTotal: [1000, DAY],
   birthdayChangesPerIp: [600, 60 * MINUTE], // birthdays added and removed there
+  datesLinksPerIp: [10, DAY], // /which-days links made, per client IP
+  datesLinksTotal: [1000, DAY],
+  datesChangesPerIp: [600, 60 * MINUTE], // days saved, people removed and dates picked there
   toolCountsPerIp: [120, 60 * MINUTE], // steps counted for /when-is-everyone-free, /notice, /days-off and /time-off, per client IP
   clubsPerIp: [5, DAY], // /club calendars made, per client IP
   clubsTotal: [300, DAY],
@@ -336,7 +341,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-which-days.png": ogWhichDays, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -360,7 +365,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/midnight</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -444,6 +449,15 @@ const worker = {
           if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
           return d ? new Response(birthdaysPage(origin, d, await birthdaysView(env, d, "", origin)), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(birthdaysMakerPage(origin, asked(), true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        const dates = url.pathname.match(/^\/which-days(?:\/([^/]{1,60}))?\/?$/);
+        if (dates && !dates[1]) return new Response(whichDaysMakerPage(origin), { headers: planHeaders });
+        if (dates) {
+          const ics = dates[1].endsWith(".ics"), d = await datesByToken(env, ics ? dates[1].slice(0, -4) : dates[1]);
+          if (ics) return d?.picked ? new Response(whichDaysIcs(origin, d, d.picked, now()).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="dates.ics"', "cache-control": "no-store", ...NOINDEX } })
+            : new Response("There are no dates here yet.\n", { status: 404, headers: NOINDEX });
+          return d ? new Response(whichDaysPage(origin, d, await datesView(env, d, "")), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(whichDaysMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const sealed = url.pathname.match(/^\/sealed(?:\/([^/]{1,60}))?\/?$/);
         if (sealed && !sealed[1]) return new Response(sealedMakerPage(origin), { headers: planHeaders });
@@ -588,7 +602,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepDates(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -689,6 +703,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/birthdays") return createBirthdays(req, env, url.origin);
   const bd = path.match(/^\/api\/birthdays\/([0-9a-f]{16})$/);
   if (bd && m === "POST") return changeBirthdays(req, env, bd[1], url.origin);
+  if (m === "POST" && path === "/api/which-days") return createDates(req, env, url.origin);
+  const wd = path.match(/^\/api\/which-days\/([0-9a-f]{16})$/);
+  if (wd && m === "POST") return changeDates(req, env, wd[1]);
   if (m === "POST" && path === "/api/sealed") return createSealed(req, env, url.origin);
   const se = path.match(/^\/api\/sealed\/([0-9a-f]{16})$/);
   if (se && m === "POST") return changeSealed(req, env, se[1]);
@@ -3659,7 +3676,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "snacks" | "tonight" | "fair" | "decide" | "off" | "sealed" | "birthday", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "snacks" | "tonight" | "fair" | "dates" | "decide" | "off" | "sealed" | "birthday", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -3908,9 +3925,105 @@ async function sweepDecide(env: Env): Promise<void> {
   ]);
 }
 
+// ---------- /which-days (src/which-days.ts) ----------
+
+const DATES_KEEP = 30 * DAY;
+async function datesByToken(env: Env, token: string): Promise<DatesLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  return env.DB.prepare("SELECT token, title, first, last, length, weekend, picked, owner_hash, created_at FROM dates_links WHERE token = ? AND last >= ?").bind(token, dayOf(now() - DATES_KEEP)).first<DatesLink>();
+}
+async function datesView(env: Env, d: DatesLink, person: string): Promise<DatesView> {
+  const { results } = await env.DB.prepare("SELECT id, name, days, person_hash FROM dates_people WHERE token = ? ORDER BY id").bind(d.token).all<{ id: number; name: string; days: string; person_hash: string }>(), owner = person === d.owner_hash;
+  return {
+    title: d.title, first: d.first, last: d.last, length: d.length, weekend: !!d.weekend, picked: d.picked, owner,
+    people: results.map((r) => ({ id: r.id, name: r.name, days: r.days, mine: r.person_hash === person, can_remove: owner || r.person_hash === person })),
+  };
+}
+const daysBetween = (first: string, last: string) => Math.round((Date.parse(last) - Date.parse(first)) / DAY) + 1;
+function daysMarked(v: unknown, n: number): string {
+  if (typeof v !== "string" || v.length !== n || !/^[01]+$/.test(v)) throw new HttpError(400, `"days" must be ${n} characters, 1 for each day you can make and 0 for the others.`);
+  return v;
+}
+
+// POST /api/which-days { me, name, title?, first, last, length, weekend?, days, ref? }: a calendar for a group, with the maker's own days. No account.
+async function createDates(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "title", "first", "last", "length", "weekend", "days", "ref"]);
+  const token = randomHex(8), person = await browserHash("dates", token, body.me), name = friendName(body.name), title = optionalLine(body.title, "title", DATES_TITLE_MAX) || null, at = now();
+  if (title && looksLikeLink(title)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  const first = offDay(body.first, "first"), last = offDay(body.last, "last"), n = daysBetween(first, last), weekend = body.weekend ?? false;
+  if (last <= first) throw new HttpError(400, "The last day has to come after the first.");
+  // Yesterday, for people whose day hasn't ended yet.
+  if (first < dayOf(at - DAY) || Date.parse(first) > at + 366 * DAY) throw new HttpError(400, "Pick days that are still to come, up to a year from now.");
+  if (n > DATES_MAX_DAYS) throw new HttpError(400, "That's more than 6 months. Pick a shorter stretch.");
+  if (typeof weekend !== "boolean") throw new HttpError(400, '"weekend" must be true or false.');
+  const length = weekend ? 2 : body.length;
+  if (!Number.isInteger(length) || (length as number) < 1 || (length as number) > Math.min(DATES_MAX_LENGTH, n)) throw new HttpError(400, `"length" must be 1 to ${DATES_MAX_LENGTH} days, and fit in the calendar.`);
+  const days = daysMarked(body.days, n);
+  await rateLimit(env, `dates:ip:${ipKey(clientIp(req))}`, LIMITS.datesLinksPerIp, "that's enough calendars for today");
+  await rateLimit(env, "dates:all", LIMITS.datesLinksTotal, "too many calendars were made today");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO dates_links (token, title, first, last, length, weekend, owner_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(token, title, first, last, length, weekend ? 1 : 0, person, at),
+    env.DB.prepare("INSERT INTO dates_people (token, name, name_key, days, person_hash) VALUES (?, ?, ?, ?, ?)").bind(token, name, name.toLowerCase(), days, person),
+  ]);
+  await addToolCount(env, "whichdays", "made", body.ref);
+  return json({ token, link: `${origin}/which-days/${token}` }, 201);
+}
+
+// POST /api/which-days/<token> { me, action?, ... }: look; save (your name and days, new or in place of the old ones); remove (yourself, or
+// anyone if you made it); pick, unpick and end: only whoever made it.
+async function changeDates(req: Request, env: Env, token: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "name", "days", "id", "start", "ref"]), person = await browserHash("dates", token, body.me), action = body.action;
+  if (action !== undefined && !["save", "remove", "pick", "unpick", "end"].includes(action as string)) throw new HttpError(400, '"action" must be save, remove, pick, unpick or end.');
+  const d = await datesByToken(env, token);
+  if (!d) throw new HttpError(404, "That calendar doesn't exist any more.");
+  const view = async (picked = d.picked) => json(await datesView(env, { ...d, picked }, person), 200, { "cache-control": "no-store" }), owner = person === d.owner_hash;
+  if (action === undefined) return view();
+  await rateLimit(env, `dateschange:ip:${ipKey(clientIp(req))}`, LIMITS.datesChangesPerIp, "that's a lot of changes");
+  if (action === "remove") {
+    if (!Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be a number from the page.');
+    const gone = await env.DB.prepare("DELETE FROM dates_people WHERE token = ? AND id = ? AND (person_hash = ? OR ?)").bind(token, body.id, person, owner ? 1 : 0).run();
+    if (!gone.meta.changes && (await env.DB.prepare("SELECT 1 FROM dates_people WHERE token = ? AND id = ?").bind(token, body.id).first())) throw new HttpError(403, "You can remove yourself. Whoever made this can remove anyone.");
+    return view();
+  }
+  if (action !== "save") {
+    if (!owner) throw new HttpError(403, "Only whoever made this can do that, in the browser they made it in.");
+    if (action === "end") {
+      await env.DB.batch(["dates_people", "dates_links"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token = ?`).bind(token)));
+      return json({ ended: true });
+    }
+    const start = action === "pick" ? offDay(body.start, "start") : null;
+    if (start && (start < d.first || lastDay(start, d.length) > d.last)) throw new HttpError(400, '"start" has to be on the calendar, with room for all the days.');
+    await env.DB.prepare("UPDATE dates_links SET picked = ? WHERE token = ?").bind(start, token).run();
+    if (start && !d.picked) await addToolCount(env, "whichdays", "picked", body.ref);
+    return view(start);
+  }
+
+  const name = friendName(body.name), key = name.toLowerCase(), days = daysMarked(body.days, daysBetween(d.first, d.last));
+  try {
+    if ((await env.DB.prepare("UPDATE dates_people SET name = ?, name_key = ?, days = ? WHERE token = ? AND person_hash = ?").bind(name, key, days, token, person).run()).meta.changes) return view();
+    // The cap is checked inside the insert, so people arriving together can't get past it.
+    const added = await env.DB.prepare(`INSERT INTO dates_people (token, name, name_key, days, person_hash) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM dates_people WHERE token = ?1) < ${DATES_MAX_PEOPLE}`).bind(token, name, key, days, person).run();
+    if (!added.meta.changes) throw new HttpError(409, `This calendar is full: ${DATES_MAX_PEOPLE} people.`, {}, { code: "full" });
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) throw new HttpError(409, `There's already a ${name} here. Add a last initial.`, {}, { code: "name_taken" });
+    throw err;
+  }
+  if (!owner) await addToolCount(env, "whichdays", "joined", body.ref);
+  if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM dates_people WHERE token = ?").bind(token).first<{ n: number }>())!.n === 3) await addToolCount(env, "whichdays", "three", body.ref);
+  return view();
+}
+
+async function sweepDates(env: Env): Promise<void> {
+  const before = dayOf(now() - DATES_KEEP);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM dates_people WHERE token IN (SELECT token FROM dates_links WHERE last < ?)").bind(before),
+    env.DB.prepare("DELETE FROM dates_links WHERE last < ?").bind(before),
+  ]);
+}
+
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
