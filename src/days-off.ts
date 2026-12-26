@@ -3,7 +3,7 @@
 // Page script rules: no backticks, no dollar-brace except the constants filled in here.
 import { CAME_FROM_JS } from "./clean-links";
 import { feedbackHtml } from "./feedback";
-import { footer, head, ldJson, planHeaders } from "./guides";
+import { footer, head, ldJson, planHeaders, trail } from "./guides";
 import { breaks, COUNTRIES, freeWeekends, MAX_COUNTRIES, pathFor, sharedDays, type Break, type Country } from "./holidays";
 import { DECIDE_MAX, DECIDE_TEXT_MAX } from "./decide";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
@@ -83,6 +83,7 @@ export function daysOffHubPage(origin: string, chosen: Country[], problem = "", 
   <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked on December 24, 2026 against a published list for each country, linked on its page.</p>
   <h2>Any two countries</h2>
   ${COUNTRIES.slice(0, -1).map((a, i) => `<h3>${escapeHtml(cap(a.name))}</h3><ul class="pairs">${COUNTRIES.slice(i + 1).map((b) => `<li><a href="${pathFor([a, b])}">${escapeHtml(a.short)} and ${escapeHtml(b.short)}</a></li>`).join("")}</ul>`).join("\n  ")}
+  <p>Want the dates themselves? <a href="/public-holidays-2027">Every 2027 public holiday in these countries</a>, as a table, CSV or JSON.</p>
   <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>. In a team? <a href="/whos-off?ref=daysoff">See who's off when</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Not what you need? Tell us why")}
   ${footer}
@@ -220,12 +221,13 @@ export function daysOffPage(origin: string, cs: Country[], today: string): strin
     ["Does everyone really get these days off?", `Not always. ${cs.map((c) => `${cap(c.name)}: ${c.about}`).join(" ")}`],
     ["How is the leave worked out?", "We assume everyone has Saturdays and Sundays off, then count the working days in between that aren't a public holiday in that country."],
   ];
-  const others = pair, webcal = `${origin}${path}.ics`.replace(/^https?:/, "webcal:");
+  const crumbs = trail(origin, [["Days off", "/days-off"], [shorts, path]]), others = pair, webcal = `${origin}${path}.ics`.replace(/^https?:/, "webcal:");
   return `${head(origin, path, `${shorts}: shared public holidays and long weekends in 2027 \u00b7 Swish`, `${answer} See every long weekend that works for both, and how much leave each side needs.`.replace("both", pair ? "both" : "everyone").replace("each side", pair ? "each side" : "each of you").slice(0, 300),
-    `${pair ? "" : `<meta name="robots" content="noindex">\n`}${ldJson({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) })}
+    `${pair ? "" : `<meta name="robots" content="noindex">\n`}${crumbs.ld}${ldJson({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) })}
 <style>${styles}</style>`, "og-days-off")}
 <body><main>
   <a class="brand" href="/">Swish</a>
+  ${crumbs.nav}
   <h1>Days off ${escapeHtml(who)} share in 2027</h1>
   <p class="lede">${escapeHtml(answer + next)}</p>
   ${n ? `<ul class="list">${shared.map((d) => `<li><b>${escapeHtml(long(d.date))}</b><small>${escapeHtml(new Set(d.names).size === 1 ? d.names[0] : cs.map((c, i) => `${c.short}: ${d.names[i]}`).join(". "))}${d.notes.length ? `. ${escapeHtml(d.notes.join(". "))}` : ""}</small></li>`).join("")}</ul>` : ""}
