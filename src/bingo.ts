@@ -2,9 +2,12 @@
 // it's one link: everyone gets a card of their own from the same squares, anyone adds squares, and when something happens it's marked on
 // every card. First to five in a row wins. The picture carries /27, which sends people here (ref "picture").
 //
+// A card can also have a public link (/bingo/c/<id>), for anyone to see and copy. Its preview is the card itself (src/bingo-image.ts).
+//
 // Everyone with the link sees first names, squares and marks. index.ts keeps it (bingoView). Who gets what is in src/bingo-deal.ts, scoring
 // and the picture in src/bingo-js.ts. Page script rules: no backticks, no dollar-brace except the constants filled in here.
-import { BINGO_YEAR, PACKS, SQUARE_MAX, type Pack } from "./bingo-deal";
+import { BINGO_YEAR, PACKS, SQUARE_MAX, starterText, type Pack } from "./bingo-deal";
+import type { CardColour } from "./bingo-image";
 import { BINGO_JS } from "./bingo-js";
 import { countJs } from "./days-off";
 import { styles } from "./fair";
@@ -20,6 +23,15 @@ export type BingoView = {
   squares: Record<string, { text: string; by: string | null; can_remove: boolean }>; // every square on somebody's card, or marked
   marks: { square: string; at: number; by: string | null }[]; // in the order they happened
 };
+
+export type SharedSquare = string | { text: string } | null; // ready-made, written or empty
+export type SharedCard = { id: string; year: number; name: string | null; pack: Pack; card: SharedSquare[]; done: number[]; colour: CardColour; owner_hash: string };
+export const cardTitle = (c: SharedCard) => (c.name ? `${c.name}${/s$/i.test(c.name) ? "'" : "'s"} ${c.year} bingo card` : `A ${c.year} bingo card`);
+// All 25, with the free one in the middle.
+export function cardSquares(c: SharedCard): { text: string; on: boolean }[] {
+  const l = c.card.map((x, i) => ({ text: x === null ? "" : typeof x === "string" ? starterText(x) ?? "" : x.text, on: c.done.includes(i) }));
+  return [...l.slice(0, 12), { text: "FREE", on: true }, ...l.slice(12)];
+}
 
 const more = `
 .b-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 16px 0 0; }
@@ -85,8 +97,7 @@ function grid(squares, tap) {
     b.setAttribute("aria-label", (s.text || "Empty square") + (s.on && !s.free ? ", happened" : ""));
     b.disabled = !!s.free || !tap;
     b.onclick = s.free || !tap ? null : () => tap(at);
-    b.style.fontSize = "";
-    for (let size = parseFloat(getComputedStyle(b).fontSize); size > 8 && (b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth); size -= 0.5) b.style.fontSize = size - 0.5 + "px";
+    shrink(b);
   });
   box.classList.toggle("look", !tap);
 }
@@ -115,8 +126,9 @@ const FAQ: [string, string][] = [
   ["How does it work with friends?", "Everyone who opens the link gets a card of their own, made from the same squares in a different order. Anyone can add squares. When something happens, one person taps it and it's marked on every card that has it. The first to get five in a row, across, down or diagonally, has bingo."],
   ["Do my friends need an account?", "No, and neither do you. They open the link and type a first name."],
   ["Can I write my own squares?", `Yes. Tap any square and type, up to ${SQUARE_MAX} letters. You can also start with a blank card.`],
+  ["Can other people copy my card?", "Only if you want. \"Get a link to this card\" makes a public page of it. Anyone who opens it can make a copy to change. You can take it down in the browser you made it in."],
   ["Can I print it?", "Yes. Print gives you the card alone on a page, filled in or blank."],
-  ["Where is my card kept?", "On this device, in this browser. It's only sent to us if you make a link for friends."],
+  ["Where is my card kept?", "On this device, in this browser. It's only sent to us if you make a link."],
   ["Who can see a group's cards?", "Everyone with the link sees the first names, the squares and what has happened, so keep it in the group and keep it kind. Whoever made it can take off any square, remove anyone or delete it all. It's deleted on March 1, 2028."],
 ];
 
@@ -134,6 +146,12 @@ export function bingoMakerPage(origin: string, gone = false): string {
   <div class="f-row"><button class="f-btn" id="b-shuffle">Other ideas</button><button class="f-btn" id="b-blank">Blank card</button><button class="f-btn" id="b-print">Print</button></div>
   ${COLOUR_ROW}
   <button class="f-btn primary big" id="b-pic">Get the picture</button>
+  <button class="f-btn big" id="b-pub">Get a link to this card</button>
+  <div id="b-out" hidden>
+    <p class="f-msg" id="b-msg"></p>
+    <div class="f-row"><button class="f-btn primary" id="b-native" hidden>Share\u2026</button><button class="f-btn" id="b-copy">Copy</button><a class="f-btn" id="b-wa" target="_blank" rel="noopener">WhatsApp</a><a class="f-btn" id="b-x" target="_blank" rel="noopener">X</a><a class="f-btn" id="b-reddit" target="_blank" rel="noopener">Reddit</a><a class="f-btn" id="b-fb" target="_blank" rel="noopener">Facebook</a></div>
+    <p class="muted" style="margin-top:12px">Anyone with this link can see the card, titled \u201c<span id="b-named"></span>\u201d, and make a copy. Changes you make later aren't on it. <button class="f-link" id="b-down">Take it down</button></p>
+  </div>
   <div class="box" id="b-friends">
     <h2>Play it with friends</h2>
     <p>Send one link. Everyone gets their own card and adds squares. When something happens, one tap marks it for all of you. First to five in a row wins.</p>
@@ -195,6 +213,36 @@ $("b-shuffle").onclick = () => { refill(pack); card = mix(card); store(); draw()
 $("b-blank").onclick = () => { if (card.some((x) => wrote(x) || hit(x)) && !window.confirm("Clear the whole card?")) return; card = Array(24).fill(null); done = []; store(); draw(); };
 $("b-print").onclick = () => { count("printed"); window.print(); };
 $("b-pic").onclick = () => { say(""); getPicture(pack === "world" ? "${BINGO_YEAR} bingo card" : owned($("b-name").value.trim()), card.map((x) => ({ text: text(x), on: hit(x) }))).catch(() => say("The picture didn't work here. Take a screenshot instead.")); };
+let link = null;
+const about = () => (pack === "goals" ? "My goals for ${BINGO_YEAR}, as a bingo card. " : pack === "world" ? "My ${BINGO_YEAR} predictions, as a bingo card. " : "My ${BINGO_YEAR} bingo card. ") + "Copy it and make it yours: ";
+$("b-pub").onclick = async () => {
+  if (card.filter(Boolean).length < 5) return say("Fill in at least 5 squares first.");
+  $("b-pub").disabled = true;
+  say("");
+  try {
+    const name = $("b-name").value.trim();
+    link = await call("-cards", { name, pack, card, done: card.flatMap((x, i) => (hit(x) ? [i] : [])), colour });
+    keep("swish_bingo_shared", ((kept("swish_bingo_shared") || "") + " " + link.id).trim().split(" ").slice(-50).join(" "));
+    const t = about(), u = encodeURIComponent(link.link), e = encodeURIComponent(t.trim());
+    $("b-msg").textContent = t + link.link;
+    $("b-named").textContent = name ? owned(name) : "A ${BINGO_YEAR} bingo card";
+    $("b-wa").href = "https://wa.me/?text=" + encodeURIComponent(t + link.link);
+    $("b-x").href = "https://twitter.com/intent/tweet?text=" + e + "&url=" + u;
+    $("b-reddit").href = "https://www.reddit.com/submit?title=" + e + "&url=" + u;
+    $("b-fb").href = "https://www.facebook.com/sharer/sharer.php?u=" + u;
+    $("b-out").hidden = false;
+    $("b-native").focus();
+  } catch (e) { say(e.message); }
+  $("b-pub").disabled = false;
+};
+for (const k of ["b-wa", "b-x", "b-reddit", "b-fb"]) $(k).onclick = () => count("posted");
+$("b-native").hidden = !navigator.share;
+$("b-native").onclick = () => navigator.share({ text: about().trim(), url: link.link }).then(() => count("posted")).catch(() => {});
+$("b-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("b-msg").textContent); $("b-copy").textContent = "Copied"; setTimeout(() => { $("b-copy").textContent = "Copy"; }, 2000); } catch (e) { window.prompt("Copy this:", $("b-msg").textContent); }
+  count("posted");
+};
+$("b-down").onclick = async () => { try { await call("-cards/" + link.id, { action: "end" }); $("b-out").hidden = true; say("Taken down."); } catch (e) { say(e.message); } };
 $("b-make").onclick = async () => {
   const name = $("b-name").value.trim();
   if (!name) { say("Add your first name."); $("b-name").focus(); return; }
@@ -211,6 +259,50 @@ try {
 if (!card) { card = Array(24).fill(null); done = []; pack = "friends"; refill(pack); }
 draw();
 count("home");
+})();
+</script>
+</main></body></html>`;
+}
+
+// A card somebody shared: to look at, and to copy. drawn: there's a picture of it for the preview.
+export function bingoCardPage(origin: string, c: SharedCard, drawn: boolean): string {
+  const path = `/bingo/c/${c.id}`, title = cardTitle(c), cfg = JSON.stringify({ id: c.id, pack: c.pack, card: c.card }).replace(/</g, "\\u003c");
+  const top = head(origin, path, title, `Copy it and make it yours, or start your own. Free, no account.`, `<meta name="robots" content="noindex">\n<style>${styles}${more}</style>`, "og-bingo");
+  return `${drawn ? top.replaceAll("/og-bingo.png", `${path}.png`) : top}
+<body><main>
+  <a class="brand" href="/">Swish</a>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="b-grid look" id="b-grid">${cardSquares(c).map((s, i) => `<button disabled class="${i === 12 ? "on free" : s.on ? "on" : ""}">${escapeHtml(s.text)}</button>`).join("")}</div>
+  <noscript><p>Copying it needs JavaScript.</p></noscript>
+  <button class="f-btn primary big" id="b-take">Make it mine</button>
+  <p class="muted" style="margin-top:12px">You get a copy to change, mark, print or play with friends. Free, no account.</p>
+  <p><a href="/bingo?ref=card">Start with other ideas instead</a></p>
+  <button class="f-link" id="b-down" hidden>Take this card down</button>
+  <p id="b-say" role="alert"></p>
+  ${feedbackHtml("plan", "bingo-card", "Something wrong with this card? Tell us")}
+  <footer><a href="/">What is Swish?</a><a href="/privacy">Privacy</a><a href="/support">Help</a></footer>
+<script>
+(() => {
+const C = ${cfg};
+${countJs("bingo")}
+${BINGO_JS}
+const $ = (id) => document.getElementById(id), kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+document.querySelectorAll("#b-grid button").forEach(shrink);
+$("b-take").onclick = () => {
+  let old = null;
+  try { old = JSON.parse(kept("swish_bingo")); } catch (e) {}
+  if (old && Array.isArray(old.card) && (old.card.some((x) => x && typeof x === "object") || (old.done || []).length) && !window.confirm("This replaces the card you have on this device. Go on?")) return;
+  try { localStorage.setItem("swish_bingo", JSON.stringify({ card: C.card, pack: C.pack, done: [] })); } catch (e) { $("b-say").textContent = "This browser doesn't let us keep a card. Try another one."; return; }
+  count("copied");
+  location.href = "/bingo?ref=copy";
+};
+if ((kept("swish_bingo_shared") || "").split(" ").indexOf(C.id) >= 0) $("b-down").hidden = false;
+$("b-down").onclick = async () => {
+  if (!window.confirm("Take this card down? The link stops working.")) return;
+  const r = await fetch("/api/bingo-cards/" + C.id, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ me: kept("swish_bingo_me"), action: "end" }) }).catch(() => null);
+  if (r && r.ok) location.href = "/bingo"; else $("b-say").textContent = "That didn't work. Try again.";
+};
+count("card");
 })();
 </script>
 </main></body></html>`;

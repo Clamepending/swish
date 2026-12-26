@@ -372,3 +372,14 @@ test("bingo games: kept until March 1 after their year, then gone with everyone'
   await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
   assert.deepEqual(await left(), [0, 0, 0, 0]);
 });
+
+test("shared bingo cards: gone on March 1 after their year", async () => {
+  const at = { base: LINKS_BASE }, { data } = await api("POST", "/api/bingo-cards", { ...at, ip: ip(), body: { me: "c".repeat(32), pack: "friends", card: Array.from({ length: 24 }, (_, i) => `f${i}`), done: [], colour: "ink" } });
+  const now = new Date(), kept = now.getUTCFullYear() - (now.getUTCMonth() < 2 ? 1 : 0), left = () => sql(`SELECT COUNT(*) AS n FROM bingo_cards WHERE id = '${data.id}'`);
+  for (const [year, status, n] of [[kept, 200, 1], [kept - 1, 404, 0]]) {
+    await sql(`UPDATE bingo_cards SET year = ${year} WHERE id = '${data.id}'`);
+    assert.equal((await fetch(`${LINKS_BASE}/bingo/c/${data.id}`, { headers: { accept: "text/html" } })).status, status);
+    await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+    assert.deepEqual(await left(), [{ n }]);
+  }
+});

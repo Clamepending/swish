@@ -835,9 +835,10 @@ export function privacyPage(origin: string): string {
     made a poll, how many pages were made, joined and got a third person, how many calendars added one, and the tag on the address that brought them.</p>
   <p class="note">A bingo card (/bingo) stays in your browser. If you make a link for friends, we keep first names, each person's card, the squares people wrote and what has been
     marked, with who wrote or marked it. Everyone with the link sees them. You can remove yourself and the squares you wrote, and whoever made it can remove anyone, take off any square
-    or delete it all. If you remove only yourself, your squares stay without your name. A random code in your browser marks what's yours. All of it is deleted on March 1 after the year on the card. Counts
-    stay: how many browsers opened the front page, changed a card, got the picture, printed it, opened a group's page and tapped a share button, how many groups were made, joined and got
-    a third person, how many squares were added and marked, and the tag on the address that brought them.</p>
+    or delete it all. If you remove only yourself, your squares stay without your name. If you get a public link to your card, we keep the card and the first name you typed, and anyone
+    with the link can see and copy them until you take it down. A random code in your browser marks what's yours. All of it is deleted on March 1 after the year on the card. Counts
+    stay: how many browsers opened the front page, changed a card, got the picture, printed it, opened a group's page or a shared card, copied one and tapped a share button, how many groups were made, joined and got
+    a third person, how many cards were shared, how many squares were added and marked, and the tag on the address that brought them.</p>
   <p class="note">A dates calendar (/which-days) keeps the title, first names and the days each person can make. Everyone with the link sees them. You can remove yourself, and whoever made it can remove anyone or delete it. A random code in your browser
     marks what's yours. All of it is deleted within the hour 30 days after the last day on the calendar. Counts stay: how many browsers opened the front page, marked days, opened a group's page and tapped a share button, how many calendars were made, joined, got a
     third person and had dates picked, and the tag on the address that brought them.</p>

@@ -37,6 +37,11 @@ function fit(text, width, height, max, min, measure) {
     if (ok && (lines.length * size * 1.15 <= height || size <= min)) return { size, lines };
   }
 }
+// Smaller text in a square that's too full.
+function shrink(b) {
+  b.style.fontSize = "";
+  for (let size = parseFloat(getComputedStyle(b).fontSize); size > 8 && (b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth); size -= 0.5) b.style.fontSize = size - 0.5 + "px";
+}
 const COLOURS = { ink: ["#ffffff", "#111111", "#111111", "#ffffff"], pink: ["#ffe3ec", "#4a0d23", "#d6336c", "#ffffff"], green: ["#e3f4e6", "#0f3318", "#2b8a3e", "#ffffff"], blue: ["#e2eeff", "#0b2550", "#1c62d1", "#ffffff"] };
 // 1080 by 1350, the tallest picture that isn't cropped in a feed. texts: 25, with the free square in the middle.
 function picture(title, texts, done, colour, address) {

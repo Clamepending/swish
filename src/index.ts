@@ -13,8 +13,10 @@ import { midnightMakerPage, midnightPage, type MidnightView } from "./midnight";
 import { newYearOf, raceText } from "./midnight-time";
 import { isDay } from "./birthday-days";
 import { BIRTHDAYS_MAX_PEOPLE, BIRTHDAYS_TITLE_MAX, birthdaysIcs, birthdaysMakerPage, birthdaysPage, birthdaysShareText, type BirthdayLink, type BirthdayRow, type BirthdaysView } from "./birthdays";
-import { BINGO_PEOPLE, BINGO_WRITTEN, bingoMakerPage, bingoPage, type BingoLink, type BingoView } from "./bingo";
-import { BINGO_YEAR, CARD, deal, fill, SQUARE_MAX, starterText, swapIn, swapOut, type Pack } from "./bingo-deal";
+import { BINGO_PEOPLE, BINGO_WRITTEN, bingoCardPage, bingoMakerPage, bingoPage, cardSquares, cardTitle, type BingoLink, type BingoView, type SharedCard, type SharedSquare } from "./bingo";
+import { FONT } from "./bingo-font";
+import { CARD_COLOURS, cardDrawer, type CardColour } from "./bingo-image";
+import { BINGO_YEAR, CARD, deal, fill, PACKS, SQUARE_MAX, starterText, swapIn, swapOut, type Pack } from "./bingo-deal";
 import { DATES_MAX_DAYS, DATES_MAX_LENGTH, DATES_MAX_PEOPLE, DATES_TITLE_MAX, lastDay, whichDaysIcs, whichDaysMakerPage, whichDaysPage, type DatesLink, type DatesView } from "./which-days";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
@@ -210,6 +212,8 @@ const LIMITS = {
   birthdayLinksPerIp: [10, DAY], // /birthdays pages made, per client IP
   birthdayLinksTotal: [1000, DAY],
   birthdayChangesPerIp: [600, 60 * MINUTE], // birthdays added and removed there
+  bingoCardsPerIp: [20, DAY], // cards shared for anyone to copy, per client IP
+  bingoCardsTotal: [2000, DAY],
   bingoLinksPerIp: [10, DAY], // /bingo games made, per client IP
   bingoLinksTotal: [1000, DAY],
   bingoChangesPerIp: [600, 60 * MINUTE], // people joining, and squares added, marked and taken off there
@@ -459,6 +463,13 @@ const worker = {
         }
         // The short address on every picture (src/bingo-js.ts).
         if (url.pathname === `/${BINGO_YEAR % 100}`) return new Response(null, { status: 302, headers: { location: "/bingo?ref=picture", ...NOINDEX } });
+        const shared = url.pathname.match(/^\/bingo\/c\/([^/]{1,40}?)(\.png)?\/?$/);
+        if (shared) {
+          const c = await sharedCard(env, shared[1]);
+          if (shared[2]) return c && drawable(c) ? new Response(await bingoDrawer.cardPng(cardTitle(c), cardSquares(c), c.colour), { headers: { "content-type": "image/png", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*", ...NOINDEX } }) : new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
+          return c ? new Response(bingoCardPage(origin, c, drawable(c)), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(bingoMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
         const bingo = url.pathname.match(/^\/bingo(?:\/([^/]{1,60}))?\/?$/);
         if (bingo && !bingo[1]) return new Response(bingoMakerPage(origin), { headers: planHeaders });
         if (bingo) {
@@ -721,6 +732,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/birthdays") return createBirthdays(req, env, url.origin);
   const bd = path.match(/^\/api\/birthdays\/([0-9a-f]{16})$/);
   if (bd && m === "POST") return changeBirthdays(req, env, bd[1], url.origin);
+  if (m === "POST" && path === "/api/bingo-cards") return shareCard(req, env, url.origin);
+  const bc = path.match(/^\/api\/bingo-cards\/([0-9a-f]{10})$/);
+  if (bc && m === "POST") return unshareCard(req, env, bc[1]);
   if (m === "POST" && path === "/api/bingo") return createBingo(req, env, url.origin);
   const bg = path.match(/^\/api\/bingo\/([0-9a-f]{16})$/);
   if (bg && m === "POST") return changeBingo(req, env, bg[1]);
@@ -4076,6 +4090,45 @@ function bingoText(v: unknown): string {
   if (looksLikeLink(text)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
   return text;
 }
+function bingoSquares(v: unknown): SharedSquare[] {
+  if (!Array.isArray(v) || v.length !== CARD) throw new HttpError(400, `"card" must be a list of ${CARD} squares.`);
+  return v.map((x: unknown) => {
+    if (x === null || (typeof x === "string" && starterText(x))) return x as string | null;
+    if (typeof x !== "object") throw new HttpError(400, '"card" has a square that isn\'t one of ours. Send the ones you wrote as { "text": "..." }.');
+    return { text: bingoText((x as { text?: unknown }).text) };
+  });
+}
+
+// A card with a public link, to look at and copy.
+const bingoDrawer = cardDrawer(FONT), drawable = (c: SharedCard) => bingoDrawer.canDraw(cardSquares(c).map((s) => s.text).join(" "));
+async function sharedCard(env: Env, id: string): Promise<SharedCard | null> {
+  if (!/^[0-9a-f]{10}$/.test(id)) return null;
+  const c = await env.DB.prepare("SELECT id, year, name, pack, card, done, colour, owner_hash FROM bingo_cards WHERE id = ?").bind(id).first<Omit<SharedCard, "card" | "done"> & { card: string; done: string }>();
+  return c && !bingoGone(c.year) ? { ...c, card: JSON.parse(c.card), done: JSON.parse(c.done) } : null;
+}
+// POST /api/bingo-cards { me, name?, pack, card, done, colour, ref? }: card as in createBingo, done the places (0 to 23) of what has happened. No account.
+async function shareCard(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "pack", "card", "done", "colour", "ref"]), id = randomHex(5), person = await browserHash("bingo", id, body.me), name = body.name === undefined || body.name === "" ? null : friendName(body.name);
+  if (typeof body.pack !== "string" || !Object.hasOwn(PACKS, body.pack)) throw new HttpError(400, '"pack" must be friends, goals or world.');
+  if (typeof body.colour !== "string" || !Object.hasOwn(CARD_COLOURS, body.colour)) throw new HttpError(400, `"colour" must be one of ${Object.keys(CARD_COLOURS).join(", ")}.`);
+  const card = bingoSquares(body.card), done = body.done;
+  if (card.filter(Boolean).length < 5) throw new HttpError(400, "Fill in at least 5 squares first.");
+  if (!Array.isArray(done) || done.length > CARD || done.some((i) => !Number.isInteger(i) || i < 0 || i >= CARD)) throw new HttpError(400, `"done" must be a list of places on the card, 0 to ${CARD - 1}.`);
+  await rateLimit(env, `bingocard:ip:${ipKey(clientIp(req))}`, LIMITS.bingoCardsPerIp, "that's enough shared cards for today");
+  await rateLimit(env, "bingocard:all", LIMITS.bingoCardsTotal, "too many cards were shared today");
+  await env.DB.prepare("INSERT INTO bingo_cards (id, year, name, pack, card, done, colour, owner_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, BINGO_YEAR, name, body.pack, JSON.stringify(card), JSON.stringify(done), body.colour as CardColour, person, now()).run();
+  await addToolCount(env, "bingo", "published", body.ref);
+  return json({ id, link: `${origin}/bingo/c/${id}` }, 201);
+}
+// POST /api/bingo-cards/<id> { me, action: "end" }: takes it down. Only in the browser that shared it.
+async function unshareCard(req: Request, env: Env, id: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "ref"]), person = await browserHash("bingo", id, body.me);
+  if (body.action !== "end") throw new HttpError(400, '"action" must be end.');
+  await rateLimit(env, `bingochange:ip:${ipKey(clientIp(req))}`, LIMITS.bingoChangesPerIp, "that's a lot of changes");
+  const gone = await env.DB.prepare("DELETE FROM bingo_cards WHERE id = ? AND owner_hash = ?").bind(id, person).run();
+  if (!gone.meta.changes && (await sharedCard(env, id))) throw new HttpError(403, "Only whoever shared this can take it down, in the browser they shared it from.");
+  return json({ ended: true });
+}
 // Changes every card in a group. Each one is written only if it's still what was read, so friends adding squares at the same moment don't undo each other.
 async function changeCards(env: Env, token: string, change: (card: string[]) => string[] | null): Promise<void> {
   let left: Set<number> | null = null;
@@ -4107,13 +4160,10 @@ async function addSquare(env: Env, b: BingoLink, personId: number, text: string,
 async function createBingo(req: Request, env: Env, origin: string): Promise<Response> {
   const body = await readJson(req, ["me", "name", "pack", "card", "ref"]), token = randomHex(8), person = await browserHash("bingo", token, body.me), name = friendName(body.name), pack = body.pack as Pack;
   if (pack !== "friends" && pack !== "world") throw new HttpError(400, '"pack" must be friends or world.');
-  if (!Array.isArray(body.card) || body.card.length !== CARD) throw new HttpError(400, `"card" must be a list of ${CARD} squares.`);
-  const wrote = new Map<string, string>(); // by lower case, so the same square twice is one
-  const card = body.card.map((x: unknown) => {
-    if (x === null) return null;
-    if (typeof x === "string" && starterText(x)) return x;
-    if (typeof x !== "object") throw new HttpError(400, '"card" has a square that isn\'t one of ours. Send the ones you wrote as { "text": "..." }.');
-    const text = bingoText((x as { text?: unknown }).text), key = text.toLowerCase();
+  const wrote = new Map<string, string>(), given = bingoSquares(body.card); // by lower case, so the same square twice is one
+  const card = given.map((x) => {
+    if (x === null || typeof x === "string") return x;
+    const text = x.text, key = text.toLowerCase();
     if (wrote.has(key)) return null;
     wrote.set(key, text);
     return { key };
@@ -4201,12 +4251,13 @@ async function sweepBingo(env: Env): Promise<void> {
   await env.DB.batch([
     ...BINGO_TABLES.slice(0, 3).map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM bingo_links WHERE year <= ?)`).bind(last)),
     env.DB.prepare("DELETE FROM bingo_links WHERE year <= ?").bind(last),
+    env.DB.prepare("DELETE FROM bingo_cards WHERE year <= ?").bind(last),
   ]);
 }
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { bingo: ["home", "edited", "picture", "printed", "link", "shared"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
