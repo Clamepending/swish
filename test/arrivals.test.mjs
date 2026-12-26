@@ -19,6 +19,7 @@ test("where a visitor came from, by the name of the site and nothing else from t
 
 test("links that belong to a group say only which tool, never the link", () => {
   assert.deepEqual(at("/decide/0123456789abcdef", { referer: "https://www.google.com/" }), { step: "search", ref: "google-decide" });
+  assert.deepEqual(at("/calendar-2027/uk", { referer: "https://www.google.com/" }), { step: "search", ref: "google-calendar-2027" });
   assert.deepEqual(at("/%2e%2e/Foo bar", { referer: "https://www.google.com/" }), { step: "search", ref: "google-other" });
 });
 
