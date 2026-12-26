@@ -356,3 +356,19 @@ test("dates calendars: gone 30 days after their last day, with everyone's days",
   await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
   assert.deepEqual(await left(), [{ links: 0, people: 0 }]);
 });
+
+test("bingo games: kept until March 1 after their year, then gone with everyone's cards, squares and marks", async () => {
+  const at = { base: LINKS_BASE }, me = "b".repeat(32), say = (body) => api("POST", `/api/bingo/${token}`, { ...at, ip: ip(), body: { me, ...body } });
+  const made = await api("POST", "/api/bingo", { ...at, ip: ip(), body: { me, name: "Maya", pack: "friends", card: [{ text: "It snows" }, ...Array(23).fill(null)] } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const { token } = made.data, now = new Date(), kept = now.getUTCFullYear() - (now.getUTCMonth() < 2 ? 1 : 0), year = (y) => sql(`UPDATE bingo_links SET year = ${y} WHERE token = '${token}'`);
+  assert.equal((await say({ action: "mark", square: "f1" })).status, 200);
+  const left = async () => Object.values((await sql(`SELECT (SELECT COUNT(*) FROM bingo_links WHERE token = '${token}') AS a, (SELECT COUNT(*) FROM bingo_people WHERE token = '${token}') AS b, (SELECT COUNT(*) FROM bingo_squares WHERE token = '${token}') AS c, (SELECT COUNT(*) FROM bingo_marks WHERE token = '${token}') AS d`))[0]);
+  await year(kept);
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.deepEqual([(await say({})).status, await left()], [200, [1, 1, 1, 1]]);
+  await year(kept - 1);
+  assert.equal((await say({})).status, 404, "even before the cleanup has run");
+  await fetch(`${LINKS_BASE}/cdn-cgi/handler/scheduled`);
+  assert.deepEqual(await left(), [0, 0, 0, 0]);
+});

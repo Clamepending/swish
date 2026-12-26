@@ -35,6 +35,7 @@ const OG_ALT: Record<string, string> = {
   "og-days-off": "The 2027 public holidays and long weekends that people in different countries share.",
   "og-birthdays": "What day is your birthday in 2027? And one calendar for all your friends' birthdays.",
   "og-snack-schedule": "A fair snack schedule for the team, and one link where parents pick and swap dates.",
+  "og-bingo": "Your 2027 bingo card: things that might happen this year, marked off with friends.",
   "og-which-days": "Everyone taps the days they can make, and you see the dates that suit the most people.",
   "og-sealed": "Write it now, read it together on the day you pick. Answers stay sealed until then.",
   "og-whos-off": "Who's off when? One link where everyone adds their 2027 days off.",
@@ -131,6 +132,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
 
       ${linkMaker}
       <p class="try"><a href="/demo">See what your friends will see</a>: tap through a 20-second example.
+        New year, new card: <a href="/bingo">make your 2027 bingo card</a> and play it with friends.
         Snacks for the team? <a href="/snack-schedule?ref=home">Make a fair snack schedule</a>.
         Friends in other time zones? <a href="/midnight?ref=home">See who gets to the new year first</a>. Just want to know <a href="/tonight">who's up for something tonight</a>? Already asked? <a href="/when-is-everyone-free?ref=home">Paste the chat</a> and see when everyone is free. Can't agree what to do? <a href="/decide?ref=home">Give everyone one veto</a>. No group chat? <a href="/notice?ref=home">Put a notice on the wall</a>. Planning a trip? <a href="/which-days">Find the dates that work for everyone</a>. Friends abroad? <a href="/days-off?ref=home">See the 2027 days off you share</a>. Planning your leave? <a href="/time-off?ref=home">Get the most from it, together</a>, or <a href="/whos-off?ref=home">see who's off when</a>. What will 2027 bring? <a href="/sealed?ref=home">Seal everyone's predictions until New Year's Eve</a>, or <a href="/birthdays?ref=home">see what day your birthday is</a>.</p>
       <p class="label">Or ask your AI assistant</p>

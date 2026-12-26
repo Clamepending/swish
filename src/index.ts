@@ -13,6 +13,8 @@ import { midnightMakerPage, midnightPage, type MidnightView } from "./midnight";
 import { newYearOf, raceText } from "./midnight-time";
 import { isDay } from "./birthday-days";
 import { BIRTHDAYS_MAX_PEOPLE, BIRTHDAYS_TITLE_MAX, birthdaysIcs, birthdaysMakerPage, birthdaysPage, birthdaysShareText, type BirthdayLink, type BirthdayRow, type BirthdaysView } from "./birthdays";
+import { BINGO_PEOPLE, BINGO_WRITTEN, bingoMakerPage, bingoPage, type BingoLink, type BingoView } from "./bingo";
+import { BINGO_YEAR, CARD, deal, fill, SQUARE_MAX, starterText, swapIn, swapOut, type Pack } from "./bingo-deal";
 import { DATES_MAX_DAYS, DATES_MAX_LENGTH, DATES_MAX_PEOPLE, DATES_TITLE_MAX, lastDay, whichDaysIcs, whichDaysMakerPage, whichDaysPage, type DatesLink, type DatesView } from "./which-days";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
@@ -33,6 +35,7 @@ import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
 import ogWhichDays from "../assets/og-which-days.png";
+import ogBingo from "../assets/og-bingo.png";
 import ogFair from "../assets/og-fair.png";
 import ogMidnight from "../assets/og-midnight.png";
 import ogDecide from "../assets/og-decide.png";
@@ -207,6 +210,9 @@ const LIMITS = {
   birthdayLinksPerIp: [10, DAY], // /birthdays pages made, per client IP
   birthdayLinksTotal: [1000, DAY],
   birthdayChangesPerIp: [600, 60 * MINUTE], // birthdays added and removed there
+  bingoLinksPerIp: [10, DAY], // /bingo games made, per client IP
+  bingoLinksTotal: [1000, DAY],
+  bingoChangesPerIp: [600, 60 * MINUTE], // people joining, and squares added, marked and taken off there
   datesLinksPerIp: [10, DAY], // /which-days links made, per client IP
   datesLinksTotal: [1000, DAY],
   datesChangesPerIp: [600, 60 * MINUTE], // days saved, people removed and dates picked there
@@ -342,7 +348,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-which-days.png": ogWhichDays, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-which-days.png": ogWhichDays, "/og-bingo.png": ogBingo, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -366,7 +372,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", ...daysOffPaths(), ...timeOffPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -450,6 +456,15 @@ const worker = {
           if (feed) return new Response("That page doesn't exist any more.\n", { status: 404, headers: NOINDEX });
           return d ? new Response(birthdaysPage(origin, d, await birthdaysView(env, d, "", origin)), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(birthdaysMakerPage(origin, asked(), true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        // The short address on every picture (src/bingo-js.ts).
+        if (url.pathname === `/${BINGO_YEAR % 100}`) return new Response(null, { status: 302, headers: { location: "/bingo?ref=picture", ...NOINDEX } });
+        const bingo = url.pathname.match(/^\/bingo(?:\/([^/]{1,60}))?\/?$/);
+        if (bingo && !bingo[1]) return new Response(bingoMakerPage(origin), { headers: planHeaders });
+        if (bingo) {
+          const b = await bingoByToken(env, bingo[1]);
+          return b ? new Response(bingoPage(origin, b, await bingoView(env, b, "")), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(bingoMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const dates = url.pathname.match(/^\/which-days(?:\/([^/]{1,60}))?\/?$/);
         if (dates && !dates[1]) return new Response(whichDaysMakerPage(origin), { headers: planHeaders });
@@ -603,7 +618,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepDates(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepDates(env), sweepBingo(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -706,6 +721,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/birthdays") return createBirthdays(req, env, url.origin);
   const bd = path.match(/^\/api\/birthdays\/([0-9a-f]{16})$/);
   if (bd && m === "POST") return changeBirthdays(req, env, bd[1], url.origin);
+  if (m === "POST" && path === "/api/bingo") return createBingo(req, env, url.origin);
+  const bg = path.match(/^\/api\/bingo\/([0-9a-f]{16})$/);
+  if (bg && m === "POST") return changeBingo(req, env, bg[1]);
   if (m === "POST" && path === "/api/which-days") return createDates(req, env, url.origin);
   const wd = path.match(/^\/api\/which-days\/([0-9a-f]{16})$/);
   if (wd && m === "POST") return changeDates(req, env, wd[1]);
@@ -3679,7 +3697,7 @@ const tonightByToken = async (env: Env, token: string) =>
     : null;
 
 // The random code a browser keeps, hashed with the link, so rows on two links can't be matched to one person.
-function browserHash(kind: "snacks" | "tonight" | "fair" | "dates" | "decide" | "off" | "sealed" | "birthday", token: string, code: unknown): Promise<string> {
+function browserHash(kind: "bingo" | "snacks" | "tonight" | "fair" | "dates" | "decide" | "off" | "sealed" | "birthday", token: string, code: unknown): Promise<string> {
   if (typeof code !== "string" || !/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, '"me" must be 32 hex characters kept by the browser.');
   return sha256(`${kind}:${token}:${code}`);
 }
@@ -4024,9 +4042,171 @@ async function sweepDates(env: Env): Promise<void> {
   ]);
 }
 
+// ---------- /bingo (src/bingo.ts) ----------
+
+const bingoGone = (year: number) => now() >= Date.UTC(year + 1, 2, 1);
+async function bingoByToken(env: Env, token: string): Promise<BingoLink | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  const b = await env.DB.prepare("SELECT token, year, pack, owner_hash, created_at FROM bingo_links WHERE token = ?").bind(token).first<BingoLink>();
+  return b && !bingoGone(b.year) ? b : null;
+}
+type BingoPerson = { id: number; name: string; card: string; person_hash: string };
+const bingoPeople = async (env: Env, token: string) => (await env.DB.prepare("SELECT id, name, card, person_hash FROM bingo_people WHERE token = ? ORDER BY id").bind(token).all<BingoPerson>()).results;
+const bingoMarked = async (env: Env, token: string) => new Set((await env.DB.prepare("SELECT square FROM bingo_marks WHERE token = ?").bind(token).all<{ square: string }>()).results.map((r) => r.square));
+async function bingoView(env: Env, b: BingoLink, person: string): Promise<BingoView> {
+  const [people, wrote, marks] = await Promise.all([
+    bingoPeople(env, b.token),
+    env.DB.prepare("SELECT id, text, person_id FROM bingo_squares WHERE token = ? ORDER BY id").bind(b.token).all<{ id: number; text: string; person_id: number | null }>(),
+    env.DB.prepare("SELECT square, person_id, at FROM bingo_marks WHERE token = ? ORDER BY id").bind(b.token).all<{ square: string; person_id: number | null; at: number }>(),
+  ]);
+  const owner = person === b.owner_hash, mine = people.find((p) => p.person_hash === person)?.id, nameOf = (id: number | null) => people.find((p) => p.id === id)?.name ?? null, squares: BingoView["squares"] = {};
+  for (const w of wrote.results) squares[w.id] = { text: w.text, by: nameOf(w.person_id), can_remove: owner || (mine !== undefined && w.person_id === mine) };
+  // A square can be taken off between these reads: whatever isn't there any more shows as empty.
+  const cards = people.map((p) => JSON.parse(p.card) as string[]);
+  for (const code of [...cards.flat(), ...marks.results.map((m) => m.square)]) squares[code] ??= { text: starterText(code) ?? "", by: null, can_remove: false };
+  return {
+    year: b.year, owner, squares,
+    people: people.map((p, i) => ({ id: p.id, name: p.name, card: cards[i], mine: p.id === mine, can_remove: owner || p.id === mine })),
+    marks: marks.results.map((m) => ({ square: m.square, at: m.at, by: nameOf(m.person_id) })),
+  };
+}
+function bingoText(v: unknown): string {
+  const text = optionalLine(v, "text", SQUARE_MAX);
+  if (!text) throw new HttpError(400, "Write what might happen.");
+  if (looksLikeLink(text)) throw new HttpError(400, "Leave out any web address. Use plain words.", {}, { code: "no_links" });
+  return text;
+}
+// Changes every card in a group. Each one is written only if it's still what was read, so friends adding squares at the same moment don't undo each other.
+async function changeCards(env: Env, token: string, change: (card: string[]) => string[] | null): Promise<void> {
+  let left: Set<number> | null = null;
+  for (let i = 0; i < 12 && (!left || left.size); i++) {
+    const people = (await bingoPeople(env, token)).filter((p) => !left || left.has(p.id)), next = people.flatMap((p) => { const c = change(JSON.parse(p.card) as string[]); return c ? [{ p, c: JSON.stringify(c) }] : []; });
+    if (!next.length) return;
+    const done = await env.DB.batch(next.map((x) => env.DB.prepare("UPDATE bingo_people SET card = ? WHERE id = ? AND card = ?").bind(x.c, x.p.id, x.p.card)));
+    left = new Set(next.filter((_, j) => !done[j].meta.changes).map((x) => x.p.id));
+  }
+}
+async function addSquare(env: Env, b: BingoLink, personId: number, text: string, ref: unknown): Promise<void> {
+  // The cap is checked inside the insert, so squares arriving together can't get past it. So is the link, here and wherever a row is added:
+  // nothing may be left behind by someone who was adding it just as the game was deleted.
+  let row: { id: number } | null;
+  try {
+    row = await env.DB.prepare(`INSERT INTO bingo_squares (token, text, text_key, person_id) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM bingo_squares WHERE token = ?1 AND person_id = ?4) < ${BINGO_WRITTEN} AND EXISTS (SELECT 1 FROM bingo_links WHERE token = ?1) RETURNING id`).bind(b.token, text, text.toLowerCase(), personId).first<{ id: number }>();
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) throw new HttpError(409, "That one is already in the game.", {}, { code: "same_square" });
+    throw err;
+  }
+  if (!row) throw new HttpError(409, `That's ${BINGO_WRITTEN} squares from you, which is a whole card. Take one off first.`, {}, { code: "full" });
+  const marked = await bingoMarked(env, b.token);
+  await changeCards(env, b.token, (card) => swapIn(card, String(row.id), marked));
+  await addToolCount(env, "bingo", "added", ref);
+}
+
+// POST /api/bingo { me, name, pack, card, ref? }: a game for a group, starting from the maker's own card. No account. card: 24 squares, each
+// a ready-made one ("f12"), one they wrote ({ text }) or null for "you pick".
+async function createBingo(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["me", "name", "pack", "card", "ref"]), token = randomHex(8), person = await browserHash("bingo", token, body.me), name = friendName(body.name), pack = body.pack as Pack;
+  if (pack !== "friends" && pack !== "world") throw new HttpError(400, '"pack" must be friends or world.');
+  if (!Array.isArray(body.card) || body.card.length !== CARD) throw new HttpError(400, `"card" must be a list of ${CARD} squares.`);
+  const wrote = new Map<string, string>(); // by lower case, so the same square twice is one
+  const card = body.card.map((x: unknown) => {
+    if (x === null) return null;
+    if (typeof x === "string" && starterText(x)) return x;
+    if (typeof x !== "object") throw new HttpError(400, '"card" has a square that isn\'t one of ours. Send the ones you wrote as { "text": "..." }.');
+    const text = bingoText((x as { text?: unknown }).text), key = text.toLowerCase();
+    if (wrote.has(key)) return null;
+    wrote.set(key, text);
+    return { key };
+  });
+  await rateLimit(env, `bingo:ip:${ipKey(clientIp(req))}`, LIMITS.bingoLinksPerIp, "that's enough bingo games for today");
+  await rateLimit(env, "bingo:all", LIMITS.bingoLinksTotal, "too many bingo games were made today");
+  // The link first, so the cleanup always finds the rest through it. Nobody has its address until all of it is there.
+  await env.DB.prepare("INSERT INTO bingo_links (token, year, pack, owner_hash, created_at) VALUES (?, ?, ?, ?, ?)").bind(token, BINGO_YEAR, pack, person, now()).run();
+  const who = (await env.DB.prepare("INSERT INTO bingo_people (token, name, name_key, card, person_hash) VALUES (?, ?, ?, '[]', ?) RETURNING id").bind(token, name, name.toLowerCase(), person).first<{ id: number }>())!.id, ids = new Map<string, string>();
+  if (wrote.size) {
+    const { results } = await env.DB.prepare("INSERT INTO bingo_squares (token, text, text_key, person_id) SELECT ?1, json_extract(value, '$[1]'), json_extract(value, '$[0]'), ?2 FROM json_each(?3) RETURNING id, text_key").bind(token, who, JSON.stringify([...wrote])).all<{ id: number; text_key: string }>();
+    for (const r of results) ids.set(r.text_key, String(r.id));
+  }
+  await env.DB.prepare("UPDATE bingo_people SET card = ? WHERE id = ?").bind(JSON.stringify(fill(card.map((x) => (x && typeof x === "object" ? ids.get(x.key)! : x)), pack)), who).run();
+  await addToolCount(env, "bingo", "made", body.ref);
+  return json({ token, link: `${origin}/bingo/${token}` }, 201);
+}
+
+// POST /api/bingo/<token> { me, action?, ... }: look; join (name, and a first square if you like); add, mark and unmark: anyone playing; drop
+// (a square you wrote) and remove (yourself): whoever made it can do both for anyone; end: only whoever made it.
+async function changeBingo(req: Request, env: Env, token: string): Promise<Response> {
+  const body = await readJson(req, ["me", "action", "name", "text", "square", "id", "ref"]), person = await browserHash("bingo", token, body.me), action = body.action;
+  if (action !== undefined && !["join", "add", "drop", "mark", "unmark", "remove", "end"].includes(action as string)) throw new HttpError(400, '"action" must be join, add, drop, mark, unmark, remove or end.');
+  const b = await bingoByToken(env, token);
+  if (!b) throw new HttpError(404, "That bingo game doesn't exist any more.");
+  const view = async () => json(await bingoView(env, b, person), 200, { "cache-control": "no-store" }), owner = person === b.owner_hash;
+  if (action === undefined) return view();
+  await rateLimit(env, `bingochange:ip:${ipKey(clientIp(req))}`, LIMITS.bingoChangesPerIp, "that's a lot of changes");
+  if (action === "end") {
+    if (!owner) throw new HttpError(403, "Only whoever made this can do that, in the browser they made it in.");
+    await env.DB.batch(BINGO_TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token = ?`).bind(token)));
+    return json({ ended: true });
+  }
+  if (action === "remove") {
+    if (!Number.isSafeInteger(body.id)) throw new HttpError(400, '"id" must be a number from the page.');
+    const gone = await env.DB.prepare("DELETE FROM bingo_people WHERE token = ? AND id = ? AND (person_hash = ? OR ?)").bind(token, body.id, person, owner ? 1 : 0).run();
+    if (!gone.meta.changes && (await env.DB.prepare("SELECT 1 FROM bingo_people WHERE token = ? AND id = ?").bind(token, body.id).first())) throw new HttpError(403, "You can remove yourself. Whoever made this can remove anyone.");
+    return view();
+  }
+  const mine = await env.DB.prepare("SELECT id FROM bingo_people WHERE token = ? AND person_hash = ?").bind(token, person).first<{ id: number }>();
+  if (action === "join") {
+    if (mine) return view();
+    const name = friendName(body.name), text = body.text === undefined || body.text === "" ? null : bingoText(body.text);
+    const [wrote, marked] = await Promise.all([env.DB.prepare("SELECT id FROM bingo_squares WHERE token = ?").bind(token).all<{ id: number }>(), bingoMarked(env, token)]);
+    const card = JSON.stringify(deal(wrote.results.map((r) => String(r.id)), b.pack, marked));
+    let added: { id: number } | null;
+    try {
+      added = await env.DB.prepare(`INSERT INTO bingo_people (token, name, name_key, card, person_hash) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM bingo_people WHERE token = ?1) < ${BINGO_PEOPLE} AND EXISTS (SELECT 1 FROM bingo_links WHERE token = ?1) RETURNING id`).bind(token, name, name.toLowerCase(), card, person).first<{ id: number }>();
+    } catch (err) {
+      if (String(err).includes("UNIQUE")) throw new HttpError(409, `There's already a ${name} here. Add a last initial.`, {}, { code: "name_taken" });
+      throw err;
+    }
+    if (!added) throw new HttpError(409, `This game is full: ${BINGO_PEOPLE} people.`, {}, { code: "full" });
+    await addToolCount(env, "bingo", "joined", body.ref);
+    if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM bingo_people WHERE token = ?").bind(token).first<{ n: number }>())!.n === 3) await addToolCount(env, "bingo", "three", body.ref);
+    // They're in either way: a first square somebody else already thought of is no reason to stop them.
+    if (text) await addSquare(env, b, added.id, text, body.ref).catch((err) => { if (!(err instanceof HttpError)) throw err; });
+    return view();
+  }
+  if (!mine && !(owner && action === "drop")) throw new HttpError(403, "Get your card first, then you can do that.");
+  if (action === "add") {
+    await addSquare(env, b, mine!.id, bingoText(body.text), body.ref);
+    return view();
+  }
+  const square = typeof body.square === "string" ? body.square : "", written = /^[1-9]\d{0,14}$/.test(square) ? await env.DB.prepare("SELECT person_id FROM bingo_squares WHERE token = ? AND id = ?").bind(token, Number(square)).first<{ person_id: number | null }>() : null;
+  if (!written && (action === "drop" || !starterText(square))) throw new HttpError(404, "That square isn't in the game any more.");
+  if (action === "drop") {
+    if (!owner && written!.person_id !== mine!.id) throw new HttpError(403, "You can take off squares you wrote. Whoever made this can take off any.");
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM bingo_squares WHERE token = ? AND id = ?").bind(token, Number(square)),
+      env.DB.prepare("DELETE FROM bingo_marks WHERE token = ? AND square = ?").bind(token, square),
+    ]);
+    await changeCards(env, token, (card) => swapOut(card, square, b.pack));
+  } else if (action === "unmark") await env.DB.prepare("DELETE FROM bingo_marks WHERE token = ? AND square = ?").bind(token, square).run();
+  else {
+    const added = await env.DB.prepare("INSERT INTO bingo_marks (token, square, person_id, at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM bingo_links WHERE token = ?1) ON CONFLICT (token, square) DO NOTHING").bind(token, square, mine!.id, now()).run();
+    if (added.meta.changes) await addToolCount(env, "bingo", "happened", body.ref);
+  }
+  return view();
+}
+
+const BINGO_TABLES = ["bingo_marks", "bingo_squares", "bingo_people", "bingo_links"];
+async function sweepBingo(env: Env): Promise<void> {
+  const at = new Date(now()), last = at.getUTCFullYear() - (at.getUTCMonth() < 2 ? 2 : 1); // from March 1, last year's games go
+  await env.DB.batch([
+    ...BINGO_TABLES.slice(0, 3).map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE token IN (SELECT token FROM bingo_links WHERE year <= ?)`).bind(last)),
+    env.DB.prepare("DELETE FROM bingo_links WHERE year <= ?").bind(last),
+  ]);
+}
+
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { bingo: ["home", "edited", "picture", "printed", "link", "shared"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
