@@ -33,7 +33,7 @@ test("the CSV has every holiday on the site once, in order, with the right weekd
   assert.deepEqual(rows.map((x) => key(x.date, x.country, x.holiday, x.note)).sort(), every.map((d) => key(d.date, d.country, d.name, d.note ?? "")).sort());
   assert.deepEqual(rows.map((x) => x.date), rows.map((x) => x.date).sort());
   for (const x of rows) assert.equal(x.weekday, new Date(`${x.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), x.date);
-  assert.deepEqual([...new Set(rows.map((x) => x.country_code))].sort(), ["AU", "CA", "DE", "FR", "GB", "HK", "IE", "IN", "MX", "NL", "NZ", "PH", "SG", "US", "ZA"]);
+  assert.deepEqual([...new Set(rows.map((x) => x.country_code))].sort(), ["AU", "CA", "DE", "FR", "GB", "HK", "IE", "IN", "MX", "NL", "NZ", "PH", "SG", "TR", "US", "ZA"]);
   assert.equal(rows.find((x) => x.country_code === "GB" && x.date === "2027-05-31").holiday, "Spring bank holiday");
 });
 

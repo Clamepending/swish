@@ -10,7 +10,7 @@ export const DATA_PATH = "/public-holidays-2027";
 const LICENSE = "https://creativecommons.org/licenses/by/4.0/", CREDIT = "Public holidays 2027 by Swish";
 const CHECKED = "2026-12-26", NAME = `Public holidays in 2027 in ${COUNTRIES.length} countries`;
 // ISO 3166-1, by the slug in src/holidays.ts.
-const CODES: Record<string, string> = { australia: "AU", canada: "CA", france: "FR", germany: "DE", india: "IN", ireland: "IE", mexico: "MX", netherlands: "NL", "new-zealand": "NZ", singapore: "SG", "hong-kong": "HK", philippines: "PH", "south-africa": "ZA", uk: "GB", us: "US" };
+const CODES: Record<string, string> = { australia: "AU", canada: "CA", france: "FR", germany: "DE", india: "IN", ireland: "IE", mexico: "MX", netherlands: "NL", "new-zealand": "NZ", singapore: "SG", "hong-kong": "HK", philippines: "PH", "south-africa": "ZA", turkey: "TR", uk: "GB", us: "US" };
 
 const weekday = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(Date.parse(d));
 // Where a connection is, as Cloudflare says it ("US"), to the country we have.
