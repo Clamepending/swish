@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
-import { newYearOf, raceText } from "../src/midnight-time.ts";
+import { ANSWER_JS, newYearOf, raceText, worldOf } from "../src/midnight-time.ts";
 
 // /midnight: who of us gets to the new year first? The group is a /fair link with another page on it, so afterwards it finds a time to call.
 const me = () => randomBytes(16).toString("hex");
@@ -25,6 +25,34 @@ test("the message says who's first only when somebody is", () => {
   assert.equal(text([p("Maya", 5), p("Ken", 1), p("Jo", 9)]), "Ken gets to 2027 first, then Maya and Jo. Add yourself and see when it's midnight for everyone: LINK");
   assert.equal(text([p("Maya", 5), p("Ken", 1), p("Yui", 1)]), "Ken and Yui get to 2027 first, then Maya. Add yourself and see when it's midnight for everyone: LINK");
   assert.match(text([p("Ken", 1), ...[..."ABCDEFGH"].map((c, i) => p(c, i + 2))]), /^Ken gets to 2027 first, then A, B, C and 5 more\. /);
+});
+
+test("the world's list: each place's midnight is right, first to last", () => {
+  const zones = { Kiritimati: "Pacific/Kiritimati", Apia: "Pacific/Apia", Auckland: "Pacific/Auckland", Sydney: "Australia/Sydney", Tokyo: "Asia/Tokyo", Delhi: "Asia/Kolkata", Dubai: "Asia/Dubai", Berlin: "Europe/Berlin", London: "Europe/London", "S\u00e3o Paulo": "America/Sao_Paulo", "New York": "America/New_York", "Los Angeles": "America/Los_Angeles", Honolulu: "Pacific/Honolulu", "Pago Pago": "Pacific/Pago_Pago" };
+  for (const y of [2027, 2028]) {
+    const l = worldOf(y);
+    assert.equal(l.length, Object.keys(zones).length);
+    assert.deepEqual(l.map((p) => p.at), l.map((p) => p.at).sort((a, b) => a - b));
+    for (const p of l) assert.equal(new Intl.DateTimeFormat("en-CA", { timeZone: zones[p.name.split(",")[0]], dateStyle: "short", timeStyle: "medium", hourCycle: "h23" }).format(p.at), `${y}-01-01, 00:00:00`, p.name);
+  }
+});
+
+test("the answer before anyone types: when you get there, and who's before you", () => {
+  const answer = new Function(`${ANSWER_JS}\nreturn answer;`)(), D = 24 * H, first = Date.UTC(2026, 11, 31, 10), la = Date.UTC(2027, 0, 1, 8), tokyo = Date.UTC(2026, 11, 31, 15);
+  assert.deepEqual(answer(la - 4 * D - 3 * H, la, first, 2027), ["You get there in 4 days 3 h.", "Kiritimati in Kiribati is first, 22 hours before you."]);
+  assert.deepEqual(answer(la - 90 * 60000, la, first, 2027), ["You get there in 1 h 30 min.", "Kiritimati in Kiribati got there first, 22 hours before you."]);
+  assert.deepEqual(answer(tokyo - D, tokyo, first, 2027), ["You get there in 1 day.", "Kiritimati in Kiribati is first, 5 hours before you."]);
+  assert.deepEqual(answer(first - D, first, first, 2027), ["You get there in 1 day.", "Nobody on Earth is earlier."]);
+  assert.deepEqual(answer(la, la, first, 2027), ["You're in 2027. Happy New Year!", "Kiritimati in Kiribati got there first, 22 hours before you."]);
+  assert.equal(answer(0, Date.UTC(2026, 11, 31, 18, 30), first, 2027)[1], "Kiritimati in Kiribati is first, 8.5 hours before you.");
+});
+
+test("the front page answers first, then asks for a name", async () => {
+  const { body } = await get("/midnight"), at = (s) => { const i = body.indexOf(s); assert.ok(i > 0, s); return i; };
+  assert.ok(at('id="w-head"') < at('id="f-name"') && at('id="f-name"') < at('id="w-list"'));
+  for (const p of worldOf(year)) assert.ok(body.includes(p.name.split(",")[0]), p.name);
+  assert.match(body, /10:00 UTC/, "readable without a script");
+  for (const [, s] of body.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(s));
 });
 
 test("a group: everyone's midnight, first to last, and nobody's place", async () => {

@@ -9,7 +9,7 @@ import { countJs } from "./days-off";
 import { BROWSER_JS, styles } from "./fair";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson } from "./guides";
-import { firstOf, firstText } from "./midnight-time";
+import { ANSWER_JS, firstOf, firstText, worldOf } from "./midnight-time";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 export type MidnightView = { year: number; me: number | null; share_text: string; people: { id: number; name: string; at: string; mine: boolean; can_remove: boolean }[] };
@@ -76,11 +76,7 @@ const node = (tag, cls, text) => { const n = document.createElement(tag); if (cl
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // unchanged text isn't read out again
 const list = (l) => (l.length < 3 ? l.join(" and ") : l.slice(0, -1).join(", ") + " and " + l[l.length - 1]);
 const some = (l) => (l.length > 4 ? l.slice(0, 3).join(", ") + " and " + (l.length - 3) + " more" : list(l));
-const pad = (n) => String(n).padStart(2, "0");
-function left(ms) {
-  const s = Math.ceil(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
-  return d ? d + (d === 1 ? " day" : " days") + (h % 24 ? " " + (h % 24) + " h" : "") : h ? h + " h " + (m % 60) + " min" : m + ":" + pad(s % 60);
-}
+${ANSWER_JS}
 const when = (at) => new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // Everything that moves with the clock. It runs every second; the list is only built again when somebody's midnight has passed.
 function tick() {
@@ -187,6 +183,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) look
 </main></body></html>`;
 }
 
+const utc = (at: number) => `${new Date(at).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}, ${new Date(at).toISOString().slice(11, 16)} UTC`;
 const FAQ = (year: number): [string, string][] => [
   ["Do people need an account?", "No. They open the link, type a first name, and their browser fills in the time zone."],
   ["What if someone will be away that night?", "They type a big city where they'll be, and their midnight moves."],
@@ -201,7 +198,9 @@ export function midnightMakerPage(origin: string, year: number, gone = false): s
 <body><main>
   <a class="brand" href="/">Swish</a>
   <h1>Who gets to ${year} first?</h1>
-  <p class="lede">${gone ? "That link doesn't work any more. They're deleted after 90 days without use. You can make a new one here." : `Friends or family in other time zones? Everyone adds themselves, and you all see when it's midnight for each of you, so nobody's happy new year comes late.`}</p>
+  <p class="f-head" id="w-head"></p>
+  <p class="muted" id="w-first" style="margin:0 0 18px"></p>
+  <p class="lede">${gone ? "That link doesn't work any more. They're deleted after 90 days without use. You can make a new one here." : `Friends or family in other time zones? Everyone adds themselves, and you all see each other's midnight.`}</p>
   <noscript><p>This page needs JavaScript.</p></noscript>
   <div class="f-box">
     <label for="f-name">Your first name</label><input id="f-name" autocomplete="given-name" maxlength="60">
@@ -209,9 +208,8 @@ export function midnightMakerPage(origin: string, year: number, gone = false): s
     <button class="f-btn primary big" id="f-make">Start with me</button>
   </div>
   <p id="f-say" role="alert"></p>
-  <h2>For example, from London</h2>
-  <p class="f-head" style="margin-top:0">Ken is in ${year} already.</p>
-  <ul class="f-list"><li class="m-in"><span class="n">Ken<small>3:00 PM your time</small></span><span class="t">${year}</span></li><li><span class="n">Priya<small>6:30 PM your time</small></span><span class="t">1 h 10 min</span></li><li><span class="n">Maya (you)<small>Midnight where you'll be</small></span><span class="t">6 h 40 min</span></li></ul>
+  <h2>Around the world</h2>
+  <ul class="f-list" id="w-list">${worldOf(year).map((p) => `<li><span class="n">${escapeHtml(p.name)}<small>${utc(p.at)}</small></span><span class="t"></span></li>`).join("")}</ul>
   <h2>Questions</h2>
   ${all.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
   <p style="margin-top:22px">Something to do at the party? <a href="/bingo?ref=midnight">Make 2027 bingo cards together</a>. Just want to call? <a href="/fair?ref=midnight">Find the fairest time for everyone</a>. Hoping to meet in ${year}? <a href="/days-off?ref=midnight">See the days off you share</a>.</p>
@@ -231,6 +229,24 @@ $("f-make").onclick = async () => {
   $("f-make").disabled = false;
 };
 $("f-name").onkeydown = $("m-city").onkeydown = (e) => { if (e.key === "Enter") $("f-make").click(); };
+${ANSWER_JS}
+// Your own midnight, from this device's clock and time zone. Nothing is sent.
+const YEAR = ${year}, WORLD = ${JSON.stringify(worldOf(year))}, mine = new Date(YEAR, 0, 1).getTime(), rows = WORLD.map((p) => ({ at: p.at, name: p.name })).concat({ at: mine, name: "You", me: true }).sort((a, b) => a.at - b.at || (a.me ? 1 : 0) - (b.me ? 1 : 0));
+const put = (n, t) => { if (n.textContent !== t) n.textContent = t; };
+$("w-list").replaceChildren(...rows.map((p) => {
+  const li = document.createElement("li"), n = document.createElement("span"), small = document.createElement("small");
+  p.t = document.createElement("span"); p.t.className = "t"; n.className = "n"; p.li = li;
+  small.textContent = p.me ? "Midnight where you are" : new Date(p.at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " your time";
+  n.append(p.me ? "You" : p.name, small); li.append(n, p.t); if (p.me) li.style.outline = "2px solid var(--text)";
+  return li;
+}));
+function world() {
+  const now = Date.now(), a = answer(now, mine, WORLD[0].at, YEAR);
+  put($("w-head"), a[0]); put($("w-first"), a[1]);
+  rows.forEach((p) => { p.li.classList.toggle("m-in", now >= p.at); put(p.t, now >= p.at ? String(YEAR) : left(p.at - now)); });
+}
+world();
+setInterval(world, 1000);
 count("home");
 })();
 </script>
