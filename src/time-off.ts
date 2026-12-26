@@ -182,7 +182,8 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}
   ${plan.breaks.length ? `<h2>Your year as a picture</h2>
   <img class="y-pic" src="${escapeHtml(tall)}" width="1080" height="1440" loading="lazy" alt="${escapeHtml(`Calendar of 2027 for ${c.name}: ${off}. ${plan.breaks.map((b) => `${span(b)}`).join(", ")}.`)}">
-  <div class="c-row"><button class="c-btn primary" id="y-share" hidden>Share the picture</button><a class="c-btn" id="y-save" href="${escapeHtml(tall)}" download="2027-leave-${c.slug}.png">Save it</a></div>` : ""}
+  <div class="c-row"><button class="c-btn primary" id="y-share" hidden>Share the picture</button><a class="c-btn" id="y-save" href="${escapeHtml(tall)}" download="2027-leave-${c.slug}.png">Save it</a></div>
+  <p>For the wall: <a href="/calendar-2027/${c.slug}?days=${a.me.days}">the same days on a calendar to print</a>.</p>` : ""}
   <h2>Who are you going with?</h2>
   <p>Send them this. They add their own leave, and you both see every break you can take together.</p>
   ${shareRow(invite)}

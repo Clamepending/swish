@@ -83,7 +83,7 @@ export function daysOffHubPage(origin: string, chosen: Country[], problem = "", 
   <p class="hint">Up to ${MAX_COUNTRIES} countries. The dates were checked in December 2026 against a published list for each country, linked on its page.</p>
   <h2>Any two countries</h2>
   ${COUNTRIES.slice(0, -1).map((a, i) => `<h3>${escapeHtml(cap(a.name))}</h3><ul class="pairs">${COUNTRIES.slice(i + 1).map((b) => `<li><a href="${pathFor([a, b])}">${escapeHtml(a.short)} and ${escapeHtml(b.short)}</a></li>`).join("")}</ul>`).join("\n  ")}
-  <p>Want the dates themselves? <a href="/public-holidays-2027">Every 2027 public holiday in these countries</a>, as a table, CSV or JSON.</p>
+  <p>Want the dates themselves? <a href="/public-holidays-2027">Every 2027 public holiday in these countries</a>, as a table, CSV or JSON. Or <a href="/calendar-2027">a 2027 calendar to print</a>, for one country.</p>
   <p>Know the day already? <a href="/fair?ref=daysoff">Find a fair hour for a call</a> across time zones. How far does your leave go? <a href="/time-off?ref=daysoff">Plan it, then add someone else's</a>. In a team? <a href="/whos-off?ref=daysoff">See who's off when</a>.</p>
   ${feedbackHtml("plan", "daysoff", "Not what you need? Tell us why")}
   ${footer}

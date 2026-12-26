@@ -18,10 +18,8 @@ function book(dates: string[]): string {
   for (const d of dates) { const run = runs.at(-1); if (run && Date.parse(d) - Date.parse(run[1]) === 864e5) run[1] = d; else runs.push([d, d]); }
   return runs.map(([a, b], i) => { const t = range(a, b); return i && runs[0][1].slice(0, 7) === a.slice(0, 7) ? t.slice(4) : t; }).join(" and ");
 }
-// Where calendars start the week on Sunday.
-const sunday = (c: Country) => ["us", "canada", "hong-kong", "philippines"].includes(c.slug);
 const cellOf = (c: Country, date: string): [number, number] => {
-  const m = Number(date.slice(5, 7)) - 1, d = Number(date.slice(8)), first = (new Date(Date.UTC(2027, m, 1)).getUTCDay() + (sunday(c) ? 0 : 6)) % 7, n = first + d - 1;
+  const m = Number(date.slice(5, 7)) - 1, d = Number(date.slice(8)), first = (new Date(Date.UTC(2027, m, 1)).getUTCDay() + (c.sunday ? 0 : 6)) % 7, n = first + d - 1;
   return [LEFT + (m % 3) * ACROSS + (n % 7) * CW, TOP + Math.floor(m / 3) * DOWN + HEAD + Math.floor(n / 7) * CH];
 };
 // Every day off around a public holiday: in the breaks, and in the long weekends that take no leave. It's how others count, so it compares.
@@ -38,7 +36,7 @@ export function yearDrawer({ width, wrap, paint }: Painter) {
     MONTHS.forEach((name, m) => {
       const x = LEFT + (m % 3) * ACROSS, y = TOP + Math.floor(m / 3) * DOWN;
       line(medium, name, x + 4, y, PLAIN);
-      [..."MTWTFSS"].forEach((_, i) => { const l = (sunday(c) ? "SMTWTFS" : "MTWTFSS")[i]; line(small, l, x + i * CW + Math.round((CW - width(small, l)) / 2), y + 38, GREY); });
+      [..."MTWTFSS"].forEach((_, i) => { const l = (c.sunday ? "SMTWTFS" : "MTWTFSS")[i]; line(small, l, x + i * CW + Math.round((CW - width(small, l)) / 2), y + 38, GREY); });
       for (let d = 1; d <= new Date(Date.UTC(2027, m + 1, 0)).getUTCDate(); d++) {
         const date = `2027-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, [cx, cy] = cellOf(c, date);
         const ramp = take.has(date) ? TAKE : holiday.has(date) ? HOLIDAY : [...plan.breaks, ...plan.free].some((b) => b.start <= date && date <= b.end) ? OFF : PLAIN;
