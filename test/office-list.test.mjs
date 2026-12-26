@@ -45,7 +45,7 @@ test("the page: change the list without a script, and everything on it follows",
   assert.equal(sent.status, 302);
   assert.equal(new URL(sent.headers.get("location"), BASE).search, `?days=7&like=best&${LIST}`);
   const { body, headers } = await get(`/time-off/india?days=7&like=best&${LIST}`), text = words(body);
-  assert.match(text, /Not on your list: Ram Navami \(Apr 15\) and Muharram \(Jun 16\)\. Added: Mar 22 and Oct 28\./);
+  assert.match(text, /Not on your list: Ram Navami \(Apr 15\) and Muharram \(Jun 16\)\. Added: Holika Dahan \(Mar 22\) and Naraka Chaturdashi \(Oct 28\)\./);
   const kept = LIST.replace("&", "&amp;");
   for (const p of [`/time-off/india.png?days=7&amp;${kept}`, `/time-off/india.png?wide=1&amp;days=7&amp;${kept}`, `/calendar-2027/india?days=7&amp;${kept}`]) assert.ok(body.includes(p), p);
   assert.ok(body.includes(`${kept}&amp;ask=1`), "the link to send keeps it");
@@ -63,7 +63,7 @@ test("the picture, the printed calendar and the page for two follow it too", asy
   const kept = LIST.replace("&", "&amp;");
   for (const end of ["pdf", "svg"]) assert.ok(cal.body.includes(`/calendar-2027/india.${end}?days=7&amp;${kept}`), end);
   assert.match(cal.body, /name="not" value="0415\.0616"/);
-  for (const r of [svg, pdf]) { assert.match(r.body, /7 leaves, \d\d days off/); assert.ok(!r.body.includes("Ram Navami") && r.body.includes("Your own day")); }
+  for (const r of [svg, pdf]) { assert.match(r.body, /7 leaves, \d\d days off/); assert.ok(!r.body.includes("Ram Navami") && r.body.includes("Holika Dahan")); }
   const png = async (q) => Buffer.from(await (await fetch(`${BASE}/time-off/india.png?${q}`)).arrayBuffer());
   assert.ok(!(await png("days=7")).equals(await png(`days=7&${LIST}`)));
   const two = words((await get(`/time-off/india?days=7&${LIST}&with=india&their=10&like=best`)).body), abroad = words((await get(`/time-off/india?days=7&${LIST}&with=uk&their=10&like=best`)).body);

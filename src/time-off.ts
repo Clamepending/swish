@@ -89,15 +89,25 @@ const officialOf = (c: Country) => COUNTRIES.find((x) => x.slug === c.slug)!;
 function changes(c: Country, both = false): string {
   if (!c.own) return "";
   const gone = officialOf(c).days.filter((d) => !c.days.some((x) => x.date === d.date)), added = c.days.filter((d) => !officialOf(c).days.some((x) => x.date === d.date));
-  return `<p>${gone.length ? `Not on ${both ? "the" : "your"} list: ${escapeHtml(and(gone.map((d) => `${d.name.split(", ")[0]} (${md(d.date)})`)))}. ` : ""}${added.length ? `Added: ${and(added.map((d) => md(d.date)))}. ` : ""}${both ? "We used this list for both of you." : ""}</p>`;
+  return `<p>${gone.length ? `Not on ${both ? "the" : "your"} list: ${escapeHtml(and(gone.map((d) => `${d.name.split(", ")[0]} (${md(d.date)})`)))}. ` : ""}${added.length ? `Added: ${escapeHtml(and(added.map((d) => (d.name === "Your own day" ? md(d.date) : `${d.name} (${md(d.date)})`))))}. ` : ""}${both ? "We used this list for both of you." : ""}</p>`;
+}
+const isOptional = (c: Country, date: string) => !!c.optional?.days.some((d) => d.date === date);
+// Where people choose some holidays from a list: the two that give the most days off, in one tap.
+function pickForm(a: Ask, today: string): string {
+  const c = a.me.country;
+  if (!c.optional || !c.optional.days.some((d) => d.date > today)) return "";
+  return `<p>${escapeHtml(c.optional.who)}</p>
+  <form id="best2" action="/time-off/${c.slug}" method="get">${hidden({ pick: "1", days: String(a.me.days), like: a.like, ref: a.ref, ...ownFields(c) })}<button class="c-btn">Pick the best two for me</button></form>`;
 }
 function ownForm(a: Ask): string {
-  const c = a.me.country, all = officialOf(c).days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay())), added = c.days.filter((d) => !officialOf(c).days.some((x) => x.date === d.date));
+  const c = a.me.country, all = officialOf(c).days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay())), added = c.days.filter((d) => !officialOf(c).days.some((x) => x.date === d.date) && !isOptional(c, d.date));
   return `<details class="o"><summary>${c.own ? "Change your list of holidays" : "Does your job give other holidays? Change the list"}</summary>
   <form class="f" id="own" action="/time-off/${c.slug}" method="get">${hidden({ list: "1", days: String(a.me.days), like: a.like, ref: a.ref })}
     <p>Untick the ones you work on.</p>
     ${all.map((d) => `<label class="b"><input type="checkbox" name="has" value="${mmdd(d.date)}"${c.days.some((x) => x.date === d.date) ? " checked" : ""}><span>${escapeHtml(`${md(d.date)}, ${d.name.split(", ")[0]}`)}</span></label>`).join("\n    ")}
-    <label for="o-0">Add days your job gives you, such as optional holidays</label>
+    ${c.optional ? `<p>Tick the optional holidays you take.</p>
+    ${c.optional.days.map((d) => `<label class="b"><input type="checkbox" name="day" value="${d.date}"${c.days.some((x) => x.date === d.date) ? " checked" : ""}><span>${escapeHtml(`${md(d.date)}, ${d.name}`)}</span></label>`).join("\n    ")}
+    ` : ""}<label for="o-0">Add ${c.optional ? "other " : ""}days your job gives you${c.optional ? "" : ", such as optional holidays"}</label>
     ${Array.from({ length: Math.min(10, added.length + 3) }, (_, i) => `<input type="date" id="o-${i}" name="day" min="2027-01-01" max="2027-12-31"${i ? ' aria-label="Another day"' : ""} value="${added[i]?.date ?? ""}">`).join("\n    ")}
     <button class="c-btn primary">Plan with my list</button>
   </form></details>`;
@@ -159,7 +169,7 @@ export function timeOffHubPage(origin: string, problem = "", ref = ""): string {
 }
 
 const about = (cs: Country[]) => `<h2>Who gets these holidays</h2>
-  ${cs.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.</p>`).join("\n  ")}
+  ${cs.map((c) => `<p><b>${escapeHtml(cap(c.name))}.</b> ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>.${c.optional ? ` <a href="${c.optional.source}" rel="noopener">Optional holidays from here</a>.` : ""}</p>`).join("\n  ")}
   <p class="hint">Dates checked in December 2026. We assume you have Saturdays and Sundays off. Ask your employer before you book.</p>`;
 const spare = (n: number) => (n > 0 ? ` You'd have ${days(n)} left for whenever you like.` : "");
 
@@ -206,7 +216,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${problem}
   ${plan.breaks.length ? `<p class="sum">${off}</p>
   <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
-  ${changes(c)}${c.own ? `<p><a href="${path}?days=${a.me.days}">Use the official list again</a></p>` : ""}${ownForm(a)}
+  ${changes(c)}${c.own ? `<p><a href="${path}?days=${a.me.days}">Use the official list again</a></p>` : ""}${pickForm(a, today)}${ownForm(a)}
   ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>
   ${changes(c)}${ownForm(a)}`}
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}

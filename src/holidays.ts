@@ -3,7 +3,7 @@
 // checked on December 24, 2026 (Hong Kong, the Philippines and South Africa on December 26) against the source named with it. To add a year, check every list again: moon-dated holidays move.
 export type Holiday = { date: string; name: string; note?: string };
 // "sunday": calendars there start the week on Sunday.
-export type Country = { slug: string; name: string; short: string; sunday?: true; own?: string; about: string; source: [string, string]; days: Holiday[] };
+export type Country = { slug: string; name: string; short: string; sunday?: true; own?: string; optional?: { who: string; days: Holiday[]; source: string }; about: string; source: [string, string]; days: Holiday[] };
 
 const list = (text: string): Holiday[] => text.trim().split("\n").map((l) => { const [d, name, note] = l.trim().split(" | "); return { date: `2027-${d}`, name, ...(note ? { note } : {}) }; });
 
@@ -90,7 +90,30 @@ export const COUNTRIES: Country[] = [
       10-09 | Dussehra
       10-29 | Diwali
       11-14 | Guru Nanak's Birthday
-      12-25 | Christmas Day`) },
+      12-25 | Christmas Day`),
+    // The ones on working days. Staff choose two from this list.
+    optional: { who: "Central government staff can pick any two optional holidays. Your company may have something similar.", source: "https://www.staffnews.in/2026/07/list-of-restricted-holidays-for-the-year-2027.html",
+      days: list(`01-01 | New Year's Day
+      01-14 | Makar Sankranti
+      01-15 | Pongal
+      02-11 | Basant Panchami
+      02-19 | Shivaji Jayanti
+      03-02 | Swami Dayananda Saraswati's Birthday
+      03-05 | Jamat-ul-Vida
+      03-22 | Holika Dahan
+      04-07 | Gudi Padwa and Ugadi
+      04-14 | Vaisakhi and Vishu
+      07-05 | Rath Yatra
+      08-17 | Raksha Bandhan
+      10-06 | Dussehra Saptami
+      10-07 | Dussehra Ashtami
+      10-08 | Dussehra Navami
+      10-15 | Maharishi Valmiki's Birthday
+      10-18 | Karwa Chauth
+      10-28 | Naraka Chaturdashi
+      11-04 | Chhath Puja
+      11-24 | Guru Tegh Bahadur's Martyrdom Day
+      12-24 | Christmas Eve`) } },
   { slug: "ireland", name: "Ireland", short: "Ireland", source: ["the Workplace Relations Commission", "https://www.workplacerelations.ie/en/what_you_should_know/public-holidays/"],
     about: "Good Friday isn't a public holiday. Christmas Day and St. Stephen's Day fall on a weekend, and what people get instead is up to the employer.",
     days: list(`01-01 | New Year's Day
@@ -233,8 +256,23 @@ export function ownList(c: Country, not: string | null, also: string | null): Co
   const out = read(not).filter((d) => c.days.some((x) => x.date === full(d)));
   const more = read(also).filter((d) => { const t = Date.parse(full(d)); return !Number.isNaN(t) && iso(t) === full(d) && !weekend(t) && !c.days.some((x) => x.date === full(d)); }).slice(0, 10);
   if (!out.length && !more.length) return c;
-  const days = [...c.days.filter((x) => !out.some((d) => full(d) === x.date)), ...more.map((d) => ({ date: full(d), name: "Your own day" }))].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const days = [...c.days.filter((x) => !out.some((d) => full(d) === x.date)), ...more.map((d) => c.optional?.days.find((x) => x.date === full(d)) ?? { date: full(d), name: "Your own day" })].sort((a, b) => (a.date < b.date ? -1 : 1));
   return { ...c, days, own: [out.length ? `not=${out.join(".")}` : "", more.length ? `also=${more.join(".")}` : ""].filter(Boolean).join("&") };
+}
+
+// The two optional holidays that give somebody the most days off, as 0322: the best one, then the best to go with it.
+export function bestOptional(c: Country, days: number, from: string, like: Style): string[] {
+  const picked: Holiday[] = [];
+  for (let i = 0; i < 2; i++) {
+    let top: Holiday | undefined, most = -1;
+    for (const d of c.optional?.days ?? []) {
+      if (d.date < from || picked.includes(d) || c.days.some((x) => x.date === d.date)) continue;
+      const p = planLeave([{ country: { ...c, days: [...c.days, ...picked, d] }, days }], from, like), worth = p.off + p.free.reduce((n, b) => n + b.days, 0) - p.used[0] / 1000;
+      if (worth > most) [top, most] = [d, worth];
+    }
+    if (top) picked.push(top);
+  }
+  return picked.map((d) => d.date.slice(5).replace("-", "")).sort();
 }
 
 // What an assistant might write for a country, besides its slug and names. Scotland and Northern Ireland have other holidays, so they aren't here.
