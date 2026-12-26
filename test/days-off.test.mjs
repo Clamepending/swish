@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
-import { COUNTRIES, breaks, freeWeekends, pathFor, readPath, sharedDays } from "../src/holidays.ts";
+import { COUNTRIES, breaks, findCountry, freeWeekends, pathFor, readPath, sharedDays } from "../src/holidays.ts";
 import { sharedHolidaysDoc } from "../scripts/shared-holidays-doc.mjs";
 
 // /days-off: the 2027 days off that people in different countries share. The dates are data, so the tests check them against rules.
@@ -13,7 +13,7 @@ let n = 0;
 const ip = () => `10.97.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
 
 test("the dates: real, in order, and on the weekdays the law puts them", () => {
-  assert.equal(COUNTRIES.length, 12);
+  assert.equal(COUNTRIES.length, 15);
   for (const c of COUNTRIES) {
     const dates = c.days.map((d) => d.date);
     assert.deepEqual(dates, [...new Set(dates)].sort(), c.slug);
@@ -22,12 +22,18 @@ test("the dates: real, in order, and on the weekdays the law puts them", () => {
   }
   const has = (slug, name, date) => assert.equal(by(slug).days.find((d) => d.name.startsWith(name))?.date, date, `${slug} ${name}`);
   // Easter Sunday is March 28 in 2027, and these all hang off it.
-  for (const s of ["uk", "germany", "australia", "new-zealand", "canada", "singapore", "india"]) has(s, "Good Friday", "2027-03-26");
-  for (const s of ["uk", "germany", "france", "netherlands", "ireland", "australia", "new-zealand"]) has(s, "Easter Monday", "2027-03-29");
+  for (const s of ["uk", "germany", "australia", "new-zealand", "canada", "singapore", "india", "hong-kong", "philippines", "south-africa"]) has(s, "Good Friday", "2027-03-26");
+  for (const s of ["uk", "germany", "france", "netherlands", "ireland", "australia", "new-zealand", "hong-kong"]) has(s, "Easter Monday", "2027-03-29");
   for (const s of ["germany", "france", "netherlands"]) { has(s, "Ascension Day", "2027-05-06"); has(s, "Whit Monday", "2027-05-17"); }
   assert.ok(!by("us").days.some((d) => /Good Friday|Easter/.test(d.name)) && !by("ireland").days.some((d) => /Good Friday/.test(d.name)));
   has("us", "Memorial Day", "2027-05-31"); has("uk", "Spring bank holiday", "2027-05-31"); has("us", "Thanksgiving", "2027-11-25"); has("canada", "Thanksgiving", "2027-10-11");
   has("mexico", "Labour Day", "2027-05-01"); has("new-zealand", "Matariki", "2027-06-25"); has("india", "Diwali", "2027-10-29"); has("singapore", "Deepavali", "2027-10-28");
+  // South Africa's law moves a Sunday holiday to the Monday and leaves a Saturday one alone; the Philippines moves neither.
+  has("south-africa", "Human Rights Day", "2027-03-22"); has("south-africa", "Family Day", "2027-03-29"); has("south-africa", "Day of Goodwill", "2027-12-27"); has("south-africa", "Workers' Day", "2027-05-01");
+  has("philippines", "Maundy Thursday", "2027-03-25"); has("philippines", "National Heroes Day", "2027-08-30"); has("philippines", "Labor Day", "2027-05-01");
+  assert.ok(!by("philippines").days.some((d) => /Eid|EDSA/.test(d.name)) && /Eid/.test(by("philippines").about), "dates that aren't set yet are left out, and the page says so");
+  has("hong-kong", "Ching Ming", "2027-04-05"); has("hong-kong", "The first weekday after Christmas", "2027-12-27");
+  for (const [slug, n] of [["south-africa", 12], ["philippines", 18], ["hong-kong", 17]]) assert.equal(by(slug).days.length, n, `${slug}: as many as its list has`);
   for (const [slug, re] of [["uk", /bank holiday/], ["ireland", /holiday$/], ["mexico", /Constitution|Juárez|Revolution/]]) for (const d of by(slug).days) if (re.test(d.name)) assert.equal(dow(d.date), 1, `${slug} ${d.name}`);
 });
 
@@ -63,6 +69,8 @@ test("addresses: one per group, in one order", () => {
   assert.equal(pathFor(of("us", "uk")), "/days-off/uk-and-us");
   assert.deepEqual(readPath("new-zealand-and-germany")?.map((c) => c.slug), ["germany", "new-zealand"]);
   for (const typed of ["uk-us", "us-uk", "us-and-uk"]) assert.equal(pathFor(readPath(typed)), "/days-off/uk-and-us", typed);
+  assert.equal(pathFor(readPath("south-africa-hong-kong")), "/days-off/hong-kong-and-south-africa");
+  for (const [said, slug] of [["PH", "philippines"], ["the Philippines", "philippines"], ["RSA", "south-africa"], ["za", "south-africa"], ["HK", "hong-kong"]]) assert.equal(findCountry(said)?.slug, slug, said);
   assert.deepEqual(readPath("us-new-zealand-uk")?.map((c) => c.slug), ["new-zealand", "uk", "us"]);
   for (const bad of ["uk-", "uk-us-", "uk-usa", "uk", "uk-and-uk", "uk-and-mars", "", "uk-and-us-and-india-and-france-and-germany-and-mexico-and-canada"]) assert.equal(readPath(bad), null, bad);
 });
@@ -83,7 +91,7 @@ test("the front page finds the pair without a script, and every pair can be craw
   const hub = await get("/days-off"), sitemap = (await get("/sitemap.xml")).body;
   assert.equal(hub.status, 200);
   const links = new Set([...hub.body.matchAll(/href="(\/days-off\/[a-z-]+)"/g)].map((m) => m[1]));
-  assert.equal(links.size, 66);
+  assert.equal(links.size, 105);
   for (const l of links) assert.ok(sitemap.includes(`${l}</loc>`), l);
   assert.ok(sitemap.includes("/days-off</loc>"));
   const go = async (path) => { const r = await get(path); return [r.status, r.headers.get("location") && new URL(r.headers.get("location"), BASE).pathname + new URL(r.headers.get("location"), BASE).search]; };
@@ -157,6 +165,9 @@ test("a long weekend that takes no leave is never left out, even inside a longer
   assert.deepEqual(runs("france", "new-zealand"), ["01-01 01-03", "03-27 03-29"]);
   assert.deepEqual(runs("uk", "us"), ["01-01 01-03", "05-29 05-31"]);
   assert.deepEqual(runs("india", "us"), []);
+  // The year ends on a Friday, so a break can run to Sunday, January 2.
+  assert.deepEqual(runs("philippines", "us"), ["01-01 01-03", "12-24 12-26", "12-31 01-02"]);
+  assert.ok(breaks(of("australia", "new-zealand"), "2027-01-01").weeks.some((w) => `${w.start} ${w.end} ${w.leave}` === "2027-12-25 2028-01-02 3,3"));
   for (const [i, a] of COUNTRIES.entries()) for (const b of COUNTRIES.slice(i + 1)) {
     const free = freeWeekends([a, b], "2027-01-01"), name = `${a.slug} ${b.slug}`;
     for (const d of sharedDays([a, b])) if ([1, 5].includes(dow(d.date))) assert.ok(free.some((r) => r.start <= d.date && d.date <= r.end), `${name} ${d.date}`);
@@ -171,7 +182,7 @@ test("a long weekend that takes no leave is never left out, even inside a longer
 test("the table in docs/ is the one these dates make, and the README links to it", () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), doc = read("docs/shared-public-holidays-2027.md");
   assert.equal(doc, sharedHolidaysDoc(), "run: node scripts/shared-holidays-doc.mjs");
-  assert.equal(doc.split("\n").filter((l) => l.startsWith("| [")).length, 66);
+  assert.equal(doc.split("\n").filter((l) => l.startsWith("| [")).length, 105);
   assert.ok(doc.includes("| [UK and US](https://swish.vibe-research.net/days-off/uk-and-us?ref=github) | Fri, Jan 1; Mon, May 31 | Jan 1 to Jan 3; May 29 to May 31 |"));
   assert.ok(read("README.md").includes("(docs/shared-public-holidays-2027.md)") && !doc.includes("\u2014"));
 });

@@ -1,6 +1,6 @@
 // Public holidays in 2027 for /days-off (src/days-off.ts), and which breaks people in different countries can take together.
 // Dates are the days people are actually off: a holiday that moves from a weekend to a weekday is listed on the weekday. Each list was
-// checked on December 24, 2026 against the source named with it. To add a year, check every list again: moon-dated holidays move.
+// checked on December 24, 2026 (Hong Kong, the Philippines and South Africa on December 26) against the source named with it. To add a year, check every list again: moon-dated holidays move.
 export type Holiday = { date: string; name: string; note?: string };
 export type Country = { slug: string; name: string; short: string; about: string; source: [string, string]; days: Holiday[] };
 
@@ -53,6 +53,25 @@ export const COUNTRIES: Country[] = [
       10-03 | German Unity Day
       12-25 | Christmas Day
       12-26 | Second day of Christmas`) },
+  { slug: "hong-kong", name: "Hong Kong", short: "Hong Kong", source: ["the Hong Kong government", "https://www.gov.hk/en/about/abouthk/holiday/2027.htm"],
+    about: "The general holidays, when banks, schools and most offices close. Some jobs only give the statutory holidays, which are fewer.",
+    days: list(`01-01 | New Year's Day
+      02-06 | Lunar New Year's Day
+      02-08 | Third day of Lunar New Year
+      02-09 | Fourth day of Lunar New Year
+      03-26 | Good Friday
+      03-27 | The day after Good Friday
+      03-29 | Easter Monday
+      04-05 | Ching Ming Festival
+      05-01 | Labour Day
+      05-13 | Buddha's Birthday
+      06-09 | Tuen Ng Festival
+      07-01 | Establishment Day
+      09-16 | The day after Mid-Autumn Festival
+      10-01 | National Day
+      10-08 | Chung Yeung Festival
+      12-25 | Christmas Day
+      12-27 | The first weekday after Christmas Day`) },
   { slug: "india", name: "India", short: "India", source: ["the central government's list, as published by StaffNews", "https://www.staffnews.in/2026/07/list-of-holidays-for-the-year-2027-gazetted.html"],
     about: "The days central government offices in Delhi close. States and employers have their own lists, and holidays that follow the moon can move by a day.",
     days: list(`01-26 | Republic Day
@@ -116,6 +135,26 @@ export const COUNTRIES: Country[] = [
       10-25 | Labour Day
       12-27 | Christmas Day, moved from Saturday
       12-28 | Boxing Day, moved from Sunday`) },
+  { slug: "philippines", name: "the Philippines", short: "Philippines", source: ["Proclamation No. 1427, as published by GMA News", "https://www.gmanetwork.com/news/topstories/nation/1001999/malaca-ang-bares-holidays-for-2027/story/"],
+    about: "Regular holidays and special non-working days. Eid'l Fitr and Eid'l Adha will be holidays too, but their dates aren't announced yet, so they aren't here. Holidays on a weekend aren't moved.",
+    days: list(`01-01 | New Year's Day
+      02-06 | Chinese New Year | special day, some people work
+      03-25 | Maundy Thursday
+      03-26 | Good Friday
+      03-27 | Black Saturday | special day, some people work
+      04-09 | Araw ng Kagitingan
+      05-01 | Labor Day
+      06-12 | Independence Day
+      08-21 | Ninoy Aquino Day | special day, some people work
+      08-30 | National Heroes Day
+      11-01 | All Saints' Day | special day, some people work
+      11-02 | All Souls' Day | special day, some people work
+      11-30 | Bonifacio Day
+      12-08 | Immaculate Conception | special day, some people work
+      12-24 | Christmas Eve | special day, some people work
+      12-25 | Christmas Day
+      12-30 | Rizal Day
+      12-31 | Last day of the year | special day, some people work`) },
   { slug: "singapore", name: "Singapore", short: "Singapore", source: ["the Ministry of Manpower", "https://www.mom.gov.sg/newsroom/press-releases/2026/0618-public-holidays-for-2027"],
     about: "The dates of Hari Raya Puasa and Hari Raya Haji can still change.",
     days: list(`01-01 | New Year's Day
@@ -130,6 +169,20 @@ export const COUNTRIES: Country[] = [
       08-09 | National Day
       10-28 | Deepavali
       12-25 | Christmas Day`) },
+  { slug: "south-africa", name: "South Africa", short: "South Africa", source: ["the South African government", "https://www.gov.za/about-sa/public-holidays"],
+    about: "A holiday on a Sunday also gives the Monday after it. One on a Saturday isn't moved, so Workers' Day and Christmas Day fall on a weekend.",
+    days: list(`01-01 | New Year's Day
+      03-22 | Human Rights Day, moved from Sunday
+      03-26 | Good Friday
+      03-29 | Family Day
+      04-27 | Freedom Day
+      05-01 | Workers' Day
+      06-16 | Youth Day
+      08-09 | National Women's Day
+      09-24 | Heritage Day
+      12-16 | Day of Reconciliation
+      12-25 | Christmas Day
+      12-27 | Day of Goodwill, moved from Sunday`) },
   { slug: "uk", name: "the UK", short: "UK", source: ["GOV.UK", "https://www.gov.uk/bank-holidays"],
     about: "England and Wales. Scotland has January 4, August 2 and November 30 instead of Easter Monday and August 30. Northern Ireland also has March 17 and July 12.",
     days: list(`01-01 | New Year's Day
@@ -158,6 +211,8 @@ export const COUNTRIES: Country[] = [
 
 export const MAX_COUNTRIES = 6;
 const DAY = 864e5, iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+// The year ends on a Friday, so what starts in it can run on to the Sunday after.
+const LAST = "2028-01-02";
 const weekend = (t: number) => [0, 6].includes(new Date(t).getUTCDay());
 
 export const pathFor = (cs: Country[]) => `/days-off/${COUNTRIES.filter((c) => cs.includes(c)).map((c) => c.slug).join("-and-")}`;
@@ -173,7 +228,7 @@ export function readPath(given: string): Country[] | null {
 // What an assistant might write for a country, besides its slug and names. Scotland and Northern Ireland have other holidays, so they aren't here.
 const ALSO: Record<string, string[]> = {
   australia: ["au", "aus"], canada: ["ca", "can"], france: ["fr", "fra"], germany: ["de", "deu", "deutschland"], india: ["in", "ind"], ireland: ["ie", "irl", "republic of ireland"],
-  mexico: ["mx", "mex", "méxico"], netherlands: ["nl", "nld", "holland"], "new-zealand": ["nz", "nzl"], singapore: ["sg", "sgp"], uk: ["gb", "gbr", "united kingdom", "great britain", "britain", "england", "wales"],
+  mexico: ["mx", "mex", "méxico"], netherlands: ["nl", "nld", "holland"], "new-zealand": ["nz", "nzl"], singapore: ["sg", "sgp"], "hong-kong": ["hk", "hkg"], philippines: ["ph", "phl"], "south-africa": ["za", "zaf", "rsa"], uk: ["gb", "gbr", "united kingdom", "great britain", "britain", "england", "wales"],
   us: ["usa", "united states", "united states of america", "america"],
 };
 export function findCountry(given: string): Country | undefined {
@@ -192,7 +247,7 @@ export function sharedDays(cs: Country[]): SharedDay[] {
 // Three days or more in a row that everyone has off already. breaks() keeps only the best of the breaks that overlap, so one of these can be
 // missing there, inside a longer one that takes leave.
 export function freeWeekends(cs: Country[], from: string): { start: string; end: string }[] {
-  const off = cs.map((c) => new Set(c.days.map((d) => d.date))), all = (t: number) => weekend(t) || off.every((s) => s.has(iso(t))), last = Date.parse("2027-12-31"), found = [];
+  const off = cs.map((c) => new Set(c.days.map((d) => d.date))), all = (t: number) => weekend(t) || off.every((s) => s.has(iso(t))), last = Date.parse(LAST), found = [];
   for (let a = Date.parse("2027-01-01"); a <= last; a += DAY) {
     if (!all(a)) continue;
     let b = a;
@@ -209,7 +264,7 @@ export type Break = { start: string; end: string; days: number; leave: number[] 
 // "weeks" is 9 days or more for at most 5. A break is worth its length less the average leave, and has to beat an ordinary weekend (2)
 // or week off (4). The best one is taken first, then the best that doesn't touch it.
 export function breaks(cs: Country[], from: string): { short: Break[]; weeks: Break[] } {
-  const off = cs.map((c) => new Set(c.days.map((d) => Date.parse(d.date)))), last = Date.parse("2027-12-31"), first = Math.max(Date.parse(from), Date.parse("2027-01-01"));
+  const off = cs.map((c) => new Set(c.days.map((d) => Date.parse(d.date)))), last = Date.parse(LAST), first = Math.max(Date.parse(from), Date.parse("2027-01-01"));
   const free = (t: number, i: number) => weekend(t) || off[i].has(t), any = (t: number) => cs.some((_, i) => free(t, i));
   const find = (min: number, max: number, leaveMax: number, beat: number) => {
     const all: (Break & { a: number; b: number; worth: number })[] = [];

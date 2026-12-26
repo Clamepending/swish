@@ -49,7 +49,7 @@ Not everyone does. Ask your employer before you book.
 
 ${COUNTRIES.map((c) => `- **${cap(c.name)}.** ${c.about} Dates from [${c.source[0]}](${c.source[1]}).`).join("\n")}
 
-Dates were checked on December 24, 2026. This page is made from [\`src/holidays.ts\`](../src/holidays.ts). A wrong date? [Open an issue](https://github.com/Clamepending/swish/issues).
+Dates were checked between December 24 and 26, 2026. This page is made from [\`src/holidays.ts\`](../src/holidays.ts). A wrong date? [Open an issue](https://github.com/Clamepending/swish/issues).
 
 For programs: \`curl -A my-app "${SITE}/api/days-off?countries=uk,us"\` gives the same answer as JSON, with no key.
 `;

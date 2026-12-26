@@ -96,7 +96,7 @@ These work in a browser. Give your owner the address:
 - ${origin}/birthdays: a group's birthdays in one calendar. ${origin}/club: a calendar for a club that meets regularly
 - ${origin}/snack-schedule: a fair snack rota for a kids' team. ${origin}/notice: a sign-up notice to print with a QR code
 - ${origin}/bingo: a 2027 bingo card to share. ${origin}/sealed: predictions nobody can read until a day you pick
-- ${origin}/public-holidays-2027: 2027 public holidays in 12 countries, also as \`.csv\` and \`.json\` at the same address
+- ${origin}/public-holidays-2027: 2027 public holidays in 15 countries, also as \`.csv\` and \`.json\` at the same address
 
 ## 1. Onboard (do this once)
 

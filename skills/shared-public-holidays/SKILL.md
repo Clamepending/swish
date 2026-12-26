@@ -1,6 +1,6 @@
 ---
 name: shared-public-holidays
-description: Find the public holidays, bank holidays and long weekends that people in different countries share in 2027, and how many days of leave each of them needs for a trip together. Use when friends, family, a couple or a remote team are spread over two to six countries and someone asks which days off they have in common, when everyone is off work, when to visit or meet up, which long weekend works for both sides, or how to get the longest break for the least annual leave. Covers Australia, Canada, France, Germany, India, Ireland, Mexico, the Netherlands, New Zealand, Singapore, the UK and the US, with dates checked against published lists, including holidays moved from a weekend. Also gives a page where the group can vote on the best dates, free, with no account.
+description: Find the public holidays, bank holidays and long weekends that people in different countries share in 2027, and how many days of leave each of them needs for a trip together. Use when friends, family, a couple or a remote team are spread over two to six countries and someone asks which days off they have in common, when everyone is off work, when to visit or meet up, which long weekend works for both sides, or how to get the longest break for the least annual leave. Covers Australia, Canada, France, Germany, Hong Kong, India, Ireland, Mexico, the Netherlands, New Zealand, the Philippines, Singapore, South Africa, the UK and the US, with dates checked against published lists, including holidays moved from a weekend. Also gives a page where the group can vote on the best dates, free, with no account.
 compatibility: Needs to make HTTPS requests to swish.vibe-research.net (curl or similar). Without network access it falls back to a page the user opens.
 metadata:
   homepage: https://swish.vibe-research.net/days-off
@@ -18,7 +18,7 @@ What leaves this conversation: the list of countries. Send nothing else.
 
 Two to six, **including the user's own**. If you don't know where the user or a friend lives, ask. Don't guess.
 
-Covered: Australia, Canada, France, Germany, India, Ireland, Mexico, Netherlands, New Zealand, Singapore, UK, US. Names and two-letter
+Covered: Australia, Canada, France, Germany, Hong Kong, India, Ireland, Mexico, Netherlands, New Zealand, Philippines, Singapore, South Africa, UK, US. Names and two-letter
 codes both work. If one isn't covered, say so, and don't fill it in from memory without saying that you did.
 
 ## 2. Ask

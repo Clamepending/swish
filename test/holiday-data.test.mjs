@@ -33,7 +33,7 @@ test("the CSV has every holiday on the site once, in order, with the right weekd
   assert.deepEqual(rows.map((x) => key(x.date, x.country, x.holiday, x.note)).sort(), every.map((d) => key(d.date, d.country, d.name, d.note ?? "")).sort());
   assert.deepEqual(rows.map((x) => x.date), rows.map((x) => x.date).sort());
   for (const x of rows) assert.equal(x.weekday, new Date(`${x.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), x.date);
-  assert.deepEqual([...new Set(rows.map((x) => x.country_code))].sort(), ["AU", "CA", "DE", "FR", "GB", "IE", "IN", "MX", "NL", "NZ", "SG", "US"]);
+  assert.deepEqual([...new Set(rows.map((x) => x.country_code))].sort(), ["AU", "CA", "DE", "FR", "GB", "HK", "IE", "IN", "MX", "NL", "NZ", "PH", "SG", "US", "ZA"]);
   assert.equal(rows.find((x) => x.country_code === "GB" && x.date === "2027-05-31").holiday, "Spring bank holiday");
 });
 
@@ -42,7 +42,7 @@ test("the JSON has the same days, and says where each list came from and what it
   assert.equal(r.headers.get("access-control-allow-origin"), "*");
   assert.equal(d.holidays.length, total);
   assert.equal(d.year, 2027);
-  assert.equal(d.checked, "2026-12-24");
+  assert.equal(d.checked, "2026-12-26");
   assert.equal(d.license, "https://creativecommons.org/licenses/by/4.0/");
   assert.match(d.credit, /\/public-holidays-2027$/);
   assert.deepEqual(d.countries.map((c) => [c.country, c.about, c.source]), COUNTRIES.map((c) => [c.short, c.about, c.source[1]]));
