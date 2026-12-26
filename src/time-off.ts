@@ -8,6 +8,7 @@ import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style
 import { planTitle, totalOff } from "./leave-image";
 import { LANGUAGES } from "./leave-words";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
+import { icsText } from "./play";
 
 export type Person = { country: Country; days: number };
 export type Ask = { me: Person; like: Style; them?: Person; ask?: boolean; ref: string; problem?: string };
@@ -40,6 +41,11 @@ export const more = `
 .q input[type=number] { font: inherit; width: 84px; min-height: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .q .c-btn { margin: 0; }
 .q a { margin-left: auto; }
+.k { margin: 18px 0; }
+.k .c-btn { display: inline-block; margin: 0; }
+.k .hint { margin: 8px 0; }
+.k details { border: 0; padding: 0; }
+li .k-g { display: inline-block; padding: 6px 0; }
 `;
 const select = (name: string, chosen?: Country) => `<select id="f-${name}" name="${name}" required><option value="">Pick a country</option>${COUNTRIES.map((c) => `<option value="${c.slug}"${c.slug === chosen?.slug ? " selected" : ""}>${escapeHtml(c.short)}</option>`).join("")}</select>`;
 const number = (name: string, value: number | "") => `<input id="f-${name}" name="${name}" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" required value="${value}">`;
@@ -92,7 +98,7 @@ function breakText(ps: Person[], b: Planned): string {
 }
 const row = (ps: Person[], b: Planned, tick?: boolean) => {
   const text = `<b>${escapeHtml(span(b))}</b><small>${escapeHtml(breakText(ps, b))}</small>`;
-  return `<li${b.leave.some(Boolean) ? ` data-break="${b.start}"` : ""}>${tick === undefined ? text : `<label class="b"><input type="checkbox" data-option="${escapeHtml(optionText(b))}"${tick ? " checked" : ""}><span>${text}</span></label>`}</li>`;
+  return `<li data-from="${b.start}"${b.leave.some(Boolean) ? ` data-break="${b.start}"` : ""}>${tick === undefined ? text : `<label class="b"><input type="checkbox" data-option="${escapeHtml(optionText(b))}"${tick ? " checked" : ""}><span>${text}</span></label>`}</li>`;
 };
 // What somebody changed in the list of holidays, and the form to change it. It works without a script: the server turns it into an address.
 const mmdd = (d: string) => d.slice(5).replace("-", "");
@@ -133,6 +139,16 @@ if (text) {
   $("s-copy").hidden = false;
   $("s-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("s-copy").textContent = $("s-copy").dataset.done || "Copied"; count("shared"); } catch (e) { prompt($("s-copy").dataset.ask || "Copy this:", text); } };
   if (navigator.share) { $("s-native").hidden = false; $("s-wa").classList.remove("primary"); $("s-native").onclick = () => navigator.share({ text }).then(() => count("shared")).catch(() => {}); }
+}`;
+const CALENDAR_JS = `if ($("k-file")) {
+  $("k-file").addEventListener("click", () => count("calendar"));
+  document.querySelectorAll(".k-g").forEach((l) => l.addEventListener("click", () => count("calendar")));
+  // Google's app on a phone takes one entry at a time, so there each break gets its own link.
+  if (/Android/.test(navigator.userAgent)) {
+    document.querySelectorAll(".k-g").forEach((l) => { const li = document.querySelector('li[data-from="' + l.dataset.start + '"]'); if (li) { l.textContent = "Add to Google Calendar"; li.append(l); } });
+    $("k-one").hidden = true;
+    $("k-file").classList.remove("primary");
+  }
 }`;
 export const PICTURE_JS = `const save = $("y-save"), send = $("y-share");
 if (save) {
@@ -184,6 +200,32 @@ const about = (cs: Country[]) => `<h2>Who gets these holidays</h2>
   <p class="hint">Dates checked in December 2026. We assume you have Saturdays and Sundays off. Ask your employer before you book.</p>`;
 const spare = (n: number) => (n > 0 ? ` You'd have ${days(n)} left for whenever you like.` : "");
 
+// The plan in somebody's own calendar: each break, and for the ones that take leave a day to ask, about six weeks before and never at a weekend.
+const move = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), plain = (d: string) => d.replace(/-/g, "");
+const inOrder = (p: { breaks: Planned[]; free: Planned[] }) => [...p.breaks, ...p.free].sort((x, y) => (x.start < y.start ? -1 : 1));
+const holidayNames = (c: Country, b: Planned) => and(c.days.filter((d) => d.date >= b.start && d.date <= b.end && ![0, 6].includes(new Date(d.date).getUTCDay())).map((d) => (d.name === "Your own day" ? "your own day" : d.name.split(", ")[0])));
+const entryOf = (origin: string, a: Ask, b: Planned) => ({
+  title: `${b.days} days off: ${holidayNames(a.me.country, b)}`,
+  text: `${b.leave[0] ? `Leave to book: ${ranges(b.take[0])}. Check with your employer.` : "No leave needed."} Your whole year: ${address(origin, a, "calendar")}`,
+});
+export function leaveIcs(origin: string, a: Ask, today: string): string[] {
+  const c = a.me.country, first = from(today), plan = planLeave([a.me], first, a.like), stamp = `${plain(today)}T000000Z`;
+  const entry = (kind: string, of: string, start: string, end: string, title: string, text: string, alarm: string[] = []) => ["BEGIN:VEVENT", `UID:leave-${c.slug}-${kind}-${of}@swish.vibe-research.net`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${plain(start)}`, `DTEND;VALUE=DATE:${plain(move(end, 1))}`, "TRANSP:TRANSPARENT", `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(text)}`, ...alarm, "END:VEVENT"];
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Swish//Leave//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", ...inOrder(plan).flatMap((b) => {
+    const { title, text } = entryOf(origin, a, b), off = entry("off", b.start, b.start, b.end, title, text), early = move(b.start, -42), weekday = new Date(early).getUTCDay(), friday = move(early, weekday === 6 ? -1 : weekday === 0 ? -2 : 0), ask = friday < first ? first : friday;
+    if (!b.leave[0] || ask >= b.start) return off;
+    const say = `Ask for ${ranges(b.take[0])} off`;
+    return [...entry("ask", b.start, ask, ask, say, `For ${title}. ${text}`, ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(say)}`, "TRIGGER:PT9H", "END:VALARM"]), ...off];
+  }), "END:VCALENDAR"];
+}
+function calendarBox(origin: string, a: Ask, plan: { breaks: Planned[]; free: Planned[] }): string {
+  const c = a.me.country, file = `/time-off/${c.slug}.ics?days=${a.me.days}&like=${a.like}${c.own ? `&${c.own}` : ""}`;
+  const google = (b: Planned) => { const e = entryOf(origin, a, b); return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: e.title, dates: `${plain(b.start)}/${plain(move(b.end, 1))}`, details: e.text })}`; };
+  return `<div class="k"><a class="c-btn primary" id="k-file" rel="nofollow" href="${escapeHtml(file)}">Put these in my calendar</a>
+  <p class="hint">Every break, and a reminder to ask for the days about six weeks before.</p>
+  <details id="k-one"><summary>Only some of them? Add them to Google Calendar one at a time</summary><ul class="list">${inOrder(plan).map((b) => `<li><a class="k-g" data-start="${b.start}" target="_blank" rel="noopener nofollow" href="${escapeHtml(google(b))}">${escapeHtml(span(b))}</a><small>${escapeHtml(entryOf(origin, a, b).title)}</small></li>`).join("")}</ul></details></div>`;
+}
+
 export function timeOffPage(origin: string, a: Ask, today: string): string {
   const c = a.me.country, path = `/time-off/${c.slug}`, ps = people(a), plan = planLeave(ps, from(today), a.like), problem = a.problem ? `<p role="alert"><b>${escapeHtml(a.problem)}</b></p>` : "";
   const list = (l: Planned[], tick?: (b: Planned) => boolean) => `<ul class="list">${l.map((b) => row(ps, b, tick?.(b))).join("")}</ul>`;
@@ -229,6 +271,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${quickForm(a)}
   <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
   ${changes(c)}${c.own ? `<p><a href="${path}?days=${a.me.days}">Use the official list again</a></p>` : ""}${pickForm(a, today)}${ownForm(a)}
+  ${calendarBox(origin, a, plan)}
   ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>
   ${changes(c)}${ownForm(a)}`}
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}
@@ -251,7 +294,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   ${long3.length ? `<p>Long weekends that take no leave: ${long3.map(span).join("; ")}.</p>` : ""}
   ${about([c])}
-  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>${LANGUAGES.filter((l) => l.country === c.slug).map((l) => `\n  <p lang="${l.lang}"><a href="${l.path}" hreflang="${l.lang}">${escapeHtml(l.t.h1)}</a></p>`).join("")}`, "plan", `${SHARE_JS}\n${PICTURE_JS}${c.own ? `\ncount("list");` : ""}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
+  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>${LANGUAGES.filter((l) => l.country === c.slug).map((l) => `\n  <p lang="${l.lang}"><a href="${l.path}" hreflang="${l.lang}">${escapeHtml(l.t.h1)}</a></p>`).join("")}`, "plan", `${SHARE_JS}\n${PICTURE_JS}\n${CALENDAR_JS}${c.own ? `\ncount("list");` : ""}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
   // The preview of the link is the plan itself.
   return plan.breaks.length ? html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${escapeHtml(chosen)}`).replace(/(og:image:alt" content=")[^"]*/, `$1${escapeHtml(`${off} in ${c.name} in 2027, break by break`)}`) : html;
 }

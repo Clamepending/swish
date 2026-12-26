@@ -59,7 +59,7 @@ import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
 import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, bestOptional, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
 import { arriveAt } from "./arrive-at";
-import { DEFAULT_DAYS, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
+import { DEFAULT_DAYS, leaveIcs, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
 import { SEALED_KEEP_DAYS, SEALED_MAX_PEOPLE, SEALED_QUESTION_MAX, sealedHeaders, sealedMakerPage, sealedPage, type SealedLink, type SealedView } from "./sealed";
@@ -456,6 +456,8 @@ const worker = {
         if (abroad) return new Response(abroadPage(origin, abroad, url.searchParams, dayOf(now())), { headers: daysOffHeaders });
         const drawn = url.pathname.match(/^\/time-off\/([^/]{1,60})\.png$/);
         if (drawn) return leavePicture(url, drawn[1]);
+        const dated = url.pathname.match(/^\/time-off\/([^/]{1,60})\.ics$/);
+        if (dated) return leaveCalendar(url, origin, dated[1]);
         const time = url.pathname.match(/^\/time-off(?:\/([^/]{1,60}))?\/?$/);
         if (time) return showTimeOff(url, origin, time[1], countryAt(req.cf?.country));
         const away = url.pathname.match(/^\/whos-off(?:\/([^/]{1,60}))?\/?$/);
@@ -4274,7 +4276,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "picture", "shared"], brueckentage: ["plan", "picture", "shared"], izin: ["plan", "picture", "shared"], holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "list", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "picture", "shared"], brueckentage: ["plan", "picture", "shared"], izin: ["plan", "picture", "shared"], holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar"], timeoff: ["home", "plan", "list", "calendar", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
@@ -4387,6 +4389,14 @@ async function leavePicture(url: URL, given: string): Promise<Response> {
   const plan = country && planLeave([{ country, days: readDays(q.get("days")) ?? DEFAULT_DAYS }], fromDay(dayOf(now())), like);
   if (!country || !plan?.breaks.length) return new Response("There's no picture here.\n", { status: 404, headers: NOINDEX });
   return new Response(await (q.get("wide") === "1" ? yearPicture.wide : yearPicture.tall)(country, plan, said?.words), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*", ...(url.search ? NOINDEX : {}) } });
+}
+
+// GET /time-off/uk.ics?days=15&like=best: the plan for a calendar, once. It doesn't keep fetching, so nothing is counted or kept here.
+function leaveCalendar(url: URL, origin: string, given: string): Response {
+  const q = url.searchParams, known = COUNTRIES.find((c) => c.slug === given);
+  if (!known) return new Response("We don't have a calendar for that.\n", { status: 404, headers: NOINDEX });
+  const a: Ask = { me: { country: ownList(known, q.get("not"), q.get("also")), days: readDays(q.get("days")) ?? DEFAULT_DAYS }, like: STYLES.find((s) => s === q.get("like")) ?? "best", ref: "" };
+  return new Response(leaveIcs(origin, a, dayOf(now())).map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": `inline; filename="2027-leave-${known.slug}.ics"`, "cache-control": "no-store", "x-content-type-options": "nosniff", ...NOINDEX } });
 }
 
 // GET /calendar-2027/uk, and .pdf and .svg at the same address; ?days=15 marks the best days of leave, ?paper=letter is the other size. PDFs are
