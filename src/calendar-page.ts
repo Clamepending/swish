@@ -57,7 +57,7 @@ ${JS}
 })();
 </script>
 </main></body></html>`;
-const others = (c?: Country) => `<ul class="pairs">${COUNTRIES.filter((x) => x !== c).map((x) => `<li><a href="${PATH}/${x.slug}">2027 calendar with ${escapeHtml(holidaysOf(x))}</a></li>`).join("")}</ul>`;
+const others = (c?: Country) => `<ul class="pairs">${COUNTRIES.filter((x) => x.slug !== c?.slug).map((x) => `<li><a href="${PATH}/${x.slug}">2027 calendar with ${escapeHtml(holidaysOf(x))}</a></li>`).join("")}</ul>`;
 
 export function calendarHubPage(origin: string, problem = ""): string {
   return page(origin, PATH, "2027 calendar with public holidays: free printable PDF, one page", `A free 2027 calendar on one page for ${COUNTRIES.length} countries, with the public holidays marked. Add your days of leave and it marks the best ones to book. A4 or US Letter, no account.`,
@@ -69,7 +69,7 @@ export function calendarHubPage(origin: string, problem = ""): string {
 }
 
 export function calendarPage(origin: string, c: Country, leave: number | null, from: string): string {
-  const path = `${PATH}/${c.slug}`, plan = leave ? planLeave([{ country: c, days: leave }], from, "best") : null, title = plan?.breaks.length ? planTitle(c, plan) : "", q = title ? `days=${leave}` : "";
+  const path = `${PATH}/${c.slug}`, plan = leave ? planLeave([{ country: c, days: leave }], from, "best") : null, title = plan?.breaks.length ? planTitle(c, plan) : "", own = c.own ? escapeHtml(c.own) : "", q = [title ? `days=${leave}` : "", own].filter(Boolean).join("&amp;");
   const mine = paperOf(c), other: Paper = mine === "a4" ? "letter" : "a4", file = (end: string, extra = "") => { const l = [q, extra].filter(Boolean).join("&amp;"); return `${path}.${end}${l ? `?${l}` : ""}`; };
   const what = holidaysOf(c), weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay()));
   const html = page(origin, path, `2027 calendar with ${what}: free printable PDF`, `A free 2027 calendar on one page with all ${c.days.length} ${what}. Print it on A4 or US Letter, or send the PDF. Add your days of leave to see the best ones to book. No account.`,
@@ -78,10 +78,10 @@ export function calendarPage(origin: string, c: Country, leave: number | null, f
   <div class="c-row"><a class="c-btn primary" id="w-pdf" href="${file("pdf")}">Get the PDF (${PAPER_NAMES[mine]})</a><button class="c-btn" id="w-send" data-name="2027-calendar-${c.slug}.pdf" hidden>Send the PDF</button><a class="c-btn" href="${file("pdf", `paper=${other}`)}">${PAPER_NAMES[other]} size</a></div>
   <img class="w-pic" src="${file("svg")}" width="${PAPERS[mine][0]}" height="${PAPERS[mine][1]}" alt="${escapeHtml(`2027 calendar for ${c.name} on one page, with ${what} marked${title ? ` and the best days to book: ${title}` : ""}.`)}">
   <h2>${title ? "Change your days of leave" : "Mark the best days to book"}</h2>
-  <form class="f" action="${path}" method="get"><label for="w-days">How many days of leave can you use in 2027?</label>
+  <form class="f" action="${path}" method="get">${[...new URLSearchParams(c.own ?? "")].map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`).join("")}<label for="w-days">How many days of leave can you use in 2027?</label>
     <input id="w-days" name="days" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" value="${leave ?? DEFAULT}" required>
     <button class="c-btn primary">Mark them on my calendar</button></form>
-  ${title ? `<p class="w-next"><a href="${path}">Only the holidays</a>, or see <a href="/time-off/${c.slug}?days=${leave}">each break and who could join you</a>.</p>` : ""}
+  ${title ? `<p class="w-next"><a href="${path}">Only the holidays</a>, or see <a href="/time-off/${c.slug}?days=${leave}${own ? `&amp;${own}` : ""}">each break and who could join you</a>.</p>` : ""}
   <h2>${escapeHtml(cap(what))} in 2027</h2>
   <ul class="list">${c.days.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   <p>${escapeHtml(cap(c.name))}: ${weekdays.length} of the ${days(c.days.length)} fall on a weekday. ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>, checked in December 2026.</p>
@@ -89,5 +89,5 @@ export function calendarPage(origin: string, c: Country, leave: number | null, f
   <h2>Another country</h2>
   ${others(c)}`, trail(origin, [["2027 calendar", PATH], [c.short, path]]));
   // The preview of the link is this year's leave as a picture.
-  return html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${title && leave !== DEFAULT ? `&amp;days=${leave}` : ""}`);
+  return html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${title && leave !== DEFAULT ? `&amp;days=${leave}` : ""}${own ? `&amp;${own}` : ""}`);
 }

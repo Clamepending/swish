@@ -5,7 +5,7 @@ import { and, cap, countJs, days, from, long, md, optionText, POLL_HTML, pollJs,
 import { feedbackHtml } from "./feedback";
 import { footer, head, trail } from "./guides";
 import { COUNTRIES, LEAVE_MAX, planLeave, type Country, type Planned, type Style } from "./holidays";
-import { totalOff } from "./leave-image";
+import { planTitle, totalOff } from "./leave-image";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
 export type Person = { country: Country; days: number };
@@ -16,7 +16,7 @@ export const DEFAULT_DAYS = 10;
 export const readDays = (given: string | null | undefined): number | null => (/^\d{1,2}$/.test(given ?? "") && Number(given) >= 1 && Number(given) <= LEAVE_MAX ? Number(given) : null);
 
 const address = (origin: string, a: Pick<Ask, "me" | "like" | "them">, ref: string, ask = false) =>
-  `${origin}/time-off/${a.me.country.slug}?days=${a.me.days}&like=${a.like}${a.them ? `&with=${a.them.country.slug}&their=${a.them.days}` : ""}${ask ? "&ask=1" : ""}&ref=${ref}`;
+  `${origin}/time-off/${a.me.country.slug}?days=${a.me.days}&like=${a.like}${a.me.country.own ? `&${a.me.country.own}` : ""}${a.them ? `&with=${a.them.country.slug}&their=${a.them.days}` : ""}${ask ? "&ask=1" : ""}&ref=${ref}`;
 const people = (a: Pick<Ask, "me" | "them">) => (a.them ? [a.me, a.them] : [a.me]);
 const leave = (n: number) => `${days(n)} of leave`;
 
@@ -27,20 +27,27 @@ const more = `
 .f .c-btn { width: 100%; min-height: 54px; font-size: 18px; margin: 18px 0 0; }
 .f .c-pick label { display: inline-flex; font-weight: 400; margin: 0; padding: 8px 14px; }
 .y-pic { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+#s-text { overflow-wrap: anywhere; }
+.o { margin: 14px 0; border: 0; padding: 0; }
+.o summary { cursor: pointer; font-weight: 500; min-height: 44px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
+.o label.b { display: flex; gap: 12px; min-height: 44px; align-items: center; font-weight: 400; margin: 0; }
+.o label.b input { margin: 0; }
+.f input[type=date] { font: inherit; width: 100%; min-height: 48px; box-sizing: border-box; padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .sum { font-size: 21px; font-weight: 600; line-height: 1.35; }
 `;
-const select = (name: string, chosen?: Country) => `<select id="f-${name}" name="${name}" required><option value="">Pick a country</option>${COUNTRIES.map((c) => `<option value="${c.slug}"${c === chosen ? " selected" : ""}>${escapeHtml(c.short)}</option>`).join("")}</select>`;
+const select = (name: string, chosen?: Country) => `<select id="f-${name}" name="${name}" required><option value="">Pick a country</option>${COUNTRIES.map((c) => `<option value="${c.slug}"${c.slug === chosen?.slug ? " selected" : ""}>${escapeHtml(c.short)}</option>`).join("")}</select>`;
 const number = (name: string, value: number | "") => `<input id="f-${name}" name="${name}" type="number" inputmode="numeric" min="1" max="${LEAVE_MAX}" required value="${value}">`;
 const hidden = (l: Record<string, string>) => Object.entries(l).filter(([, v]) => v).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`).join("");
+const ownFields = (c?: Country) => (c?.own ? Object.fromEntries(new URLSearchParams(c.own)) : {});
 const LIKES: [Style, string][] = [["best", "Most days off"], ["weekends", "Long weekends"], ["weeks", "Whole weeks"]];
 
 const myForm = (button: string, ref: string, a?: Pick<Ask, "me" | "like">) => `<form class="f" action="/time-off" method="get">
     <label for="f-c">Where do you live?</label>${select("c", a?.me.country)}
     <label for="f-days">How many days of leave can you use in 2027?</label>${number("days", a?.me.days ?? "")}
-    <fieldset class="c-pick"><legend>What do you like best?</legend>${LIKES.map(([v, t]) => `<label><input type="radio" name="like" value="${v}"${v === (a?.like ?? "best") ? " checked" : ""}>${t}</label>`).join("")}</fieldset>${hidden({ ref })}
+    <fieldset class="c-pick"><legend>What do you like best?</legend>${LIKES.map(([v, t]) => `<label><input type="radio" name="like" value="${v}"${v === (a?.like ?? "best") ? " checked" : ""}>${t}</label>`).join("")}</fieldset>${hidden({ ref, ...ownFields(a?.me.country) })}
     <button class="c-btn primary">${button}</button>
   </form>`;
-const theirForm = (a: Ask, whose: "you" | "they", button: string) => `<form class="f" action="/time-off/${a.me.country.slug}" method="get">${hidden({ days: String(a.me.days), like: a.like, ref: a.ref })}
+const theirForm = (a: Ask, whose: "you" | "they", button: string) => `<form class="f" action="/time-off/${a.me.country.slug}" method="get">${hidden({ days: String(a.me.days), like: a.like, ref: a.ref, ...ownFields(a.me.country) })}
     <label for="f-with">Where do ${whose} live?</label>${select("with", a.them?.country)}
     <label for="f-their">How many days of leave can ${whose} use in 2027?</label>${number("their", a.them?.days ?? "")}
     <button class="c-btn primary">${button}</button>
@@ -59,8 +66,8 @@ function ranges(dates: string[]): string {
 // What people call it where they live.
 const WORDS: Record<string, string> = { us: "maximize your PTO", canada: "maximize your vacation days" };
 // Where people search for the long weekends first, the title starts with them.
-const LONG: Record<string, string> = { philippines: "maximize your leave", "south-africa": "maximise your leave" };
-const titleOf = (c: Country) => (LONG[c.slug] ? `Long weekends 2027 in ${c.name}, and how to ${LONG[c.slug]}` : `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short}`);
+const LONG: Record<string, string> = { india: "which leaves to take", philippines: "how to maximize your leave", "south-africa": "how to maximise your leave" };
+const titleOf = (c: Country) => (LONG[c.slug] ? `Long weekends 2027 in ${c.name}, and ${LONG[c.slug]}` : `How to ${WORDS[c.slug] ?? "maximise your annual leave"} in 2027: ${c.short}`);
 const oneCountry = (ps: Person[]) => ps.every((p) => p.country === ps[0].country);
 // The public holidays on weekdays that one country has in a break, with what's uncertain about them: "Christmas Day (moved from Saturday)".
 const holidays = (c: Country, b: Planned) => c.days.filter((d) => d.date >= b.start && d.date <= b.end && ![0, 6].includes(new Date(d.date).getUTCDay())).map((d) => {
@@ -76,6 +83,25 @@ const row = (ps: Person[], b: Planned, tick?: boolean) => {
   const text = `<b>${escapeHtml(span(b))}</b><small>${escapeHtml(breakText(ps, b))}</small>`;
   return `<li${b.leave.some(Boolean) ? ` data-break="${b.start}"` : ""}>${tick === undefined ? text : `<label class="b"><input type="checkbox" data-option="${escapeHtml(optionText(b))}"${tick ? " checked" : ""}><span>${text}</span></label>`}</li>`;
 };
+// What somebody changed in the list of holidays, and the form to change it. It works without a script: the server turns it into an address.
+const mmdd = (d: string) => d.slice(5).replace("-", "");
+const officialOf = (c: Country) => COUNTRIES.find((x) => x.slug === c.slug)!;
+function changes(c: Country, both = false): string {
+  if (!c.own) return "";
+  const gone = officialOf(c).days.filter((d) => !c.days.some((x) => x.date === d.date)), added = c.days.filter((d) => !officialOf(c).days.some((x) => x.date === d.date));
+  return `<p>${gone.length ? `Not on ${both ? "the" : "your"} list: ${escapeHtml(and(gone.map((d) => `${d.name.split(", ")[0]} (${md(d.date)})`)))}. ` : ""}${added.length ? `Added: ${and(added.map((d) => md(d.date)))}. ` : ""}${both ? "We used this list for both of you." : ""}</p>`;
+}
+function ownForm(a: Ask): string {
+  const c = a.me.country, all = officialOf(c).days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay())), added = c.days.filter((d) => !officialOf(c).days.some((x) => x.date === d.date));
+  return `<details class="o"><summary>${c.own ? "Change your list of holidays" : "Does your job give other holidays? Change the list"}</summary>
+  <form class="f" id="own" action="/time-off/${c.slug}" method="get">${hidden({ list: "1", days: String(a.me.days), like: a.like, ref: a.ref })}
+    <p>Untick the ones you work on.</p>
+    ${all.map((d) => `<label class="b"><input type="checkbox" name="has" value="${mmdd(d.date)}"${c.days.some((x) => x.date === d.date) ? " checked" : ""}><span>${escapeHtml(`${md(d.date)}, ${d.name.split(", ")[0]}`)}</span></label>`).join("\n    ")}
+    <label for="o-0">Add days your job gives you, such as optional holidays</label>
+    ${Array.from({ length: Math.min(10, added.length + 3) }, (_, i) => `<input type="date" id="o-${i}" name="day" min="2027-01-01" max="2027-12-31"${i ? ' aria-label="Another day"' : ""} value="${added[i]?.date ?? ""}">`).join("\n    ")}
+    <button class="c-btn primary">Plan with my list</button>
+  </form></details>`;
+}
 const breaksIn = (n: number) => (n === 1 ? "1 break" : `${n} breaks`);
 
 const shareRow = (text: string) => `<p class="hint" id="s-text">${escapeHtml(text)}</p>
@@ -159,6 +185,7 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${problem}
   ${plan.breaks.length ? `<p class="sum">${plan.off} days off together in 2027, in ${breaksIn(plan.breaks.length)}</p>
   <p>That's with ${same ? `${leave(a.me.days)} and ${a.them.days}` : `${leave(a.me.days)} in ${escapeHtml(c.name)} and ${a.them.days} in ${escapeHtml(a.them.country.name)}`}, counting the weekends and public holidays in between.${unused.length ? ` Not used: ${escapeHtml(and(unused))}.` : ""}</p>
+  ${changes(c, same)}
   <h2>Send it to them</h2>
   ${shareRow(text)}
   <h2>The breaks</h2>${list(plan.breaks, (b) => worth.includes(b))}` : `<p class="sum">No public holiday left in 2027 gives you both a longer break for that much leave.</p>`}
@@ -172,18 +199,21 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
 
   const invite = `I have ${leave(a.me.days)} for 2027. Add yours and see when we're both off: ${address(origin, a, "friend", true)}`, weekdays = c.days.filter((d) => ![0, 6].includes(new Date(d.date).getUTCDay())), long3 = planLeave([{ country: c, days: 0 }], from(today), "best").free;
   const far = [5, 10, 15, 20, 25].map((n) => [n, planLeave([{ country: c, days: n }], from(today), "best")] as const);
-  const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = `${leave(plan.used[0])}, ${totalOff(plan)} days off`;
+  const own = c.own ? `&${c.own}` : "";
+  const chosen = `${a.me.days === DEFAULT_DAYS ? "" : `&days=${a.me.days}`}${a.like === "best" ? "" : `&like=${a.like}`}${own}`, tall = `/time-off/${c.slug}.png${chosen.replace("&", "?")}`, off = c.slug === "india" ? planTitle(c, plan) : `${leave(plan.used[0])}, ${totalOff(plan)} days off`;
   const html = page(origin, path, `${titleOf(c)} \u00b7 Swish`, `${LONG[c.slug] ? `Every long weekend in ${c.name} in 2027, and how` : "How"} to get the most days off${LONG[c.slug] ? "" : ` in ${c.name} in 2027`}: which days of leave to take around ${weekdays.length} weekday public holidays, for 1 to ${LEAVE_MAX} days of leave. Then see when a partner or friend is off too.`,
     `<h1>Which days to take off in ${escapeHtml(c.name)} in 2027</h1>
   ${problem}
   ${plan.breaks.length ? `<p class="sum">${off}</p>
   <p>${plan.free.length ? `${plan.off} of them in ${breaksIn(plan.breaks.length)} you book, the rest in ${plan.free.length === 1 ? "a long weekend" : `${plan.free.length} long weekends`} you have anyway.` : `All in ${breaksIn(plan.breaks.length)}.`} That counts the weekends and public holidays in between.${spare(a.me.days - plan.used[0])}</p>
-  ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>`}
+  ${changes(c)}${c.own ? `<p><a href="${path}?days=${a.me.days}">Use the official list again</a></p>` : ""}${ownForm(a)}
+  ${list(plan.breaks)}` : `<p class="sum">No public holiday left in 2027 makes your leave go further.</p>
+  ${changes(c)}${ownForm(a)}`}
   ${plan.free.length ? `<h2>Long weekends you have anyway</h2>${list(plan.free)}` : ""}
   ${plan.breaks.length ? `<h2>Your year as a picture</h2>
   <img class="y-pic" src="${escapeHtml(tall)}" width="1080" height="1440" loading="lazy" alt="${escapeHtml(`Calendar of 2027 for ${c.name}: ${off}. ${plan.breaks.map((b) => `${span(b)}`).join(", ")}.`)}">
   <div class="c-row"><button class="c-btn primary" id="y-share" hidden>Share the picture</button><a class="c-btn" id="y-save" href="${escapeHtml(tall)}" download="2027-leave-${c.slug}.png">Save it</a></div>
-  <p>For the wall: <a href="/calendar-2027/${c.slug}?days=${a.me.days}">the same days on a calendar to print</a>.</p>` : ""}
+  <p>For the wall: <a href="/calendar-2027/${c.slug}?days=${a.me.days}${escapeHtml(own)}">the same days on a calendar to print</a>.</p>` : ""}
   <h2>Who are you going with?</h2>
   <p>Send them this. They add their own leave, and you both see every break you can take together.</p>
   ${shareRow(invite)}
@@ -193,13 +223,13 @@ export function timeOffPage(origin: string, a: Ask, today: string): string {
   ${myForm("Show my days", a.ref, a)}
   <h2>How far leave goes in ${escapeHtml(c.name)}</h2>
   <div class="t-wrap"><table><thead><tr><th>Leave you have</th><th>Leave used</th><th>Days off</th></tr></thead><tbody>
-  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(totalOff(p))}</td></tr>`).join("")}
+  ${far.map(([n, p]) => `<tr><td><a href="${path}?days=${n}${escapeHtml(own)}">${days(n)}</a></td><td>${days(p.used[0])}</td><td>${days(totalOff(p))}</td></tr>`).join("")}
   </tbody></table></div>
   <h2>Public holidays on weekdays in 2027</h2>
   <ul class="list">${weekdays.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   ${long3.length ? `<p>Long weekends that take no leave: ${long3.map(span).join("; ")}.</p>` : ""}
   ${about([c])}
-  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", `${SHARE_JS}\n${PICTURE_JS}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
+  <p>Somewhere else? <a href="/time-off">Pick another country</a>.</p>`, "plan", `${SHARE_JS}\n${PICTURE_JS}${c.own ? `\ncount("list");` : ""}`, false, trail(origin, [["Time off", "/time-off"], [c.short, path]]));
   // The preview of the link is the plan itself.
   return plan.breaks.length ? html.replaceAll("/og-time-off.png", `/time-off/${c.slug}.png?wide=1${escapeHtml(chosen)}`).replace(/(og:image:alt" content=")[^"]*/, `$1${escapeHtml(`${off} in ${c.name} in 2027, break by break`)}`) : html;
 }
