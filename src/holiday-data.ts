@@ -1,5 +1,5 @@
 // /public-holidays-2027: the dates behind /days-off (src/holidays.ts) as one table, a CSV and a JSON file. Marked up as a schema.org Dataset,
-// which is what Google Dataset Search reads. No licence is named: nobody has chosen one yet.
+// which is what Google Dataset Search reads. The files (not the code) are CC BY 4.0: anyone can use them and says where they came from.
 import { cap, countJs, styles } from "./days-off";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson, trail } from "./guides";
@@ -7,6 +7,7 @@ import { COUNTRIES } from "./holidays";
 import { escapeHtml } from "./pages";
 
 export const DATA_PATH = "/public-holidays-2027";
+const LICENSE = "https://creativecommons.org/licenses/by/4.0/", CREDIT = "Public holidays 2027 by Swish";
 const CHECKED = "2026-12-24", NAME = "Public holidays in 2027 in 12 countries";
 // ISO 3166-1, by the slug in src/holidays.ts.
 const CODES: Record<string, string> = { australia: "AU", canada: "CA", france: "FR", germany: "DE", india: "IN", ireland: "IE", mexico: "MX", netherlands: "NL", "new-zealand": "NZ", singapore: "SG", uk: "GB", us: "US" };
@@ -19,7 +20,7 @@ const COLUMNS = ["date", "weekday", "country_code", "country", "holiday", "note"
 const cell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 export const dataCsv = () => [COLUMNS.join(","), ...ROWS.map((r) => COLUMNS.map((k) => cell(r[k])).join(","))].join("\r\n") + "\r\n";
 export const dataJson = (origin: string) => ({
-  name: NAME, year: 2027, checked: CHECKED, page: `${origin}${DATA_PATH}`,
+  name: NAME, year: 2027, checked: CHECKED, license: LICENSE, credit: `${CREDIT}, ${origin}${DATA_PATH}`, page: `${origin}${DATA_PATH}`,
   countries: COUNTRIES.map((c) => ({ country_code: CODES[c.slug], country: c.short, about: c.about, source: c.source[1] })),
   holidays: ROWS,
 });
@@ -30,7 +31,7 @@ export function dataPage(origin: string): string {
   const limits = "Holidays that only some states, provinces or regions have are marked in a note, or left out: each country's entry says which.";
   const set = {
     "@context": "https://schema.org", "@type": "Dataset", name: NAME, description: `${about} ${limits} Checked on December 24, 2026 against a published list for each country.`, url,
-    keywords: ["public holidays 2027", "bank holidays 2027", "federal holidays 2027", "holiday calendar", "CSV", "JSON"], isAccessibleForFree: true, dateModified: CHECKED,
+    keywords: ["public holidays 2027", "bank holidays 2027", "federal holidays 2027", "holiday calendar", "CSV", "JSON"], isAccessibleForFree: true, license: LICENSE, creditText: CREDIT, dateModified: CHECKED,
     creator: { "@type": "Organization", name: "Swish", url: `${origin}/` }, temporalCoverage: "2027-01-01/2027-12-31",
     spatialCoverage: COUNTRIES.map((c) => ({ "@type": "Place", name: cap(c.name).replace(/^The /, "") })), variableMeasured: [...COLUMNS], isBasedOn: COUNTRIES.map((c) => c.source[1]),
     distribution: [["CSV", "text/csv", "csv"], ["JSON", "application/json", "json"]].map(([name, encodingFormat, end]) => ({ "@type": "DataDownload", name, encodingFormat, contentUrl: `${url}.${end}` })),
@@ -50,6 +51,9 @@ export function dataPage(origin: string): string {
   <p style="margin-top:12px">In a terminal:</p>
   <pre>curl -s ${escapeHtml(url)}.json</pre>
   <p style="margin-top:12px">Web pages on other sites can fetch both files too.</p>
+  <h2>Using it somewhere else</h2>
+  <p>The files are under <a href="${LICENSE}" rel="license noopener">CC BY 4.0</a>: use them for anything, also commercially, as long as you credit us with a link and say if you changed something. For example:</p>
+  <pre id="d-credit">${escapeHtml(`<a href="${url}">${CREDIT}</a> (CC BY 4.0)`)}</pre>
   <h2>Every date</h2>
   <div class="t-wrap"><table><thead><tr><th>Date</th><th>Country</th><th>Holiday</th></tr></thead><tbody>
   ${ROWS.map((r) => `<tr><td>${r.date}<small>${r.weekday}</small></td><td>${escapeHtml(r.country)}</td><td>${escapeHtml(r.holiday)}${r.note ? `<small>${escapeHtml(r.note)}</small>` : ""}</td></tr>`).join("\n  ")}
@@ -65,6 +69,10 @@ export function dataPage(origin: string): string {
 (() => {
 ${countJs("holidays")}
 count("home");
+const credit = document.getElementById("d-credit"), b = document.createElement("button");
+b.className = "c-btn"; b.style.marginTop = "10px"; b.textContent = "Copy the credit";
+b.onclick = async () => { try { await navigator.clipboard.writeText(credit.textContent); b.textContent = "Copied"; count("credit"); } catch (e) { prompt("Copy this:", credit.textContent); } };
+credit.after(b);
 })();
 </script>
 </main></body></html>`;
