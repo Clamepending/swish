@@ -52,12 +52,12 @@ function raceDraw(c, race, names, colours, W, H, top) {
   for (const p of course.pegs) if (on(p[1], 30)) { c.fillStyle = p[3] > 1 ? "#f2f2f5" : "#8d8d96"; c.beginPath(); c.arc(p[0], p[1], p[2], 0, 7); c.fill(); }
   c.strokeStyle = "#f2f2f5"; c.lineWidth = 8;
   for (const m of race.bars) if (on(m.y, 90)) { c.beginPath(); c.moveTo(m.x - m.c * m.half, m.y - m.s * m.half); c.lineTo(m.x + m.c * m.half, m.y + m.s * m.half); c.stroke(); }
-  const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : left.slice(0, 2).concat(left.slice(-6)));
+  const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : race.first ? left.slice(0, 6).concat(left.slice(-2)) : left.slice(0, 2).concat(left.slice(-6)));
   for (const i of left) { const b = race.balls[i]; if (!on(b.y, 30)) continue; c.fillStyle = colours[i]; c.beginPath(); c.arc(b.x, b.y, R, 0, 7); c.fill(); }
   c.font = "600 13px system-ui, sans-serif"; c.textBaseline = "middle"; c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = "#121214";
-  // Names: right of the marble, or left, above or below when something is in the way. Whoever is last goes first. Where there's no room, no name.
+  // Names: right of the marble, or left, above or below when something is in the way. Whoever is about to be picked goes first (race.first: the one in front). Where there's no room, no name.
   const boxes = [], hits = (l, r, y, all) => all.some((q) => l < q[1] && q[0] < r && Math.abs(y - q[2]) < q[3]), sides = race.sides = race.sides || [], line = race.time < 0.2 && race.n <= 10;
-  for (const i of left.slice().reverse()) {
+  for (const i of race.first ? left : left.slice().reverse()) {
     const b = race.balls[i]; if (!named.has(i) || !on(b.y, 30)) continue;
     let t = names[i]; if (t.length > 14) t = t.slice(0, 13) + "\\u2026";
     const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(4, Math.min(356 - w, b.x - w / 2)), k === 2 ? b.y - R - 11 : b.y + R + 11];

@@ -61,6 +61,7 @@ const picked = (race, d) => race.order[d.first ? 0 : race.n - 1];
 // Plays a race. clock() says how many seconds in we are, so a phone that was away catches up, and everyone with a link sees the same.
 function play(d, seed, clock, done) {
   const mine = ++run, race = raceStart(d.names.length, seed);
+  race.first = d.first;
   let top = raceCamera(race, d.first, 480, null), end = 0, said = "";
   $("r-skip").hidden = false;
   const finish = () => { if (run !== mine) return; run++; $("r-skip").hidden = true; $("r-now").textContent = ""; race.finish(); top = race.course.finish - 480 * 0.72; paint(race, d, top); done(race); };
@@ -139,7 +140,7 @@ export function raceMakerPage(origin: string, gone = false): string {
   </div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Can't agree where to go? <a href="/decide?ref=race">Give everyone one veto</a>. No date yet? <a href="/plan/group-dinner?ref=race">Find a time for dinner</a>.</p>
+  <p style="margin-top:22px">On Twitch? <a href="/race/twitch?ref=race">Let your chat race on your stream</a>. Can't agree where to go? <a href="/decide?ref=race">Give everyone one veto</a>. No date yet? <a href="/plan/group-dinner?ref=race">Find a time for dinner</a>.</p>
   ${feedbackHtml("plan", "race", "Not what you need? Tell us why")}
   ${footer}
 <script>
