@@ -4,8 +4,9 @@ import { test } from "node:test";
 import { RACE_JS } from "../src/race-js.ts";
 import { RACE_TODAY_JS, TODAY_SEEDS, TODAY_SETS } from "../src/race-today-js.ts";
 import { VIDEO_SETS } from "../src/race-video-js.ts";
+import { RACE_VIEW_JS } from "../src/race-view-js.ts";
 import { api, BASE, countingAlone, STATS_BASE } from "./helpers.mjs";
-const js = new Function(`${RACE_JS}\n${RACE_TODAY_JS}; return { raceStart, todayNumber, todayRace, todayPlace, todayKeep, todayRead, todayText };`)();
+const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_TODAY_JS}; return { raceStart, raceDraw, raceCamera, todayNumber, todayRace, todayPlace, todayKeep, todayRead, todayText };`)();
 
 test("the day decides the race: a new one at midnight, the same for the whole day", () => {
   assert.equal(js.todayNumber(new Date(2026, 11, 27, 0, 0, 1)), 1); assert.equal(js.todayNumber(new Date(2026, 11, 27, 23, 59)), 1); assert.equal(js.todayNumber(new Date(2026, 11, 28)), 2);
@@ -31,6 +32,19 @@ test("places, streaks and what's kept", () => {
 test("what's shared gives away neither the winner nor the pick", () => {
   const t = js.todayText({ no: 6, pick: 2, place: 4, streak: 3 }, 32, "Countries", "https://x/race/today?ref=share"); assert.equal(t, "Marble race 6 (countries): my pick came 4th of 32, 3 days in a row. What's yours? https://x/race/today?ref=share");
   assert.match(js.todayText({ no: 4, pick: 2, place: 1, streak: 1 }, 50, "US states", "L"), /^Marble race 4 \(US states\): my pick came 1st of 50 \u{1F3C6}\. What's yours\? L$/u);
+});
+
+test("before the start only your own name is there, and no name ever covers a marble", () => {
+  let all = 0; for (const k of TODAY_SETS) for (const mine of [0, 5, 11]) {
+    const names = VIDEO_SETS[k][3].split(","), r = js.raceStart(names.length, TODAY_SEEDS[k][0]); r.first = true; r.mine = mine; let top = Math.min(...r.balls.map((b) => b.y)) - 40;
+    for (const at of [0, 1, 2.5, 4, 6, 8, 10]) {
+      while (r.time < at && !r.order.length) { r.step(); top = js.raceCamera(r, true, 480, top); }
+      const said = [], c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: [...t].length * 7.5 }) : p === "fillText" ? (t, x, y) => said.push([t, x, y]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
+      r.quiet = !at; js.raceDraw(c, r, names, names.map(() => "#fff"), 360, 480, top); all += said.length;
+      if (!at) assert.ok(said.length === 0 && names.length > 12 || said.length === 1 && said[0][0].slice(0, 13) === names[mine].slice(0, 13), `${k}: ${said.map((q) => q[0])}`);
+      for (const [t, x, y] of said) for (const b of r.balls) assert.ok(b.done || Math.abs(b.y - y) >= r.R + 5 || b.x + r.R <= x || b.x - r.R >= x + [...t].length * 7.5, `${k} ${at}: ${t} covers a marble`);
+    }
+  } assert.ok(all > 300, String(all));
 });
 
 test("the page, its short address, the map and links to it", async () => {

@@ -43,7 +43,7 @@ export function raceTodayPage(origin: string): string {
     <h2 id="t-place" role="status"></h2>
     <p id="t-won"></p>
     <div class="f-row"><button class="f-btn primary" id="t-share" hidden>Share\u2026</button><a class="f-btn" id="t-wa" target="_blank" rel="noopener">WhatsApp</a><a class="f-btn" id="t-sms">Messages</a><button class="f-btn" id="t-copy">Copy</button></div>
-    <p class="muted">What you share says your place, not who won.</p>
+    <p class="muted" style="margin:12px 0">What you share says your place, not who won.</p>
     <p id="t-next"></p>
     <p><button class="f-link" id="t-again">Watch it again</button></p>
   </div>
@@ -71,7 +71,7 @@ function paint(race, top, big, end) {
   again = () => paint(race, top, big, end);
   const w = wide = canvas.clientWidth, q = Math.min(3, window.devicePixelRatio || 1), W = Math.round(w * q), H = Math.round(w * q * 4 / 3);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-  faces = faces || all.map((f, i) => videoSprite(f, colours[i])); race.faces = faces;
+  faces = faces || all.map((f, i) => videoSprite(f, colours[i])); race.faces = faces; race.quiet = !!big;
   raceDraw(c, race, names, colours, W, H, top);
   if (big) { c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "800 " + Math.round(W / 4) + "px system-ui, sans-serif"; c.fillText(big, W / 2, H * 0.6); }
   if (end !== undefined) raceEnd(c, names[end], "wins!", colours[end], W, H, faces[end]);
@@ -80,7 +80,7 @@ function paint(race, top, big, end) {
 const whole = () => { const r = raceStart(n, today.seed); r.first = true; return r.finish(); };
 function result(race) {
   const who = race.order[0], i = kept.pick; race.mine = i; canvas.hidden = false; paint(race, race.course.finish - 480 * 0.72, "", who);
-  $("t-now").textContent = ""; $("t-skip").hidden = true;
+  $("t-now").textContent = ""; $("t-skip").hidden = true; $("t-lede").textContent = "Race " + today.no + ". You've picked today. There's a new one tomorrow.";
   $("t-place").textContent = names[i] + (kept.place === 1 ? " wins, and you picked it!" : " came " + todayPlace(kept.place) + " of " + n);
   $("t-won").textContent = (kept.place === 1 ? "" : names[who] + " won. ") + (kept.streak > 1 ? kept.streak + " days in a row." : "");
   $("t-next").textContent = "Tomorrow: " + SETS[todayRace(today.no + 1).set][0].toLowerCase().replace("us states", "US states").replace("a to z", "A to Z") + ". Come back and keep your streak.";
@@ -106,7 +106,7 @@ function play(i, done) {
 }
 $("t-again").onclick = () => play(kept.pick, () => result(whole()));
 if (kept && kept.no < today.no) count("back");
-if (played()) { $("t-lede").textContent = "Race " + today.no + ". You've picked today. There's a new one tomorrow."; $("t-picks").hidden = true; result(whole()); }
+if (played()) { $("t-picks").hidden = true; result(whole()); }
 else {
   $("t-lede").textContent = "Race " + today.no + ": " + set[1] + " One race a day, the same for everybody. Pick yours.";
   all.forEach((f, i) => {

@@ -114,13 +114,13 @@ function raceDraw(c, race, names, colours, W, H, top) {
   });
   const boxes = [], hits = (l, r, y, all) => all.some((q) => l < q[1] && q[0] < r && Math.abs(y - q[2]) < q[3]), sides = race.sides = race.sides || [], line = race.time < 0.2 && race.n <= 10;
   for (const i of (race.first ? left : left.slice().reverse()).sort((a, b) => (b === race.mine) - (a === race.mine))) {
-    const b = race.balls[i]; if (race.quiet || !named.has(i) || bare(i) || !on(b.y, 30)) continue;
+    const b = race.balls[i]; if ((race.quiet && i !== race.mine) || !named.has(i) || bare(i) || !on(b.y, 30)) continue;
     const t = cut(names[i]);
     const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(edge, Math.min(360 - edge - w, b.x - w / 2)), k === 2 ? b.y - R - gap : b.y + R + gap];
     const fits = (k, marbles) => { const [l, y] = spot(k); return l >= edge - 1 && l + w <= 361 - edge && !hits(l - 3, l + w + 3, y, boxes) && !(marbles > 1 && barred(l - 2, l + w + 2, y - 11, y + 11)) && !(marbles && left.some((j) => j !== i && l - 2 < race.balls[j].x + R && race.balls[j].x - R < l + w + 2 && Math.abs(race.balls[j].y - y) < R + (race.big ? 9 : 7))); };
-    // In a video a name never covers a marble.
+    // In a video, or when one marble is yours (race.mine, on /race/today), a name never covers a marble. race.quiet: no names but yours.
     // On the start line they're side by side, so the names go above and below by turns. Later a name stays on its side while it can.
-    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big ? [2, 1] : [1, 0]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
+    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big ? [2, 1] : race.mine >= 0 ? [1] : [1, 0]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
     if (k === undefined) continue;
     if (!line) sides[i] = k;
     const [x, y] = spot(k); boxes.push([x, x + w, y, tall]);
