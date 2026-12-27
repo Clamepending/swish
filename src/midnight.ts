@@ -9,6 +9,7 @@ import { countJs } from "./days-off";
 import { BROWSER_JS, styles } from "./fair";
 import { feedbackHtml } from "./feedback";
 import { footer, head, ldJson } from "./guides";
+import { MAP_DATA_JS, MAP_HIGH, MAP_JS, MAP_WIDE } from "./midnight-map";
 import { ANSWER_JS, firstOf, firstText, worldOf } from "./midnight-time";
 import { escapeHtml, SHARE_LINKS_JS } from "./pages";
 
@@ -17,6 +18,8 @@ export type MidnightView = { year: number; me: number | null; share_text: string
 const more = `
 .m-in { background: var(--text) !important; color: var(--bg); }
 .f-list li .m-say { opacity: 1; text-decoration: underline; min-width: 44px; min-height: 44px; margin: 0; padding: 0 4px; }
+#m-map { display: block; width: 100%; height: auto; margin: 4px 0 10px; }
+#m-when { font-variant-numeric: tabular-nums; min-height: 3em; margin: 0 0 8px; }
 #m-left { font-variant-numeric: tabular-nums; margin: 0; }
 `;
 const cityField = `<label for="m-city">Somewhere else that night? Type a big city in that time zone</label><input id="m-city" list="f-cities" autocomplete="off" placeholder="Leave empty if you'll be here"><datalist id="f-cities"></datalist>`;
@@ -209,6 +212,9 @@ export function midnightMakerPage(origin: string, year: number, gone = false): s
   </div>
   <p id="f-say" role="alert"></p>
   <h2>Around the world</h2>
+  <canvas id="m-map" role="img" aria-label="Map of the world. The dark part is in ${year} already." width="${MAP_WIDE * 10}" height="${MAP_HIGH * 10}"></canvas>
+  <p class="muted" id="m-when"></p>
+  <button class="f-btn" id="m-play" style="margin-bottom:18px">Watch ${year} arrive</button>
   <ul class="f-list" id="w-list">${worldOf(year).map((p) => `<li><span class="n">${escapeHtml(p.name)}<small>${utc(p.at)}</small></span><span class="t"></span></li>`).join("")}</ul>
   <h2>Questions</h2>
   ${all.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
@@ -245,8 +251,26 @@ function world() {
   put($("w-head"), a[0]); put($("w-first"), a[1]);
   rows.forEach((p) => { p.li.classList.toggle("m-in", now >= p.at); put(p.t, now >= p.at ? String(YEAR) : left(p.at - now)); });
 }
+${MAP_JS}
+${MAP_DATA_JS}
+// The map as it is now, or the whole night in 15 seconds. Dark is in the new year.
+const START = Date.UTC(YEAR, 0, 1), FIRST = WORLD[0].at, LAST = WORLD[WORLD.length - 1].at;
+let played = 0, drawnAt = 0;
+const show = (at, words) => { put($("m-when"), words); if (Math.floor(at / 60000) !== drawnAt) { drawnAt = Math.floor(at / 60000); drawMap($("m-map"), DOTS, ${MAP_WIDE}, START, at); } };
+const live = () => { if (!played) show(Date.now(), mapWords(Date.now(), WORLD, YEAR)); };
+function play(time) {
+  if (!played) return;
+  const at = FIRST - 1800000 + (time - played) / 15000 * (LAST - FIRST + 1800000);
+  if (at > LAST + 5400000) return stop();
+  const step = Math.min(LAST, Math.floor(at / 900000) * 900000), on = WORLD.filter((p) => p.at <= step), just = on.filter((p) => p.at === on[on.length - 1].at).map((p) => p.name);
+  show(at, new Date(step).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) + " your time" + (just.length ? ": " + just.join(" and ") : ""));
+  requestAnimationFrame(play);
+}
+function stop() { played = 0; put($("m-play"), "Watch " + YEAR + " arrive"); live(); }
+$("m-play").onclick = () => { if (played) return stop(); count("played"); put($("m-play"), "Stop"); played = performance.now(); requestAnimationFrame(play); };
 world();
-setInterval(world, 1000);
+live();
+setInterval(() => { world(); live(); }, 1000);
 count("home");
 })();
 </script>

@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { BASE, STATS_BASE, api, countingAlone } from "./helpers.mjs";
+import vm from "node:vm";
 import { ANSWER_JS, newYearOf, raceText, worldOf } from "../src/midnight-time.ts";
+import { MAP_HIGH, MAP_JS, MAP_WIDE, mapHours } from "../src/midnight-map.ts";
 
 // /midnight: who of us gets to the new year first? The group is a /fair link with another page on it, so afterwards it finds a time to call.
 const me = () => randomBytes(16).toString("hex");
@@ -114,3 +116,32 @@ test("counted apart from /fair: made, joined, a third person", () => countingAlo
   assert.deepEqual(["home", "link", "shared", "wished", "calendar", "made", "joined", "three"].map(up), [1, 1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(is.fair, was.fair);
 }));
+
+test("the map: each place is on its own time, and the last dots are the last to get there", () => {
+  const dots = mapHours();
+  assert.equal(dots.length, MAP_WIDE * MAP_HIGH);
+  const at = (lon, lat) => dots[Math.floor((82.5 - lat) / 2.5) * MAP_WIDE + Math.floor((lon + 180) / 2.5)];
+  for (const [place, lon, lat, hours] of [["Kiritimati", -157.4, 1.9, 14], ["Sydney", 150, -33, 11], ["Tokyo", 139, 36, 9], ["Xinjiang", 86, 41, 8], ["Delhi", 77, 28, 5.5], ["Madrid", -4, 40, 1], ["Morocco", -6, 32, 0], ["Brasilia", -48, -15, -3], ["New York State", -75, 42, -5], ["Winnipeg", -97, 50, -5], ["Chicago", -89, 41, -6], ["Vancouver", -122, 50, -7], ["Los Angeles", -118, 35, -8], ["Hawaii", -155.5, 19.6, -10], ["the Atlantic", -40, 30, null]]) assert.equal(at(lon, lat), hours, place);
+  const hours = dots.filter((h) => h !== null);
+  assert.deepEqual([Math.max(...hours), Math.min(...hours)], [14, -11]);
+});
+
+test("the front page has the map, a button that plays the night, and says it without the picture", async () => {
+  const { body } = await get("/midnight");
+  assert.match(body, /<canvas id="m-map" role="img" aria-label="[^"]+"/);
+  assert.match(body, new RegExp(`<button[^>]* id="m-play"[^>]*>Watch ${year} arrive</button>`));
+  assert.match(body, /<p[^>]* id="m-when"/);
+  assert.ok(body.indexOf('id="f-make"') < body.indexOf('id="m-map"'), "the form stays first");
+});
+
+test("the map's words: before, during and after", () => {
+  const { mapWords } = vm.runInNewContext(`${ANSWER_JS}\n${MAP_JS}\n({ mapWords })`, { Date }), W = worldOf(2027), t = Date.UTC(2027, 0, 1);
+  assert.equal(mapWords(t - 24 * H, W, 2027), "Nowhere is in 2027 yet. Kiritimati, Kiribati is first, in 10 h 0 min.");
+  assert.equal(mapWords(t - 8.5 * H, W, 2027), "Tokyo, Japan is in 2027. Next: Delhi, India, in 3 h 0 min.");
+  assert.equal(mapWords(t - 13 * H, W, 2027), "Apia, Samoa and Auckland, New Zealand are in 2027. Next: Sydney, Australia, in 2 h 0 min.");
+  assert.equal(mapWords(t + 11 * H, W, 2027), "Everyone's in 2027.");
+});
+
+test("a play is counted, and nothing else about it", async () => {
+  assert.equal((await api("POST", "/api/count", { base: STATS_BASE, body: { tool: "midnight", step: "played", ref: "map-test" } })).status, 204);
+});
