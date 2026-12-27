@@ -19,6 +19,7 @@ import { CARD_COLOURS, cardDrawer, type CardColour } from "./bingo-image";
 import { painter } from "./draw";
 import { yearDrawer } from "./leave-image";
 import { BINGO_YEAR, CARD, deal, fill, PACKS, SQUARE_MAX, starterText, swapIn, swapOut, type Pack } from "./bingo-deal";
+import { RACE_MAX, RACE_MAX_WAIT, RACE_MIN_WAIT, raceMakerPage, racePage, type RaceView } from "./race";
 import { DATES_MAX_DAYS, DATES_MAX_LENGTH, DATES_MAX_PEOPLE, DATES_TITLE_MAX, lastDay, whichDaysIcs, whichDaysMakerPage, whichDaysPage, type DatesLink, type DatesView } from "./which-days";
 import { badgeSvg, gameAt, GAMES, playIcs, playIndexPage, playPage, playSnippets, playStatus, playTimes, type Game } from "./play";
 import { privateHost } from "./oauth";
@@ -41,6 +42,7 @@ import { cleanLine, cleanText, quote, theirWords } from "./text";
 import ogImage from "../assets/og.png";
 import ogPlan from "../assets/og-plan.png";
 import ogTonight from "../assets/og-tonight.png";
+import ogRace from "../assets/og-race.png";
 import ogWhichDays from "../assets/og-which-days.png";
 import ogBingo from "../assets/og-bingo.png";
 import ogFair from "../assets/og-fair.png";
@@ -223,6 +225,9 @@ const LIMITS = {
   bingoLinksPerIp: [10, DAY], // /bingo games made, per client IP
   bingoLinksTotal: [1000, DAY],
   bingoChangesPerIp: [600, 60 * MINUTE], // people joining, and squares added, marked and taken off there
+  racesPerIp: [40, DAY], // /race links made, per client IP
+  racesTotal: [3000, DAY],
+  raceLooksPerIp: [1200, 60 * MINUTE], // looks at when a race starts: a whole group can be on one wifi
   datesLinksPerIp: [10, DAY], // /which-days links made, per client IP
   datesLinksTotal: [1000, DAY],
   datesChangesPerIp: [600, 60 * MINUTE], // days saved, people removed and dates picked there
@@ -358,7 +363,7 @@ const worker = {
         // home-screen icon: the Swish dot.
         const icon = ({ "/favicon.ico": favicon, "/favicon.png": favicon, "/apple-touch-icon.png": touchIcon, "/apple-touch-icon-precomposed.png": touchIcon } as Record<string, ArrayBuffer>)[url.pathname];
         if (icon) return new Response(icon, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-which-days.png": ogWhichDays, "/og-bingo.png": ogBingo, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
+        const card = ({ "/og.png": ogImage, "/og-plan.png": ogPlan, "/og-tonight.png": ogTonight, "/og-fair.png": ogFair, "/og-which-days.png": ogWhichDays, "/og-race.png": ogRace, "/og-bingo.png": ogBingo, "/og-midnight.png": ogMidnight, "/og-decide.png": ogDecide, "/og-snack-schedule.png": ogSnacks, "/og-club.png": ogClub, "/og-free.png": ogFree, "/og-notice.png": ogNotice, "/og-days-off.png": ogDaysOff, "/og-time-off.png": ogTimeOff, "/og-whos-off.png": ogWhosOff, "/og-sealed.png": ogSealed, "/og-birthdays.png": ogBirthdays, "/og-page.png": ogPage, "/og-try.png": ogTry } as Record<string, ArrayBuffer>)[url.pathname];
         if (card) {
           // Link-preview cards (1200x630), rendered from assets/<name>-card.html; see README.
           return new Response(card, {
@@ -382,7 +387,7 @@ const worker = {
         if (url.pathname === "/sitemap.xml") {
           const urls = ["/", "/try", ...USE_CASES.map((u) => `/plan/${u.slug}`), "/connect", ...GUIDES.map((g) => `/connect/${g.slug}`), "/embed", `/u/${DEMO_HANDLE}`, "/privacy", "/terms", "/support", "/bots", "/bots.md", "/skill.md", "/llms.txt", "/heartbeat.md", "/openapi.json"].map((p) => `  <url><loc>${origin}${p}</loc></url>`);
           return new Response(
-            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths(), ...languagePaths(), ...calendarPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
+            `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n  <url><loc>${origin}/play</loc></url><url><loc>${origin}/snack-schedule</loc></url><url><loc>${origin}/bingo</loc></url><url><loc>${origin}/midnight</loc></url><url><loc>${origin}/which-days</loc></url><url><loc>${origin}/race</loc></url>${GAMES.map((g) => `<url><loc>${origin}/play/${g.slug}</loc></url>`).join("")}<url><loc>${origin}/whos-off</loc></url><url><loc>${origin}/sealed</loc></url><url><loc>${origin}/birthdays</loc></url><url><loc>${origin}/demo</loc></url><url><loc>${origin}/discord-time-poll</loc></url><url><loc>${origin}/at</loc></url><url><loc>${origin}/tonight</loc></url><url><loc>${origin}/decide</loc></url><url><loc>${origin}${FREE_PATH}</loc></url><url><loc>${origin}/notice</loc></url>${["/days-off", DATA_PATH, ...daysOffPaths(), ...timeOffPaths(), ...languagePaths(), ...calendarPaths()].map((p) => `<url><loc>${origin}${p}</loc></url>`).join("")}<url><loc>${origin}/club</loc></url><url><loc>${origin}/fair</loc></url>${env.FEDIVERSE_KEY ? `<url><loc>${origin}/fediverse</loc></url>` : ""}${env.WHEN_EMAIL ? `<url><loc>${origin}/email</loc></url>` : ""}\n  <url><loc>${origin}/when</loc></url>\n</urlset>\n`,
             { headers: { "content-type": "application/xml; charset=utf-8" } },
           );
         }
@@ -495,6 +500,13 @@ const worker = {
           const b = await bingoByToken(env, bingo[1]);
           return b ? new Response(bingoPage(origin, b, await bingoView(env, b, "")), { headers: { ...inboxHeaders, ...NOINDEX } })
             : new Response(bingoMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
+        }
+        const race = url.pathname.match(/^\/race(?:\/([^/]{1,60}))?\/?$/);
+        if (race && !race[1]) return new Response(raceMakerPage(origin), { headers: planHeaders });
+        if (race) {
+          const r = await raceByToken(env, race[1]);
+          return r ? new Response(racePage(origin, r), { headers: { ...inboxHeaders, ...NOINDEX } })
+            : new Response(raceMakerPage(origin, true), { status: 404, headers: { ...inboxHeaders, ...NOINDEX } });
         }
         const dates = url.pathname.match(/^\/which-days(?:\/([^/]{1,60}))?\/?$/);
         if (dates && !dates[1]) return new Response(whichDaysMakerPage(origin), { headers: planHeaders });
@@ -648,7 +660,7 @@ const worker = {
   },
   // Hourly (wrangler.jsonc).
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), sweepFair(env), sweepDates(env), sweepBingo(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
+    await Promise.all([env.DB.prepare("DELETE FROM daysoff_feeds WHERE last_day < ?").bind(dayOf(now() - 60 * DAY)).run(), sweepSnacks(env), sweepTonight(env), sweepDecide(env), env.DB.prepare("DELETE FROM races WHERE start_at < ?").bind(now() - RACES_KEEP).run(), sweepFair(env), sweepDates(env), sweepBingo(env), sweepWhosOff(env), sweepSealed(env), sweepBirthdays(env), sweepFediverse(env), env.DB.prepare("DELETE FROM when_emails WHERE group_plan_id IS NULL AND created_at < ?").bind(now() - 7 * DAY).run()]);
     await sweepClubs(env); // last, because it does the most
   },
   // Mail to WHEN_EMAIL, handed over by Cloudflare Email Routing.
@@ -757,6 +769,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m === "POST" && path === "/api/bingo") return createBingo(req, env, url.origin);
   const bg = path.match(/^\/api\/bingo\/([0-9a-f]{16})$/);
   if (bg && m === "POST") return changeBingo(req, env, bg[1]);
+  if (m === "POST" && path === "/api/race") return createRace(req, env, url.origin);
+  const rc = path.match(/^\/api\/race\/([0-9a-f]{16})$/);
+  if (m === "POST" && rc) return lookAtRace(req, env, rc[1]);
   if (m === "POST" && path === "/api/which-days") return createDates(req, env, url.origin);
   const wd = path.match(/^\/api\/which-days\/([0-9a-f]{16})$/);
   if (wd && m === "POST") return changeDates(req, env, wd[1]);
@@ -3979,6 +3994,45 @@ async function sweepDecide(env: Env): Promise<void> {
   ]);
 }
 
+// ---------- /race (src/race.ts) ----------
+
+const RACES_KEEP = 30 * DAY;
+type RaceRow = { token: string; n: number; names_check: string; start_at: number; seed: number | null };
+// The race, and what decides it once the start has passed. That number is drawn here, the first time somebody looks after the start, and only once.
+async function raceByToken(env: Env, token: string): Promise<RaceView | null> {
+  if (!/^[0-9a-f]{16}$/.test(token)) return null;
+  const at = now(), find = () => env.DB.prepare("SELECT token, n, names_check, start_at, seed FROM races WHERE token = ? AND start_at >= ?").bind(token, at - RACES_KEEP).first<RaceRow>();
+  let r = await find();
+  if (r && r.seed === null && r.start_at <= at) {
+    await env.DB.prepare("UPDATE races SET seed = ? WHERE token = ? AND seed IS NULL AND start_at <= ?").bind(crypto.getRandomValues(new Int32Array(1))[0], token, at).run();
+    r = await find();
+  }
+  return r && { token: r.token, n: r.n, check: r.names_check, start: r.start_at, now: now(), seed: r.start_at <= at ? r.seed : null };
+}
+
+// POST /api/race { n, check, wait, ref? }: a race for n marbles that starts in this many seconds. The names stay in the browser.
+async function createRace(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson(req, ["n", "check", "wait", "ref"]), { n, check, wait } = body, at = now(), token = randomHex(8);
+  if (!Number.isInteger(n) || (n as number) < 2 || (n as number) > RACE_MAX) throw new HttpError(400, `"n" must be 2 to ${RACE_MAX} marbles.`);
+  if (typeof check !== "string" || !/^[0-9a-f]{32}$/.test(check)) throw new HttpError(400, '"check" must be 32 characters, 0 to 9 and a to f.');
+  if (!Number.isInteger(wait) || (wait as number) < RACE_MIN_WAIT || (wait as number) > RACE_MAX_WAIT) throw new HttpError(400, `"wait" must be ${RACE_MIN_WAIT} seconds to a week.`);
+  await rateLimit(env, `race:ip:${ipKey(clientIp(req))}`, LIMITS.racesPerIp, "that's enough races for today");
+  await rateLimit(env, "race:all", LIMITS.racesTotal, "too many races were made today");
+  const start = at + (wait as number) * 1000;
+  await env.DB.prepare("INSERT INTO races (token, n, names_check, start_at, created_at) VALUES (?, ?, ?, ?, ?)").bind(token, n, check, start, at).run();
+  await addToolCount(env, "race", "made", body.ref);
+  return json({ token, link: `${origin}/race/${token}`, start, now: now() }, 201);
+}
+
+// POST /api/race/<token>: when it starts, and after that what decides it.
+async function lookAtRace(req: Request, env: Env, token: string): Promise<Response> {
+  await readJson(req, ["ref"]);
+  await rateLimit(env, `racelook:ip:${ipKey(clientIp(req))}`, LIMITS.raceLooksPerIp, "that's a lot of looking");
+  const r = await raceByToken(env, token);
+  if (!r) throw new HttpError(404, "That race doesn't exist any more.");
+  return json(r, 200, { "cache-control": "no-store" });
+}
+
 // ---------- /which-days (src/which-days.ts) ----------
 
 const DATES_KEEP = 30 * DAY;
@@ -4276,7 +4330,7 @@ async function sweepBingo(env: Env): Promise<void> {
 
 // ---------- counts for tools that work in the browser ----------
 
-const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "picture", "shared"], brueckentage: ["plan", "picture", "shared"], izin: ["plan", "picture", "shared"], holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar", "played"], timeoff: ["home", "plan", "list", "calendar", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
+const TOOL_STEPS: Record<string, readonly string[]> = { conges: ["plan", "picture", "shared"], brueckentage: ["plan", "picture", "shared"], izin: ["plan", "picture", "shared"], holidays: ["home", "credit"], calendar: ["home", "sent"], bingo: ["home", "edited", "picture", "printed", "link", "shared", "card", "copied", "posted"], snacks: ["home", "filled", "took", "link", "shared"], paste: ["home", "read", "made", "shared"], whichdays: ["home", "marked", "link", "shared"], race: ["home", "raced", "again", "link", "joined", "watched", "shared"], notice: ["home", "made", "printed"], daysoff: ["home", "pair", "made", "shared"], midnight: ["home", "link", "shared", "wished", "calendar", "played"], timeoff: ["home", "plan", "list", "calendar", "picture", "invited", "both", "made", "shared"], whosoff: ["home", "link", "shared"], sealed: ["home", "link", "shared", "opened"], birthdays: ["home", "answered", "told", "link", "shared", "plan", "poll"] };
 
 // POST /api/count { tool, step, ref? }: a browser got this far. A count, nothing about who. Anyone can write a ref, so only plain short
 // ones, and 200 new ones a day; the rest count without one.
