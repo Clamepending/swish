@@ -16,16 +16,16 @@ export const RACE_VIDEO_JS = `const VIDEO_IN = 1.4, VIDEO_OUT = 2.8;
 // The race is over for the video when it's clear who is picked: the first one and two behind it, or everybody.
 function videoDone(race, first) { return first ? race.order.length >= Math.min(3, race.n) : race.over; }
 // "\u{1F1E7}\u{1F1F7} Brazil" becomes a marble with the flag on it and the name Brazil. An emoji on its own keeps itself as the name.
-// One or two letters go on the marble as they are, and AL=Alabama puts AL on it.
+// One or two letters go on the marble as they are, and AL=Alabama puts AL on it. bare: the marble shows the whole name.
 function videoFace(name) {
   const own = /^([^=]{1,3})=\\s*(.+)$/.exec(name); if (own) return { face: own[1].trim(), label: own[2], text: true };
-  const m = /^(\\p{RI}\\p{RI}|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{EMod}|\\u200D\\p{Extended_Pictographic})*)\\s*(.*)$/u.exec(name); if (!m) return { face: [...name].length < 3 ? name : "", label: name, text: true };
-  return { face: m[1], label: m[2] || m[1], flag: /^\\p{RI}/u.test(m[1]) };
+  const m = /^(\\p{RI}\\p{RI}|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{EMod}|\\u200D\\p{Extended_Pictographic})*)\\s*(.*)$/u.exec(name); if (!m) { const all = [...name].length < 3; return { face: all ? name : "", label: name, text: true, bare: all }; }
+  return { face: m[1], label: m[2] || m[1], bare: !m[2], flag: /^\\p{RI}/u.test(m[1]) };
 }
 // The picture for a marble: a flag fills it, any other emoji sits on the marble's own colour.
 function videoSprite(f, colour) {
   if (!f.face) return null;
-  const k = document.createElement("canvas"), Z = 348, g = k.getContext("2d"); k.width = k.height = Z;
+  const k = document.createElement("canvas"), Z = 348, g = k.getContext("2d"); k.bare = f.bare; k.width = k.height = Z;
   g.beginPath(); g.arc(Z / 2, Z / 2, Z / 2, 0, 7); g.clip(); g.fillStyle = f.flag ? "#fff" : colour; g.fillRect(0, 0, Z, Z); g.fillStyle = "#121214"; g.textAlign = "center"; g.textBaseline = "alphabetic";
   // Measured, because every system draws its emoji at another height and width.
   const at = (px) => { g.font = (f.text ? "800 " : "") + px + "px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif"; const q = g.measureText(f.face); return { w: q.width, up: q.actualBoundingBoxAscent, down: q.actualBoundingBoxDescent }; };
