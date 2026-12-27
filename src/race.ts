@@ -140,7 +140,7 @@ export function raceMakerPage(origin: string, gone = false): string {
   </div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">On Twitch? <a href="/race/twitch?ref=race">Let your chat race on your stream</a>. Can't agree where to go? <a href="/decide?ref=race">Give everyone one veto</a>. No date yet? <a href="/plan/group-dinner?ref=race">Find a time for dinner</a>.</p>
+  <p style="margin-top:22px">On Twitch? <a href="/race/twitch?ref=race">Let your chat race on your stream</a>. Making Shorts? <a href="/race/video?ref=race">Get the race as a video</a>. Can't agree where to go? <a href="/decide?ref=race">Give everyone one veto</a>. No date yet? <a href="/plan/group-dinner?ref=race">Find a time for dinner</a>.</p>
   ${feedbackHtml("plan", "race", "Not what you need? Tell us why")}
   ${footer}
 <script>
