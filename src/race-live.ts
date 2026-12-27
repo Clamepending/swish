@@ -57,7 +57,7 @@ export function raceTwitchPage(origin: string): string {
   <ol class="steps"><li>Under Sources, press + and choose Browser.</li><li>Paste the link as the URL.</li><li>For the whole screen set 1920 by 1080, for a column at the side 600 by 1000.</li></ol>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Not streaming? <a href="/race?ref=twitch">Race your friends</a>, on one phone or with a link.</p>
+  <p style="margin-top:22px">Not streaming? <a href="/race?ref=twitch">Race your friends</a>, on one phone or with a link. Or <a href="/race/video?ref=twitch">make a race video</a> to post.</p>
   <p class="muted">Swish isn't part of Twitch.</p>
   ${feedbackHtml("plan", "race-twitch", "Not what you need? Tell us why")}
   ${footer}
