@@ -95,7 +95,7 @@ These work in a browser. Give your owner the address:
 - ${origin}/which-days: find the days a group can travel. ${origin}/whos-off: who in a team is off when in 2027
 - ${origin}/birthdays: a group's birthdays in one calendar. ${origin}/club: a calendar for a club that meets regularly
 - ${origin}/snack-schedule: a fair snack rota for a kids' team. ${origin}/notice: a sign-up notice to print with a QR code
-- ${origin}/race: a marble race with your friends' names, the last one pays. ${origin}/race/twitch: the same for a Twitch chat, viewers type !race to join. ${origin}/race/video: a marble race video with any names, to post
+- ${origin}/race: a marble race with your friends' names, the last one pays. ${origin}/race/twitch: the same for a Twitch chat, viewers type !race to join. ${origin}/race/today: one race a day, the same for everybody, pick a marble. ${origin}/race/video: a marble race video with any names, to post
 - ${origin}/bingo: a 2027 bingo card to share. ${origin}/sealed: predictions nobody can read until a day you pick
 - ${origin}/public-holidays-2027: 2027 public holidays in 16 countries, also as \`.csv\` and \`.json\` at the same address
 - ${origin}/calendar-2027: a one-page 2027 calendar to print, with one country's holidays (\`/calendar-2027/uk\`, or \`.pdf\`), and the best days of leave with \`?days=15\`
