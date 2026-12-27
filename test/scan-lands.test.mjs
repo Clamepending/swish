@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { BASE } from "./helpers.mjs";
 import { COUNTRIES } from "../src/holidays.ts";
 import { arriveAt } from "../src/arrive-at.ts";
+import { planLeave } from "../src/holidays.ts";
 
 // Someone who scans the code in a leave video, or types the address on a picture, gets a plan for where they are, not an empty form.
 const get = async (path) => { const r = await fetch(BASE + path, { headers: { accept: "text/html" }, redirect: "manual" }); return { status: r.status, to: r.headers.get("location"), cache: r.headers.get("cache-control"), body: await r.text() }; };
@@ -38,4 +39,28 @@ test("your own number of days is right under the total, and another country is o
   assert.ok(!body.includes("\u2014"));
   assert.ok(!/id="quick"/.test((await get("/time-off/us?days=15&with=uk&their=20")).body), "not where two people's plans are shown");
   assert.match((await get("/privacy")).body, /which country your connection is in/);
+});
+
+test("from a video about India: the plan that video showed", async () => {
+  for (const ref of ["ytlist", "yt-list"]) {
+    const r = await get(`/time-off/india?ref=${ref}`);
+    assert.deepEqual([r.status, new URL(r.to, BASE).pathname + new URL(r.to, BASE).search, r.cache], [302, `/time-off/india?days=10&like=weekends&ref=${ref}`, "no-store"]);
+    assert.equal((await get(r.to.replace(/^https?:\/\/[^/]+/, ""))).status, 200, "and stops there");
+  }
+  // The two optional holidays are picked from what's still to come, so this one goes on to a second address.
+  for (const ref of ["ytindia", "yt-india"]) {
+    const r = await get(`/time-off/india?ref=${ref}`), to = new URL(r.to, BASE);
+    assert.equal(to.pathname + to.search, `/time-off/india?pick=1&days=10&ref=${ref}`);
+    const last = await get(to.pathname + to.search), q = new URL(last.to, BASE).searchParams;
+    assert.deepEqual([last.status, q.get("days"), q.get("ref"), q.has("pick")], [302, "10", ref, false]);
+  }
+  for (const path of ["/time-off/india", "/time-off/india?ref=friend", "/time-off/india?ref=ytlist&days=12", "/time-off/uk?ref=ytlist"]) assert.equal((await get(path)).status, 200, path);
+});
+
+test("the ten long weekends in the India video are the ten on the page", () => {
+  const plan = planLeave([{ country: COUNTRIES.find((c) => c.slug === "india"), days: 10 }], "2026-12-27", "weekends");
+  const page = [...plan.free, ...plan.breaks].sort((a, b) => (a.start < b.start ? -1 : 1)).map((b) => [b.start.slice(5), b.end.slice(5)]);
+  const video = [["01-23", "01-26"], ["03-06", "03-10"], ["03-20", "03-23"], ["03-26", "03-28"], ["04-17", "04-19"], ["05-15", "05-17"], ["05-20", "05-23"], ["06-12", "06-16"], ["08-21", "08-25"], ["10-29", "10-31"]];
+  assert.equal(page.length, 10);
+  video.forEach(([a, b], i) => assert.ok(page[i][0] <= a && b <= page[i][1], `${a} to ${b} is in ${page[i]}`));
 });
