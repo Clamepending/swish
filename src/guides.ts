@@ -876,6 +876,7 @@ export function privacyPage(origin: string): string {
     with the link sees them and can change who has a date, and any calendar someone adds it to sees them too. Use parents' names, not children's. Whoever made it can delete it, and all of it is deleted within the hour 60 days after the last date.
     Counts stay: how many browsers opened the front page, typed names, took a copy, opened a team's page and tapped a share button, how many schedules were made, how many people changed one, how many got a third person, how many calendars added one,
     and the tag on the address that brought them.</p>
+  <p class="note">On many of our pages we also count how many browsers tapped, scrolled or typed on the page at all, to tell people from programs that only open links. It's one more in that day's count, not what was tapped or typed.</p>
   <p class="note">If you open a page from a search engine or an AI assistant, your browser usually says which site you came from. We add one to a count of that site's name and which tool you opened, and nothing else: not what you searched for, and not who you are.
     We also count pages that search engines' crawlers read, and pages an AI assistant opens to answer someone: the assistant's name and which tool, never who asked or what.
     When you go from one of our pages to another, the counts say which page you came from.</p>
