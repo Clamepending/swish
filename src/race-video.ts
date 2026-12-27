@@ -19,7 +19,7 @@ const FAQ: [string, string][] = [
   ["How long is the video?", "About 20 seconds if the first one wins, about 30 if you wait for the last one. It's recorded as you watch, so making it takes as long."],
   ["What kind of file is it?", "1080 by 1920 with sound, the size for TikTok, Shorts and Reels. MP4 if your browser can make one, otherwise WebM, which YouTube takes too."],
   ["How many names?", `Up to ${VIDEO_MAX}. With more than 12, only the ones that matter have their name next to them.`],
-  ["Can I put flags or emoji on the marbles?", "Yes. Start a line with one, like \u{1F355} Pizza, and it goes on the marble. Windows doesn't have flags, so there you see the letters of the country."],
+  ["Can I put flags, emoji or letters on the marbles?", "Yes. Start a line with one, like \u{1F355} Pizza, and it goes on the marble. For letters, write AL=Alabama. Windows doesn't have flags, so there you see the letters of the country."],
   ["Do you get the names or the video?", "No. Your browser makes the video, and it stays on your device until you post it."],
 ];
 

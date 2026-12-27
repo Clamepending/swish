@@ -60,8 +60,10 @@ test("a flag or an emoji goes on the marble, the rest is the name", () => {
   const f = (t) => { const x = js.videoFace(t); return [x.face, x.label, !!x.flag]; };
   assert.deepEqual(f("🇧🇷 Brazil"), ["🇧🇷", "Brazil", true]); assert.deepEqual(f("🍕Pizza"), ["🍕", "Pizza", false]); assert.deepEqual(f("♈ Aries"), ["♈", "Aries", false]);
   assert.deepEqual(f("👨‍👩‍👧 Us"), ["👨‍👩‍👧", "Us", false]); assert.deepEqual(f("👍🏽 Jo"), ["👍🏽", "Jo", false]); assert.deepEqual(f("❤️"), ["❤️", "❤️", false]);
+  assert.deepEqual(f("AL=Alabama"), ["AL", "Alabama", false]); assert.deepEqual(f("a longer=one"), ["", "a longer=one", false]);
+  for (const t of ["A", "Jo", "10"]) assert.deepEqual(f(t), [t, t, false], "short enough for the marble");
   for (const t of ["Emma", "7 Eleven", "# one", "Zoë 🍕"]) assert.deepEqual(f(t), ["", t, false]);
-  for (const k of ["countries", "food", "animals", "signs"]) for (const n of VIDEO_SETS[k][3].split(",")) { const x = js.videoFace(n); assert.ok(x.face && /^[A-Z]/.test(x.label), n); }
+  for (const k of ["countries", "states", "food", "animals", "signs"]) for (const n of VIDEO_SETS[k][3].split(",")) { const x = js.videoFace(n); assert.ok(x.face && /^[A-Z]/.test(x.label), n); }
 });
 
 test("no name covers a marble at the start of a video", () => {
