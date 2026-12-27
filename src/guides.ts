@@ -856,6 +856,7 @@ export function privacyPage(origin: string): string {
     page or a race, raced, raced again, watched one with a link and tapped a share button, how many links were made, and the tag on the address that brought them.</p>
   <p class="note">The marble race for a Twitch chat (/race/twitch) runs in the streamer's browser, which reads the public chat from Twitch directly. The channel name is in the link after the #. We get neither that nor the chat nor
     the names. Counts stay: how many browsers opened the setup page or the example, copied the link, connected to a chat, ran a race and ran one with 10 or more people, and the tag on the address that brought them.</p>
+  <p class="note">Today's marble race (/race/today) keeps your pick, your place and your streak in your browser. We don't get them. Counts stay: how many browsers opened the page, picked, watched to the end, shared, or came back on another day, with the name of the link they came from.</p>
   <p class="note">The marble race video maker (/race/video) draws and records the video in your browser. We get neither the names nor the video. Counts stay: how many browsers opened the page, made a video, tapped save or share, made
     another one or had to stop, and the tag on the address that brought them.</p>
   <p class="note">A dates calendar (/which-days) keeps the title, first names and the days each person can make. Everyone with the link sees them. You can remove yourself, and whoever made it can remove anyone or delete it. A random code in your browser

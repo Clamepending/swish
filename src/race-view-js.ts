@@ -84,8 +84,8 @@ function raceDraw(c, race, names, colours, W, H, top) {
   for (const p of course.pegs) if (on(p[1], 30)) { c.fillStyle = p[3] > 1 ? "#f2f2f5" : "#8d8d96"; c.beginPath(); c.arc(p[0], p[1], p[2], 0, 7); c.fill(); }
   c.strokeStyle = "#f2f2f5"; c.lineWidth = 8;
   for (const m of race.bars) if (on(m.y, 90)) { c.beginPath(); c.moveTo(m.x - m.c * m.half, m.y - m.s * m.half); c.lineTo(m.x + m.c * m.half, m.y + m.s * m.half); c.stroke(); }
-  const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : race.first ? left.slice(0, 6).concat(left.slice(-2)) : left.slice(0, 2).concat(left.slice(-6)));
-  for (const i of left) { const b = race.balls[i]; if (!on(b.y, 30)) continue; c.fillStyle = colours[i]; c.beginPath(); c.arc(b.x, b.y, R, 0, 7); c.fill(); if (race.faces && race.faces[i]) c.drawImage(race.faces[i], b.x - R, b.y - R, 2 * R, 2 * R); }
+  const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : race.first ? left.slice(0, 6).concat(left.slice(-2)) : left.slice(0, 2).concat(left.slice(-6))); if (race.mine >= 0) named.add(race.mine);
+  for (const i of left) { const b = race.balls[i]; if (!on(b.y, 30)) continue; c.fillStyle = colours[i]; c.beginPath(); c.arc(b.x, b.y, R, 0, 7); c.fill(); if (race.faces && race.faces[i]) c.drawImage(race.faces[i], b.x - R, b.y - R, 2 * R, 2 * R); if (race.mine === i) { c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, R + 2.5, 0, 7); c.stroke(); } }
   // race.big: bigger names, for a video that is watched from further away.
   const F = race.big ? 17 : 13, gap = race.big ? 14 : 11, tall = race.big ? 20 : 15;
   c.font = (race.big ? "700 " : "600 ") + F + "px system-ui, sans-serif"; c.textBaseline = "middle"; c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = "#121214";
@@ -113,7 +113,7 @@ function raceDraw(c, race, names, colours, W, H, top) {
     return from <= to;
   });
   const boxes = [], hits = (l, r, y, all) => all.some((q) => l < q[1] && q[0] < r && Math.abs(y - q[2]) < q[3]), sides = race.sides = race.sides || [], line = race.time < 0.2 && race.n <= 10;
-  for (const i of race.first ? left : left.slice().reverse()) {
+  for (const i of (race.first ? left : left.slice().reverse()).sort((a, b) => (b === race.mine) - (a === race.mine))) {
     const b = race.balls[i]; if (race.quiet || !named.has(i) || bare(i) || !on(b.y, 30)) continue;
     const t = cut(names[i]);
     const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(edge, Math.min(360 - edge - w, b.x - w / 2)), k === 2 ? b.y - R - gap : b.y + R + gap];

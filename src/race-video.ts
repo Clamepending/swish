@@ -53,7 +53,7 @@ export function raceVideoPage(origin: string): string {
   <div class="f-row" id="v-done" hidden style="margin-top:14px"><a class="f-btn primary" id="v-save">Save the video</a><button class="f-btn" id="v-share" hidden>Share it</button><button class="f-btn" id="v-again">Make another one</button></div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Streaming? <a href="/race/twitch?ref=video">Let your Twitch chat race</a>. Just for your friends? <a href="/race?ref=video">Race with a link</a>.</p>
+  <p style="margin-top:22px">Streaming? <a href="/race/twitch?ref=video">Let your Twitch chat race</a>. Just for your friends? <a href="/race?ref=video">Race with a link</a>. No names? <a href="/race/today?ref=video">Pick a marble in today's race</a>.</p>
   ${feedbackHtml("plan", "race-video", "Not what you need? Tell us why")}
   ${footer}
 <script>
