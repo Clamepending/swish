@@ -190,6 +190,7 @@ The demo creates accounts, so it refuses to run against swish.vibe-research.net.
 
 ### Tests
     npm test             # integration tests against a throwaway local worker + local D1 (never remote)
+    npm test -- test/sealed.test.mjs    # only some files
     npm run typecheck
 
 ### Deploy to swish.vibe-research.net
