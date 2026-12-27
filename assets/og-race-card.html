@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1200px; height: 630px; background: #111; color: #fff; font-family: Geist, "IBM Plex Sans", sans-serif;
+  display: grid; grid-template-columns: 1fr 430px; gap: 64px; padding: 72px 80px; }
+.brand { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 14px; }
+.dot { width: 22px; height: 22px; border-radius: 50%; background: #fff; }
+h1 { font-size: 66px; line-height: 1.06; font-weight: 700; letter-spacing: -0.035em; margin-top: 52px; }
+.sub { font-size: 26px; color: #b4b4b4; margin-top: 28px; line-height: 1.35; }
+.url { position: absolute; left: 80px; bottom: 64px; font-size: 22px; color: #9a9a9a; font-family: "Geist Mono", monospace; }
+canvas { position: absolute; right: 0; top: 0; width: 520px; height: 630px; }
+</style></head><body>
+<!-- The race is drawn by src/race-js.ts and src/race-view-js.ts, put in place of the comment below when this is rendered. -->
+<div style="position:relative;z-index:1"><div class="brand"><span class="dot"></span>Swish</div>
+<h1>The last marble pays.</h1>
+<p class="sub">Everyone watches the same race.<br>No app, no account.</p>
+<div class="url" style="left:0;bottom:0">swish.vibe-research.net/race</div></div>
+<canvas id="c" width="1040" height="1260"></canvas>
+<script>/*RACE*/
+const names = ["Maya", "Sam", "Jo", "Priya", "Leo", "Ana"], race = raceStart(6, 77), c = document.getElementById("c");
+while (race.time < 5.5) race.step();
+raceDraw(c.getContext("2d"), race, names, names.map((n, i) => raceColour(i)), 1040, 1260, race.balls[raceStanding(race)[5]].y - 110);
+</script></body></html>

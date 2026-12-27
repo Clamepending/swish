@@ -851,6 +851,9 @@ export function privacyPage(origin: string): string {
     with the link can see and copy them until you take it down. A random code in your browser marks what's yours. All of it is deleted on March 1 after the year on the card. Counts
     stay: how many browsers opened the front page, changed a card, got the picture, printed it, opened a group's page or a shared card, copied one and tapped a share button, how many groups were made, joined and got
     a third person, how many cards were shared, how many squares were added and marked, and the tag on the address that brought them.</p>
+  <p class="note">A marble race (/race) keeps the names in your browser and in the link, after the #. Browsers don't send that part to us, so we never get them. For a race with a link we keep how many marbles
+    there are, when it starts, the number that decides it, and a check that shows if the names were changed, which we can't turn back into names. All of it is deleted within the hour 30 days after the start. Counts stay: how many browsers opened the front
+    page or a race, raced, raced again, watched one with a link and tapped a share button, how many links were made, and the tag on the address that brought them.</p>
   <p class="note">A dates calendar (/which-days) keeps the title, first names and the days each person can make. Everyone with the link sees them. You can remove yourself, and whoever made it can remove anyone or delete it. A random code in your browser
     marks what's yours. All of it is deleted within the hour 30 days after the last day on the calendar. Counts stay: how many browsers opened the front page, marked days, opened a group's page and tapped a share button, how many calendars were made, joined, got a
     third person and had dates picked, and the tag on the address that brought them.</p>
