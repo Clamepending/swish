@@ -55,14 +55,19 @@ function raceDraw(c, race, names, colours, W, H, top) {
   const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : left.slice(0, 2).concat(left.slice(-6)));
   for (const i of left) { const b = race.balls[i]; if (!on(b.y, 30)) continue; c.fillStyle = colours[i]; c.beginPath(); c.arc(b.x, b.y, R, 0, 7); c.fill(); }
   c.font = "600 13px system-ui, sans-serif"; c.textBaseline = "middle"; c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = "#121214";
-  for (const i of left) {
+  // Names: right of the marble, or left, above or below when something is in the way. Whoever is last goes first. Where there's no room, no name.
+  const boxes = [], hits = (l, r, y, all) => all.some((q) => l < q[1] && q[0] < r && Math.abs(y - q[2]) < q[3]), sides = race.sides = race.sides || [], line = race.time < 0.2 && race.n <= 10;
+  for (const i of left.slice().reverse()) {
     const b = race.balls[i]; if (!named.has(i) || !on(b.y, 30)) continue;
     let t = names[i]; if (t.length > 14) t = t.slice(0, 13) + "\\u2026";
-    // On the start line they're side by side, so the names go above and below by turns.
-    if (race.time < 0.2 && race.n <= 10) { const y = b.y + (left.filter((j) => race.balls[j].x < b.x).length % 2 ? R + 13 : -R - 13); c.textAlign = "center"; c.strokeText(t, b.x, y); c.fillStyle = "#fff"; c.fillText(t, b.x, y); continue; }
-    const w = c.measureText(t).width, right = b.x + R + 5 + w < 356;
-    c.textAlign = right ? "left" : "right"; const x = right ? b.x + R + 5 : b.x - R - 5;
-    c.strokeText(t, x, b.y); c.fillStyle = "#fff"; c.fillText(t, x, b.y);
+    const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(4, Math.min(356 - w, b.x - w / 2)), k === 2 ? b.y - R - 11 : b.y + R + 11];
+    const fits = (k, marbles) => { const [l, y] = spot(k); return l >= 3 && l + w <= 357 && !hits(l - 3, l + w + 3, y, boxes) && !(marbles && left.some((j) => j !== i && l - 2 < race.balls[j].x + R && race.balls[j].x - R < l + w + 2 && Math.abs(race.balls[j].y - y) < R + 7)); };
+    // On the start line they're side by side, so the names go above and below by turns. Later a name stays on its side while it can.
+    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = [true, false].reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
+    if (k === undefined) continue;
+    if (!line) sides[i] = k;
+    const [x, y] = spot(k); boxes.push([x, x + w, y, 15]);
+    c.textAlign = "left"; c.strokeText(t, x, y); c.fillStyle = "#fff"; c.fillText(t, x, y);
   }
   c.restore();
 }

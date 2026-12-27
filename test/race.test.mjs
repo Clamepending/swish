@@ -94,3 +94,27 @@ test("counts", async () => {
     assert.equal((await api("POST", "/api/count", { base: STATS_BASE, ip: ip(), body: { tool: "race", step: "won", ref } })).status, 400);
   });
 });
+
+test("names never print over each other, and the last marble always has its name", () => {
+  const { raceDraw } = new Function(`${RACE_JS}\n${RACE_VIEW_JS}; return { raceDraw };`)();
+  const names = ["Dad", "Mom", "Sis", "Bro", "Grandma", "The dog"], wide = (t, size) => t.length * size * 0.6;
+  let texts = [], over = 0, frames = 0, nameless = 0, shown = 0, wanted = 0;
+  // Enough of a canvas to see where each name goes.
+  const c = new Proxy({ font: "", textAlign: "left" }, { get: (o, k) => (k in o ? o[k] : k === "measureText" ? (t) => ({ width: wide(t, 13) }) : k === "fillText" ? (t, x, y) => { const w = wide(t, 13), l = o.textAlign === "left" ? x : o.textAlign === "right" ? x - w : x - w / 2; texts.push({ t, l, r: l + w, y }); } : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  for (const seed of [401041, 300638, 7, 99]) {
+    const race = js.raceStart(6, seed); let top = js.raceCamera(race, false, 480, null);
+    while (!race.over) {
+      for (let i = 0; i < 4; i++) { race.step(); top = js.raceCamera(race, false, 480, top); }
+      if (race.over || race.time < 0.3) continue;
+      texts = []; raceDraw(c, race, names, names, 360, 480, top); frames++;
+      const last = js.raceStanding(race)[5], b = race.balls[last];
+      if (b.y > top && b.y < top + 480 && !texts.some((x) => x.t === names[last])) nameless++;
+      wanted += race.balls.filter((x) => !x.done && x.y > top && x.y < top + 480).length; shown += texts.length;
+      texts.forEach((a, i) => texts.slice(i + 1).forEach((d) => { if (a.l < d.r && d.l < a.r && Math.abs(a.y - d.y) < 12) over++; }));
+      assert.ok(texts.every((x) => x.l > 0 && x.r < 360), "inside the picture");
+    }
+  }
+  assert.equal(over, 0, `names over each other, in ${frames} pictures`);
+  assert.equal(nameless, 0);
+  assert.ok(shown > wanted * 0.95, `${shown} of ${wanted} names shown`);
+});
