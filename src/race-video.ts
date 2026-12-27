@@ -18,7 +18,8 @@ const FAQ: [string, string][] = [
   ["Can I decide who wins?", "No. Before it records, it runs a few races and keeps the closest one, so there's something to watch. Which name wins plays no part in that. For another result, make another one."],
   ["How long is the video?", "About 20 seconds if the first one wins, about 30 if you wait for the last one. It's recorded as you watch, so making it takes as long."],
   ["What kind of file is it?", "1080 by 1920 with sound, the size for TikTok, Shorts and Reels. MP4 if your browser can make one, otherwise WebM, which YouTube takes too."],
-  ["How many names?", `Up to ${VIDEO_MAX}. With more than 12, only the ones that matter have their name next to them. Emoji work too.`],
+  ["How many names?", `Up to ${VIDEO_MAX}. With more than 12, only the ones that matter have their name next to them.`],
+  ["Can I put flags, emoji or letters on the marbles?", "Yes. Start a line with one, like \u{1F355} Pizza, and it goes on the marble. For letters, write AL=Alabama. Windows doesn't have flags, so there you see the letters of the country."],
   ["Do you get the names or the video?", "No. Your browser makes the video, and it stays on your device until you post it."],
 ];
 
@@ -64,7 +65,8 @@ ${RACE_VIDEO_JS}
 const $ = (id) => document.getElementById(id), canvas = $("v-canvas"), c = canvas.getContext("2d"), SETS = ${JSON.stringify(VIDEO_SETS)}, ADDRESS = "Make yours: ${escapeHtml(new URL(origin).host)}/race/clip";
 let busy = false, url = "", file = null;
 const say = (t) => { if ($("v-say").textContent !== t) $("v-say").textContent = t; };
-const form = () => { const names = raceNames($("v-names").value, ${VIDEO_MAX}), first = $("v-pick").value === "first"; return { names, first, title: $("v-title").value.replace(/\\s+/g, " ").trim() || "Who wins?", colours: names.map((n, i) => raceColour(i)) }; };
+let sprites = {};
+const form = () => { const all = raceNames($("v-names").value, ${VIDEO_MAX}).map(videoFace), names = all.map((f) => f.label), first = $("v-pick").value === "first"; return { names, first, title: $("v-title").value.replace(/\\s+/g, " ").trim() || "Who wins?", colours: names.map((n, i) => raceColour(i)), faces: all.map((f, i) => { const k = f.face + i; return f.face ? sprites[k] = sprites[k] || videoSprite(f, raceColour(i)) : null; }) }; };
 const camera = (race, d, was) => raceCamera(race, d.first, 450, was);
 function preview() { if (busy) return; const d = form(); if (d.names.length < 2) return; const r = raceStart(d.names.length, 1); r.first = d.first; videoDraw(c, r, d, videoTop(r, d.first), 0, -1, ADDRESS); }
 function show(done) { canvas.hidden = done; $("v-video").hidden = $("v-done").hidden = !done; $("v-form").inert = busy; }
@@ -115,11 +117,14 @@ $("v-make").onclick = () => make().catch(() => { busy = false; show(false); say(
 $("v-again").onclick = () => { count("again"); $("v-video").pause(); make().catch(() => { busy = false; show(false); say("That didn't work. Try again."); }); };
 $("v-save").onclick = () => count("saved");
 $("v-share").onclick = async () => { try { await navigator.share({ files: [file] }); count("shared"); } catch (e) {} };
-document.querySelectorAll("[data-set]").forEach((b) => { b.onclick = () => { const s = SETS[b.dataset.set]; $("v-names").value = s[3].split(",").join("\\n"); $("v-title").value = s[$("v-pick").value === "first" ? 1 : 2]; preview(); }; });
+const fill = (k) => { const s = SETS[k]; $("v-names").value = s[3].split(",").join("\\n"); $("v-title").value = s[$("v-pick").value === "first" ? 1 : 2]; preview(); };
+document.querySelectorAll("[data-set]").forEach((b) => { b.onclick = () => fill(b.dataset.set); });
 $("v-pick").addEventListener("input", () => { $("v-title").value = videoTitle(SETS, $("v-title").value, $("v-pick").value === "first"); });
 ["v-names", "v-title", "v-pick"].forEach((id) => $(id).addEventListener("input", preview));
 try { const was = JSON.parse(localStorage.getItem("swish_racevideo") || "null"); if (was) { $("v-names").value = was[0]; $("v-title").value = was[1]; $("v-pick").value = was[2]; } } catch (e) {}
-preview(); count("home");
+// A link can open with a set filled in: /race/video?set=countries
+const want = new URLSearchParams(location.search).get("set"); if (want && Object.prototype.hasOwnProperty.call(SETS, want)) fill(want); else preview();
+count("home");
 })();
 </script>
 </main></body></html>`;

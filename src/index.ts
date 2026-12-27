@@ -506,8 +506,8 @@ const worker = {
         // /race/tv is the short address shown on streams.
         if (url.pathname === "/race/tv") return new Response(null, { status: 302, headers: { location: "/race?ref=stream", "cache-control": "no-store" } });
         if (url.pathname === "/race/twitch") return new Response(raceTwitchPage(origin), { headers: planHeaders });
-        // /race/clip is the short address in the videos people post.
-        if (url.pathname === "/race/clip") return new Response(null, { status: 302, headers: { location: "/race/video?ref=clip", "cache-control": "no-store" } });
+        // /race/clip is the short address in the videos people post, /race/names the one in our own Shorts.
+        if (url.pathname === "/race/clip" || url.pathname === "/race/names") return new Response(null, { status: 302, headers: { location: `/race/video?ref=${url.pathname === "/race/clip" ? "clip" : "short"}`, "cache-control": "no-store" } });
         if (url.pathname === "/race/video") return new Response(raceVideoPage(origin), { headers: raceVideoHeaders });
         if (url.pathname === "/race/live") return new Response(raceLivePage(origin), { headers: raceLiveHeaders });
         const race = url.pathname.match(/^\/race(?:\/([^/]{1,60}))?\/?$/);

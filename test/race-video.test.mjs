@@ -6,11 +6,11 @@ import { RACE_VIEW_JS } from "../src/race-view-js.ts";
 import { RACE_VIDEO_JS, VIDEO_MAX, VIDEO_SETS, VIDEO_TITLE_MAX } from "../src/race-video-js.ts";
 
 // /race/video: type names, get an upright video of their race to post.
-const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, raceColour };`)();
+const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, videoFace, raceColour };`)();
 const page = async (path) => { const r = await fetch(BASE + path, { headers: { accept: "text/html" }, redirect: "manual" }); return { status: r.status, headers: r.headers, body: await r.text() }; };
 
 test("the ready-made sets: the right number, no name twice, all fit", () => {
-  assert.deepEqual(Object.entries(VIDEO_SETS).map(([k, s]) => [k, s[3].split(",").length]), [["names", 8], ["states", 50], ["months", 12], ["letters", 26], ["signs", 12]]);
+  assert.deepEqual(Object.entries(VIDEO_SETS).map(([k, s]) => [k, s[3].split(",").length]), [["names", 8], ["countries", 32], ["food", 12], ["animals", 12], ["states", 50], ["months", 12], ["letters", 26], ["signs", 12]]);
   for (const [, title, other, names] of Object.values(VIDEO_SETS)) { const l = names.split(","); assert.equal(new Set(l).size, l.length); assert.deepEqual(js.raceNames(names, VIDEO_MAX), l); assert.ok(title.length <= VIDEO_TITLE_MAX && other.length <= VIDEO_TITLE_MAX); }
 });
 
@@ -56,6 +56,26 @@ test("every marble is below the headline at the start", () => {
   for (const n of [2, 8, 12, 50, 100]) for (const first of [true, false]) { const r = js.raceStart(n, 3), top = js.videoTop(r, first) - 128; for (const b of r.balls) { const y = (b.y - top) * 3; assert.ok(y - 30 > 470 && y < 1900, `${n} ${first}: ${y}`); } }
 });
 
+test("a flag or an emoji goes on the marble, the rest is the name", () => {
+  const f = (t) => { const x = js.videoFace(t); return [x.face, x.label, !!x.flag]; };
+  assert.deepEqual(f("🇧🇷 Brazil"), ["🇧🇷", "Brazil", true]); assert.deepEqual(f("🍕Pizza"), ["🍕", "Pizza", false]); assert.deepEqual(f("♈ Aries"), ["♈", "Aries", false]);
+  assert.deepEqual(f("👨‍👩‍👧 Us"), ["👨‍👩‍👧", "Us", false]); assert.deepEqual(f("👍🏽 Jo"), ["👍🏽", "Jo", false]); assert.deepEqual(f("❤️"), ["❤️", "❤️", false]);
+  assert.deepEqual(f("AL=Alabama"), ["AL", "Alabama", false]); assert.deepEqual(f("a longer=one"), ["", "a longer=one", false]);
+  for (const t of ["A", "Jo", "10"]) assert.deepEqual(f(t), [t, t, false], "short enough for the marble");
+  for (const t of ["Emma", "7 Eleven", "# one", "Zoë 🍕"]) assert.deepEqual(f(t), ["", t, false]);
+  for (const k of ["countries", "states", "months", "food", "animals", "signs"]) for (const n of VIDEO_SETS[k][3].split(",")) { const x = js.videoFace(n); assert.ok(x.face && /^[A-Z]/.test(x.label), n); }
+});
+
+test("no name covers a marble at the start of a video", () => {
+  for (const [k, set] of Object.entries(VIDEO_SETS)) {
+    const f = js.raceNames(set[3], VIDEO_MAX).map(js.videoFace), n = f.length, r = js.raceStart(n, 5), said = [];
+    const c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: t.length * 9.5 }) : p === "createLinearGradient" ? () => ({ addColorStop() {} }) : p === "fillText" ? (t, x, y) => said.push([t, x, y]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
+    js.videoDraw(c, r, { names: f.map((x) => x.label), colours: f.map(() => "#fff"), first: true, title: set[1] }, js.videoTop(r, true), 0, -1, "x");
+    const names = said.filter(([t]) => f.some((x) => x.label === t)); assert.ok(n > 12 ? names.length === 0 : names.length >= 5, `${k}: ${names.length} names`);
+    for (const [t, x, y] of names) for (const b of r.balls) assert.ok(Math.abs(b.y - y) >= r.R + 8 || b.x + r.R <= x || b.x - r.R >= x + t.length * 9.5, `${k}: ${t} covers a marble`);
+  }
+});
+
 test("sound: hits are heard, but not a marble that only falls", () => {
   const r = js.raceStart(6, 3); let hits = 0, steps = 0; js.videoHits(r); while (!r.over) { r.step(); steps++; const h = js.videoHits(r); assert.ok(h >= 0 && h <= 1); if (h) hits++; }
   assert.ok(hits > 40 && hits < steps / 3, `${hits} of ${steps}`);
@@ -71,6 +91,7 @@ test("the page, the short address in the videos, the map and the privacy page", 
   const p = await page("/race/video"); assert.equal(p.status, 200); assert.ok(!/\u2014/.test(p.body), "no em dash");
   assert.match(p.headers.get("content-security-policy"), /media-src blob:/); assert.doesNotMatch((await page("/race")).headers.get("content-security-policy"), /media-src/);
   const clip = await page("/race/clip"); assert.deepEqual([clip.status, clip.headers.get("location")], [302, "/race/video?ref=clip"]);
+  const ours = await page("/race/names"); assert.deepEqual([ours.status, ours.headers.get("location")], [302, "/race/video?ref=short"]);
   for (const path of ["/sitemap.xml", "/privacy", "/race", "/race/twitch"]) assert.ok((await page(path)).body.includes("/race/video"), path);
 });
 
