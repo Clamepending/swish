@@ -6,7 +6,7 @@ import { RACE_VIEW_JS } from "../src/race-view-js.ts";
 import { RACE_VIDEO_JS, VIDEO_MAX, VIDEO_SETS, VIDEO_TITLE_MAX } from "../src/race-video-js.ts";
 
 // /race/video: type names, get an upright video of their race to post.
-const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, videoFace, raceColour };`)();
+const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceCamera, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, videoFace, raceColour };`)();
 const page = async (path) => { const r = await fetch(BASE + path, { headers: { accept: "text/html" }, redirect: "manual" }); return { status: r.status, headers: r.headers, body: await r.text() }; };
 
 test("the ready-made sets: the right number, no name twice, all fit", () => {
@@ -66,14 +66,50 @@ test("a flag or an emoji goes on the marble, the rest is the name", () => {
   for (const k of ["countries", "states", "months", "food", "animals", "signs"]) for (const n of VIDEO_SETS[k][3].split(",")) { const x = js.videoFace(n); assert.ok(x.face && /^[A-Z]/.test(x.label), n); }
 });
 
-test("no name covers a marble at the start of a video", () => {
-  for (const [k, set] of Object.entries(VIDEO_SETS)) {
-    const f = js.raceNames(set[3], VIDEO_MAX).map(js.videoFace), n = f.length, r = js.raceStart(n, 5), said = [];
-    const c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: t.length * 9.5 }) : p === "createLinearGradient" ? () => ({ addColorStop() {} }) : p === "fillText" ? (t, x, y) => said.push([t, x, y]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
-    js.videoDraw(c, r, { names: f.map((x) => x.label), colours: f.map(() => "#fff"), first: true, title: set[1] }, js.videoTop(r, true), 0, -1, "x");
-    const names = said.filter(([t]) => f.some((x) => x.label === t)); assert.ok(n > 12 ? names.length === 0 : names.length >= 5, `${k}: ${names.length} names`);
-    for (const [t, x, y] of names) for (const b of r.balls) assert.ok(Math.abs(b.y - y) >= r.R + 8 || b.x + r.R <= x || b.x - r.R >= x + t.length * 9.5, `${k}: ${t} covers a marble`);
+// What videoDraw writes and draws: names as [text, left, y, width, font size], lines to the names, all in the race's own units.
+function drawn(names, seed, first, before = 0) {
+  const f = js.raceNames(names, VIDEO_MAX).map(js.videoFace), r = js.raceStart(f.length, seed), said = [], lines = []; let at, top = js.videoTop(r, first);
+  while (r.time < before) { r.step(); top = js.raceCamera(r, first, 450, top); }
+  const px = (o) => Number(/(\d+)px/.exec(o.font)[1]);
+  const c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: [...t].length * px(o) * 0.6 }) : p === "createLinearGradient" ? () => ({ addColorStop() {} }) : p === "fillText" ? (t, x, y) => said.push([t, x, y, [...t].length * px(o) * 0.6, px(o)]) : p === "moveTo" ? (x, y) => { at = [x, y]; } : p === "lineTo" ? (x, y) => lines.push([...at, x, y]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
+  js.videoDraw(c, r, { names: f.map((x) => x.label), colours: f.map(() => "#fff"), first, title: "x" }, top, before ? 1.4 + before : 0, -1, "address");
+  const short = (t) => t.length > 14 ? t.slice(0, 13) + "\u2026" : t;
+  return { r, top, labels: f.map((x) => short(x.label)), names: said.filter((q) => q[4] < 20 && f.some((x) => short(x.label) === q[0])), lines };
+}
+const crosses = ([x1, y1, x2, y2], l, r, t, b) => { for (let i = 0; i <= 60; i++) { const x = x1 + (x2 - x1) * i / 60, y = y1 + (y2 - y1) * i / 60; if (x > l && x < r && y > t && y < b) return true; } return false; };
+
+test("at the start of a video every marble has its whole name, clear of everything else and of the edges", () => {
+  const long = ["Alexander the 1", "Bartholomew", "Christopherson", "Wolfgang", "Maximilian", "Konstantinos", "Evangeline", "Guadalupe Maria", "Montgomery", "Seraphina Rose", "Thaddeus", "Wilhelmina"];
+  const lists = Object.values(VIDEO_SETS).map((s) => s[3]).filter((l) => l.split(",").length <= 12).concat([2, 3, 7, 9, 10, 11, 12].map((n) => long.slice(0, n).join(",")));
+  for (const list of lists) for (const seed of [1, 5, 2074, 4024, 5089, 7058]) for (const first of [true, false]) {
+    const { r, top, labels, names, lines } = drawn(list, seed, first), what = `${list.slice(0, 20)} ${labels.length} ${seed}`;
+    assert.deepEqual(names.map((q) => q[0]).sort(), labels.slice().sort(), what);
+    for (const [t, x, y, w, size] of names) {
+      const h = size * 0.5, box = [x, x + w, y - h, y + h]; assert.ok(size >= 11, `${what}: ${t} is ${size}`);
+      assert.ok(x >= 14 && x + w <= 346, `${what}: ${t} is at the edge`); assert.ok((y - h - top + 128) * 3 > 470, `${what}: ${t} is under the headline`); assert.ok((y + h - top + 128) * 3 < 1180, `${what}: ${t} is under the countdown`);
+      for (const b of r.balls) assert.ok(b.x + r.R <= x || b.x - r.R >= x + w || Math.abs(b.y - y) >= r.R + h, `${what}: ${t} covers a marble`);
+      for (const q of names) if (q[0] !== t) assert.ok(q[1] >= x + w || q[1] + q[3] <= x || Math.abs(q[2] - y) >= h + q[4] / 2, `${what}: ${t} over ${q[0]}`);
+    }
+    // A name is next to its marble or has a line to it, and no line runs through a name.
+    names.forEach(([t, x, y, w, size]) => { const b = r.balls[labels.indexOf(t)], line = lines.find((l) => Math.abs(l[0] - b.x) < 0.01 && Math.abs(l[2] - b.x) < 0.01 && Math.min(Math.abs(l[1] - y), Math.abs(l[3] - y)) < size); assert.ok(line || Math.abs(b.y - y) < r.R + size + 8, `${what}: ${t} is far from its marble`); });
+    for (const l of lines.filter((q) => q[0] === q[2] && r.balls.some((b) => b.x === q[0]))) for (const [t, x, y, w, size] of names) assert.ok(!crosses(l, x, x + w, y - size * 0.4, y + size * 0.4), `${what}: a line through ${t}`);
   }
+});
+
+test("every name is still there when the marbles start to fall", () => {
+  for (const k of ["food", "animals", "months", "signs", "names"]) for (const seed of [5, 2074, 4024, 5089, 7058]) { const { labels, names } = drawn(VIDEO_SETS[k][3], seed, true, 0.25); assert.deepEqual(names.map((q) => q[0]).sort(), labels.slice().sort(), `${k} ${seed}`); }
+});
+
+test("more than 12 marbles start without names", () => { for (const k of ["countries", "states"]) assert.equal(drawn(VIDEO_SETS[k][3], 5, true).names.length, 0); });
+
+test("during a video names stay off the edges, and off the bars and ramps while there's room", () => {
+  let all = 0, over = 0, marbles = 0;
+  for (const k of ["food", "animals", "states"]) for (const seed of [3030, 4024]) for (let t = 1; t < 13; t += 0.5) {
+    const { r, names } = drawn(VIDEO_SETS[k][3], seed, true, t), bars = r.course.walls.concat(r.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half]));
+    for (const [n, x, y, w, size] of names) { all++; assert.ok(x >= 13.9 && x + w <= 346.1, `${k} ${seed} ${t}: ${n} is at the edge`); if (bars.some((b) => crosses(b, x, x + w, y - size / 2, y + size / 2))) over++; marbles += r.balls.filter((b) => !b.done && b.x + r.R > x && b.x - r.R < x + w && Math.abs(b.y - y) < r.R + size * 0.4).length; }
+  }
+  assert.equal(marbles, 0, "a name covers a marble");
+  assert.ok(all > 300 && over / all < 0.05, `${over} of ${all} names are over a bar or ramp`);
 });
 
 test("sound: hits are heard, but not a marble that only falls", () => {
