@@ -4,14 +4,32 @@ export const VIDEO_MAX = 100, VIDEO_TITLE_MAX = 40;
 // Button, headline if the first one wins, headline if the last one loses, names. "names" is what the page starts with.
 export const VIDEO_SETS: Record<string, [string, string, string, string]> = {
   names: ["First names", "Which name wins?", "Which name comes last?", "Emma,Liam,Olivia,Noah,Mia,Leo,Ava,Theo"],
+  countries: ["Countries", "Which country wins?", "Which country comes last?", "🇦🇷 Argentina,🇦🇺 Australia,🇧🇷 Brazil,🇨🇦 Canada,🇨🇱 Chile,🇨🇴 Colombia,🇪🇬 Egypt,🇫🇷 France,🇩🇪 Germany,🇬🇭 Ghana,🇬🇷 Greece,🇮🇳 India,🇮🇩 Indonesia,🇮🇪 Ireland,🇮🇹 Italy,🇯🇵 Japan,🇰🇪 Kenya,🇲🇽 Mexico,🇲🇦 Morocco,🇳🇱 Netherlands,🇳🇬 Nigeria,🇳🇴 Norway,🇵🇰 Pakistan,🇵🇭 Philippines,🇵🇱 Poland,🇵🇹 Portugal,🇿🇦 South Africa,🇰🇷 South Korea,🇪🇸 Spain,🇹🇷 Turkey,🇬🇧 UK,🇺🇸 USA"],
+  food: ["Food", "Which food wins?", "Which food comes last?", "🍕 Pizza,🍔 Burger,🌮 Taco,🍣 Sushi,🍟 Fries,🍩 Donut,🍦 Ice cream,🥞 Pancakes,🍜 Ramen,🥑 Avocado,🍪 Cookie,🍓 Strawberry"],
+  animals: ["Animals", "Which animal wins?", "Which animal comes last?", "🐶 Dog,🐱 Cat,🐼 Panda,🦊 Fox,🐸 Frog,🐧 Penguin,🦁 Lion,🐢 Turtle,🦄 Unicorn,🐙 Octopus,🦈 Shark,🐝 Bee"],
   states: ["US states", "Which state wins?", "Which state comes last?", "Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming"],
   months: ["Birth months", "Which birth month wins?", "Which birth month is last?", "January,February,March,April,May,June,July,August,September,October,November,December"],
   letters: ["A to Z", "Does your letter win?", "Is your letter last?", "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z"],
-  signs: ["Star signs", "Which star sign wins?", "Which star sign comes last?", "Aries,Taurus,Gemini,Cancer,Leo,Virgo,Libra,Scorpio,Sagittarius,Capricorn,Aquarius,Pisces"],
+  signs: ["Star signs", "Which star sign wins?", "Which star sign comes last?", "♈ Aries,♉ Taurus,♊ Gemini,♋ Cancer,♌ Leo,♍ Virgo,♎ Libra,♏ Scorpio,♐ Sagittarius,♑ Capricorn,♒ Aquarius,♓ Pisces"],
 };
 export const RACE_VIDEO_JS = `const VIDEO_IN = 1.4, VIDEO_OUT = 2.8;
 // The race is over for the video when it's clear who is picked: the first one and two behind it, or everybody.
 function videoDone(race, first) { return first ? race.order.length >= Math.min(3, race.n) : race.over; }
+// "\u{1F1E7}\u{1F1F7} Brazil" becomes a marble with the flag on it and the name Brazil. An emoji on its own keeps itself as the name.
+function videoFace(name) {
+  const m = /^(\\p{RI}\\p{RI}|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{EMod}|\\u200D\\p{Extended_Pictographic})*)\\s*(.*)$/u.exec(name); if (!m) return { face: "", label: name };
+  return { face: m[1], label: m[2] || m[1], flag: /^\\p{RI}/u.test(m[1]) };
+}
+// The picture for a marble: a flag fills it, any other emoji sits on the marble's own colour.
+function videoSprite(f, colour) {
+  if (!f.face) return null;
+  const k = document.createElement("canvas"), Z = 348, g = k.getContext("2d"); k.width = k.height = Z;
+  g.beginPath(); g.arc(Z / 2, Z / 2, Z / 2, 0, 7); g.clip(); g.fillStyle = f.flag ? "#fff" : colour; g.fillRect(0, 0, Z, Z); g.fillStyle = "#121214"; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  // Measured, because every system draws its emoji at another height and width.
+  const at = (px) => { g.font = px + "px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif"; const q = g.measureText(f.face); return { w: q.width, up: q.actualBoundingBoxAscent, down: q.actualBoundingBoxDescent }; };
+  const q = at(200), high = Math.max(1, q.up + q.down), px = 200 * (f.flag ? Math.max(Z * 1.12 / high, Z * 1.02 / q.w) : Math.min(Z * 0.7 / high, Z * 0.7 / q.w)), r = at(px); g.fillText(f.face, Z / 2, Z / 2 + (r.up - r.down) / 2);
+  return k;
+}
 // How long it takes and how close it is: the seconds between the one who is picked and the next, less for every change of who that is near the end.
 function videoLook(n, seed, first) {
   const race = raceStart(n, seed), lead = []; let was = -1;
@@ -38,10 +56,10 @@ function videoLines(text, wide) {
 function videoDraw(c, race, d, top, t, end, address) {
   const W = 1080, H = 1920, font = (w, px) => { c.font = w + " " + px + "px system-ui, sans-serif"; }, s = raceStanding(race), who = s[d.first ? 0 : s.length - 1];
   const say = (text, y, w, px, colour, room) => { font(w, px); const l = c.measureText(text).width; if (l > room) font(w, px * room / l); c.fillStyle = colour; c.fillText(text, W / 2, y); };
-  race.big = true; race.quiet = t < VIDEO_IN && race.n > 12; raceDraw(c, race, d.names, d.colours, W, H, top - 128);
+  race.big = true; race.faces = d.faces; race.quiet = t < VIDEO_IN && race.n > 12; raceDraw(c, race, d.names, d.colours, W, H, top - 128);
   c.save(); c.textAlign = "center"; c.textBaseline = "middle";
   if (end >= 0.35) {
-    raceEnd(c, d.names[who], d.first ? "wins!" : "is last!", d.colours[who], W, 1500); c.fillStyle = "rgba(18, 18, 20, .82)"; c.fillRect(0, 1500, W, 420);
+    raceEnd(c, d.names[who], d.first ? "wins!" : "is last!", d.colours[who], W, 1500, d.faces && d.faces[who]); c.fillStyle = "rgba(18, 18, 20, .82)"; c.fillRect(0, 1500, W, 420);
   } else {
     const g = c.createLinearGradient(0, 380, 0, 470); g.addColorStop(0, "#121214"); g.addColorStop(1, "rgba(18, 18, 20, 0)"); c.fillStyle = "#121214"; c.fillRect(0, 0, W, 381); c.fillStyle = g; c.fillRect(0, 380, W, 90);
   }
