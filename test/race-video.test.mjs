@@ -72,7 +72,7 @@ function drawn(names, seed, first, before = 0) {
   while (r.time < before) { r.step(); top = js.raceCamera(r, first, 450, top); }
   const px = (o) => Number(/(\d+)px/.exec(o.font)[1]);
   const c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: [...t].length * px(o) * 0.6 }) : p === "createLinearGradient" ? () => ({ addColorStop() {} }) : p === "fillText" ? (t, x, y) => said.push([t, x, y, [...t].length * px(o) * 0.6, px(o)]) : p === "moveTo" ? (x, y) => { at = [x, y]; } : p === "lineTo" ? (x, y) => lines.push([...at, x, y]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
-  js.videoDraw(c, r, { names: f.map((x) => x.label), colours: f.map(() => "#fff"), first, title: "x" }, top, before ? 1.4 + before : 0, -1, "address");
+  js.videoDraw(c, r, { names: f.map((x) => x.label), colours: f.map(() => "#fff"), faces: f.map((x) => x.face ? { bare: x.bare } : null), first, title: "x" }, top, before ? 1.4 + before : 0, -1, "address");
   const short = (t) => t.length > 14 ? t.slice(0, 13) + "\u2026" : t;
   return { r, top, labels: f.map((x) => short(x.label)), names: said.filter((q) => q[4] < 20 && f.some((x) => short(x.label) === q[0])), lines };
 }
@@ -100,7 +100,12 @@ test("every name is still there when the marbles start to fall", () => {
   for (const k of ["food", "animals", "months", "signs", "names"]) for (const seed of [5, 2074, 4024, 5089, 7058]) { const { labels, names } = drawn(VIDEO_SETS[k][3], seed, true, 0.25); assert.deepEqual(names.map((q) => q[0]).sort(), labels.slice().sort(), `${k} ${seed}`); }
 });
 
-test("more than 12 marbles start without names", () => { for (const k of ["countries", "states"]) assert.equal(drawn(VIDEO_SETS[k][3], 5, true).names.length, 0); for (const q of drawn(VIDEO_SETS.letters[3], 6065, true, 0.2).names) assert.equal(q[4], 17, "and get them in the usual size"); });
+test("more than 12 marbles start without names", () => { for (const k of ["countries", "states"]) assert.equal(drawn(VIDEO_SETS[k][3], 5, true).names.length, 0); for (const q of drawn(VIDEO_SETS.countries[3], 1004, true, 0.2).names) assert.equal(q[4], 17, "and get them in the usual size"); });
+
+test("a marble that shows its whole name gets no second one next to it", () => {
+  for (const list of [VIDEO_SETS.letters[3], "A,B,C,D", "Jo,Al,\u{1F355}"]) for (const t of [0, 0.1, 0.4, 1.1, 3, 6, 9, 12]) assert.deepEqual(drawn(list, 6065, true, t).names, [], `${list.slice(0, 9)} at ${t}`);
+  assert.deepEqual(drawn("A,Emma,AL=Alabama,\u{1F355} Pizza", 5, true).names.map((q) => q[0]).sort(), ["Alabama", "Emma", "Pizza"], "the others keep theirs");
+});
 
 test("during a video names stay off the edges, and off the bars and ramps while there's room", () => {
   let all = 0, over = 0, marbles = 0, bumpers = 0;
