@@ -91,7 +91,7 @@ function raceDraw(c, race, names, colours, W, H, top) {
   c.font = (race.big ? "700 " : "600 ") + F + "px system-ui, sans-serif"; c.textBaseline = "middle"; c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = "#121214";
   // Names: right of the marble, or left, above or below when something is in the way. Whoever is about to be picked goes first (race.first: the one in front). Where there's no room, no name.
   const cut = (t) => t.length > 14 ? t.slice(0, 13) + "\\u2026" : t, bold = (px) => { c.font = "700 " + px + "px system-ui, sans-serif"; };
-  if (race.big && !race.quiet && race.time < 0.3) {
+  if (race.big && race.n <= 12 && race.time < 0.3) {
     // Worked out once. The names fall with the marbles for a moment.
     if (race.lineup === undefined) race.lineup = raceLineup(race.balls, R, (i, px) => { bold(px); return c.measureText(cut(names[i])).width; }, top + 158, top + 392);
     if (race.lineup && !race.lineup.from) race.lineup.from = race.balls.map((b) => b.y);
@@ -103,9 +103,9 @@ function raceDraw(c, race, names, colours, W, H, top) {
     }
     bold(F);
   }
-  // In a video: whether a bar or a ramp runs through this box. The names look for room beside them, or marbles seem to go through.
-  const edge = race.big ? 14 : 4, bars = race.big ? course.walls.concat(race.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half])) : [];
-  const barred = (l, r, t, b) => bars.some(([x1, y1, x2, y2]) => {
+  // In a video: whether a bar, a ramp or a bumper is in this box. The names look for room beside them, or marbles seem to go through.
+  const edge = race.big ? 15 : 4, bars = race.big ? course.walls.concat(race.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half])) : [];
+  const barred = (l, r, t, b) => course.pegs.some((p) => { if (p[2] < 12) return false; const x = p[0] - Math.max(l, Math.min(r, p[0])), y = p[1] - Math.max(t, Math.min(b, p[1])); return x * x + y * y < p[2] * p[2]; }) || bars.some(([x1, y1, x2, y2]) => {
     if (Math.max(y1, y2) < t || Math.min(y1, y2) > b) return false;
     let from = 0, to = 1; for (const [a, d, lo, hi] of [[x1, x2 - x1, l, r], [y1, y2 - y1, t, b]]) { if (!d) { if (a < lo || a > hi) return false; continue; } const p = (lo - a) / d, q = (hi - a) / d; from = Math.max(from, Math.min(p, q)); to = Math.min(to, Math.max(p, q)); }
     return from <= to;

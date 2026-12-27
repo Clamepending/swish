@@ -100,16 +100,16 @@ test("every name is still there when the marbles start to fall", () => {
   for (const k of ["food", "animals", "months", "signs", "names"]) for (const seed of [5, 2074, 4024, 5089, 7058]) { const { labels, names } = drawn(VIDEO_SETS[k][3], seed, true, 0.25); assert.deepEqual(names.map((q) => q[0]).sort(), labels.slice().sort(), `${k} ${seed}`); }
 });
 
-test("more than 12 marbles start without names", () => { for (const k of ["countries", "states"]) assert.equal(drawn(VIDEO_SETS[k][3], 5, true).names.length, 0); });
+test("more than 12 marbles start without names", () => { for (const k of ["countries", "states"]) assert.equal(drawn(VIDEO_SETS[k][3], 5, true).names.length, 0); for (const q of drawn(VIDEO_SETS.letters[3], 6065, true, 0.2).names) assert.equal(q[4], 17, "and get them in the usual size"); });
 
 test("during a video names stay off the edges, and off the bars and ramps while there's room", () => {
-  let all = 0, over = 0, marbles = 0;
-  for (const k of ["food", "animals", "states"]) for (const seed of [3030, 4024]) for (let t = 1; t < 13; t += 0.5) {
+  let all = 0, over = 0, marbles = 0, bumpers = 0;
+  for (const [k, seed] of [["food", 2074], ["animals", 4024], ["states", 3030], ["months", 5089], ["signs", 7058]]) for (let t = 1; t < 13; t += 0.4) {
     const { r, names } = drawn(VIDEO_SETS[k][3], seed, true, t), bars = r.course.walls.concat(r.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half]));
-    for (const [n, x, y, w, size] of names) { all++; assert.ok(x >= 13.9 && x + w <= 346.1, `${k} ${seed} ${t}: ${n} is at the edge`); if (bars.some((b) => crosses(b, x, x + w, y - size / 2, y + size / 2))) over++; marbles += r.balls.filter((b) => !b.done && b.x + r.R > x && b.x - r.R < x + w && Math.abs(b.y - y) < r.R + size * 0.4).length; }
+    for (const [n, x, y, w, size] of names) { all++; assert.ok(x >= 13.9 && x + w <= 346.1, `${k} ${seed} ${t}: ${n} is at the edge`); if (bars.some((b) => crosses(b, x, x + w, y - size / 2, y + size / 2))) over++; if (r.course.pegs.some((p) => p[2] >= 12 && Math.hypot(p[0] - Math.max(x, Math.min(x + w, p[0])), p[1] - Math.max(y - 7, Math.min(y + 7, p[1]))) < p[2])) bumpers++; marbles += r.balls.filter((b) => !b.done && b.x + r.R > x && b.x - r.R < x + w && Math.abs(b.y - y) < r.R + size * 0.4).length; }
   }
   assert.equal(marbles, 0, "a name covers a marble");
-  assert.ok(all > 300 && over / all < 0.05, `${over} of ${all} names are over a bar or ramp`);
+  assert.ok(all > 300 && over / all < 0.05, `${over} of ${all} names are over a bar or ramp`); assert.ok(bumpers / all < 0.05, `${bumpers} of ${all} names are over a bumper`);
 });
 
 test("sound: hits are heard, but not a marble that only falls", () => {
