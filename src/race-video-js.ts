@@ -69,7 +69,7 @@ function videoDraw(c, race, d, top, t, end, address) {
     font(800, 88); const lines = videoLines(d.title, (x) => c.measureText(x).width / 960);
     lines.forEach((l, i) => say(l, lines.length > 1 ? 112 + i * 88 : 152, 800, lines.length > 1 ? 80 : 88, "#fff", 960));
     say(t < VIDEO_IN ? "Pick one!" : (d.first ? "In front: " : "Last: ") + d.names[who], 278, 700, 60, "#ffc933", 960);
-    if (t < VIDEO_IN) say(String(Math.max(1, Math.ceil(3 - t / VIDEO_IN * 3))), 1050, 800, 300, "#fff", 960);
+    if (t < VIDEO_IN) say(String(Math.max(1, Math.ceil(3 - t / VIDEO_IN * 3))), race.n > 12 ? 1050 : 1310, 800, 300, "#fff", 960);
   }
   say(address, end >= 0.35 ? 1265 : 356, 600, end >= 0.35 ? 44 : 36, end >= 0.35 ? "#fff" : "#c8c8d0", 960);
   c.restore();

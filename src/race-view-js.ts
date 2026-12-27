@@ -42,6 +42,38 @@ function raceCamera(race, first, high, was) {
   to = Math.max(-70, to);
   return was === null ? to : was + (to - was) * 0.07;
 }
+// The start of a video: every marble gets its whole name, beside it or above or below it with a line, clear of the edges and of each other.
+// wide(i, F): how wide name i is at size F. roof and ground: names stay between them. The biggest size that fits is used. null: no way to do it.
+function raceLineup(balls, R, wide, roof, ground) {
+  for (const F of [17, 15, 13, 11]) for (let deep = 1; deep <= 6; deep++) {
+    const T = F + 3, meets = (a, b, c, d) => a < d && c < b;
+    const all = balls.map((b, i) => {
+      const w = wide(i, F), out = [], keep = (l) => Math.max(14, Math.min(346 - w, l));
+      const add = (x, y, from, to) => {
+        const p = { i, x, y, w, l: x - 3, r: x + w + 3, t: y - T / 2, b: y + T / 2, at: b.x, from, to };
+        if (x < 14 || x + w > 346 || p.t < roof || p.b > ground) return;
+        for (const q of balls) { if (meets(p.l, p.r, q.x - R, q.x + R) && meets(p.t, p.b, q.y - R, q.y + R)) return; if (q !== b && from < to && Math.abs(q.x - b.x) < R + 2 && meets(from, to, q.y - R, q.y + R)) return; }
+        out.push(p);
+      };
+      add(b.x + R + 4, b.y, 0, 0); add(b.x - R - 4 - w, b.y, 0, 0);
+      for (let k = 0; k < deep; k++) for (const l of new Set([keep(b.x - w / 2), keep(b.x - 7), keep(b.x + 7 - w)])) for (const way of [1, -1]) {
+        const y = b.y + way * (R + 3 + T / 2 + k * T); add(l, y, way > 0 ? b.y + R : y + T / 2, way > 0 ? y - T / 2 : b.y - R);
+      }
+      return out;
+    });
+    const cut = (p, q) => p.from < p.to && p.at > q.l && p.at < q.r && meets(p.from, p.to, q.t, q.b);
+    const fine = (p, q) => !(meets(p.l, p.r, q.l, q.r) && meets(p.t + 0.1, p.b, q.t + 0.1, q.b)) && !cut(p, q) && !cut(q, p) && !(Math.abs(p.at - q.at) < 5 && p.from < p.to && q.from < q.to && meets(p.from, p.to, q.from, q.to));
+    // Whoever has the fewest places left goes next.
+    let turns = 0; const put = (left) => {
+      if (!left.length) return []; if (++turns > 400) return null;
+      const next = left.reduce((a, b) => b.length < a.length ? b : a);
+      for (const p of next) { const rest = left.filter((l) => l !== next).map((l) => l.filter((q) => fine(p, q))); if (rest.some((l) => !l.length)) continue; const more = put(rest); if (more) return [p].concat(more); }
+      return null;
+    };
+    const got = all.every((l) => l.length) && put(all); if (got) return { F, names: got };
+  }
+  return null;
+}
 function raceDraw(c, race, names, colours, W, H, top) {
   const k = W / 360, high = H / k, R = race.R, course = race.course, on = (y, r) => y > top - r && y < top + high + r;
   c.save(); c.fillStyle = "#121214"; c.fillRect(0, 0, W, H); c.scale(k, k); c.translate(0, -top); c.lineCap = "round";
@@ -58,15 +90,35 @@ function raceDraw(c, race, names, colours, W, H, top) {
   const F = race.big ? 17 : 13, gap = race.big ? 14 : 11, tall = race.big ? 20 : 15;
   c.font = (race.big ? "700 " : "600 ") + F + "px system-ui, sans-serif"; c.textBaseline = "middle"; c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = "#121214";
   // Names: right of the marble, or left, above or below when something is in the way. Whoever is about to be picked goes first (race.first: the one in front). Where there's no room, no name.
+  const cut = (t) => t.length > 14 ? t.slice(0, 13) + "\\u2026" : t, bold = (px) => { c.font = "700 " + px + "px system-ui, sans-serif"; };
+  if (race.big && race.n <= 12 && race.time < 0.3) {
+    // Worked out once. The names fall with the marbles for a moment.
+    if (race.lineup === undefined) race.lineup = raceLineup(race.balls, R, (i, px) => { bold(px); return c.measureText(cut(names[i])).width; }, top + 158, top + 392);
+    if (race.lineup && !race.lineup.from) race.lineup.from = race.balls.map((b) => b.y);
+    if (race.lineup) {
+      const all = race.lineup.names, down = race.balls.reduce((sum, b, i) => sum + b.y - race.lineup.from[i], 0) / race.n; c.translate(0, down); c.textAlign = "left";
+      c.lineWidth = 2; c.globalAlpha = 0.75; for (const p of all) if (p.from < p.to) { c.strokeStyle = colours[p.i]; c.beginPath(); c.moveTo(race.balls[p.i].x, p.from); c.lineTo(race.balls[p.i].x, p.to); c.stroke(); }
+      c.globalAlpha = 1; c.lineWidth = 4; c.strokeStyle = "#121214"; c.fillStyle = "#fff"; bold(race.lineup.F); for (const p of all) { c.strokeText(cut(names[p.i]), p.x, p.y); c.fillText(cut(names[p.i]), p.x, p.y); }
+      c.restore(); return;
+    }
+    bold(F);
+  }
+  // In a video: whether a bar, a ramp or a bumper is in this box. The names look for room beside them, or marbles seem to go through.
+  const edge = race.big ? 15 : 4, bars = race.big ? course.walls.concat(race.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half])) : [];
+  const barred = (l, r, t, b) => course.pegs.some((p) => { if (p[2] < 12) return false; const x = p[0] - Math.max(l, Math.min(r, p[0])), y = p[1] - Math.max(t, Math.min(b, p[1])); return x * x + y * y < p[2] * p[2]; }) || bars.some(([x1, y1, x2, y2]) => {
+    if (Math.max(y1, y2) < t || Math.min(y1, y2) > b) return false;
+    let from = 0, to = 1; for (const [a, d, lo, hi] of [[x1, x2 - x1, l, r], [y1, y2 - y1, t, b]]) { if (!d) { if (a < lo || a > hi) return false; continue; } const p = (lo - a) / d, q = (hi - a) / d; from = Math.max(from, Math.min(p, q)); to = Math.min(to, Math.max(p, q)); }
+    return from <= to;
+  });
   const boxes = [], hits = (l, r, y, all) => all.some((q) => l < q[1] && q[0] < r && Math.abs(y - q[2]) < q[3]), sides = race.sides = race.sides || [], line = race.time < 0.2 && race.n <= 10;
   for (const i of race.first ? left : left.slice().reverse()) {
     const b = race.balls[i]; if (race.quiet || !named.has(i) || !on(b.y, 30)) continue;
-    let t = names[i]; if (t.length > 14) t = t.slice(0, 13) + "\\u2026";
-    const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(4, Math.min(356 - w, b.x - w / 2)), k === 2 ? b.y - R - gap : b.y + R + gap];
-    const fits = (k, marbles) => { const [l, y] = spot(k); return l >= 3 && l + w <= 357 && !hits(l - 3, l + w + 3, y, boxes) && !(marbles && left.some((j) => j !== i && l - 2 < race.balls[j].x + R && race.balls[j].x - R < l + w + 2 && Math.abs(race.balls[j].y - y) < R + (race.big ? 9 : 7))); };
-    // In a video, a name on the start line never covers a marble.
+    const t = cut(names[i]);
+    const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(edge, Math.min(360 - edge - w, b.x - w / 2)), k === 2 ? b.y - R - gap : b.y + R + gap];
+    const fits = (k, marbles) => { const [l, y] = spot(k); return l >= edge - 1 && l + w <= 361 - edge && !hits(l - 3, l + w + 3, y, boxes) && !(marbles > 1 && barred(l - 2, l + w + 2, y - 11, y + 11)) && !(marbles && left.some((j) => j !== i && l - 2 < race.balls[j].x + R && race.balls[j].x - R < l + w + 2 && Math.abs(race.balls[j].y - y) < R + (race.big ? 9 : 7))); };
+    // In a video a name never covers a marble.
     // On the start line they're side by side, so the names go above and below by turns. Later a name stays on its side while it can.
-    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big && race.time < 0.2 ? [true] : [true, false]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
+    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big ? [2, 1] : [1, 0]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
     if (k === undefined) continue;
     if (!line) sides[i] = k;
     const [x, y] = spot(k); boxes.push([x, x + w, y, tall]);
