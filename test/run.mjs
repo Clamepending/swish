@@ -1,8 +1,12 @@
 // Runs the integration tests against throwaway local workers:
-// fresh local D1 in a temp dir -> apply migrations -> `wrangler dev` -> node --test -> shut down.
-// Never touches the remote database.
+// fresh local D1 in a temp dir -> apply migrations -> start the workers -> node --test -> shut down.
+// Never touches the remote database. To run only some files: npm test -- test/sealed.test.mjs
 //
-// Two workers are started:
+// The workers run in Miniflare, Wrangler's own local runtime, and not under `wrangler dev`. That puts a proxy in front of the
+// worker, and the two close unused connections after the same 5 seconds. A request sent on a connection that was just closed
+// got a 503 "Your worker restarted mid-request" (POST) or waited for a later request (GET), so random tests failed.
+//
+// The workers:
 //   SWISH_TEST_URL       has DEV_ECHO_VERIFICATION_CODES=true (tests can complete email verification)
 //                        and DEV_ALLOW_HTTP_WEBHOOKS=true (webhooks may target a local http server)
 //   SWISH_TEST_URL_PROD  has no dev vars, i.e. behaves like production
@@ -10,8 +14,9 @@
 //                        (registry health checks; it reads only, so it cannot move the counters)
 //   SWISH_TEST_URL_MAIL  has RESEND_API_KEY and sends email to a fake Resend server in this process,
 //                        whose received emails tests read at SWISH_TEST_RESEND_URL/_sent
-import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -21,36 +26,59 @@ const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 const servers = [];
 const moreVars = {}; // port -> extra settings for that server
 
-const stop = () => {
-  for (const s of servers) {
-    try { process.kill(-s.proc.pid, "SIGTERM"); } catch {}
-    rmSync(s.persist, { recursive: true, force: true });
-  }
-};
-const fail = (msg) => {
+const { unstable_getMiniflareWorkerOptions } = await import("wrangler");
+// The Miniflare that this Wrangler uses, wherever npm put it.
+const { Miniflare, Log, LogLevel } = createRequire(createRequire(import.meta.url).resolve("wrangler"))("miniflare");
+
+const work = mkdtempSync(join(tmpdir(), "swish-test-")); // the built worker, an empty database, and each worker's own copy
+let testing; // the `node --test` process
+const stop = () => Promise.allSettled(servers.map((s) => s.mf.dispose()));
+// Also when stopped early (Ctrl-C, a timeout): the tests end with this process, and Miniflare ends its servers itself.
+process.on("exit", () => {
+  try { process.kill(-testing.pid, "SIGKILL"); } catch {}
+  rmSync(work, { recursive: true, force: true });
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+const fail = async (msg) => {
   console.error(msg);
-  stop();
+  await stop();
   process.exit(1);
 };
 
+const wrangler = (...args) => new Promise((resolve) => {
+  const p = spawn("npx", ["wrangler", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
+  p.on("close", async (code) => { if (code !== 0) await fail(`wrangler ${args.join(" ")}:\n${out}`); resolve(); });
+});
+const built = join(work, "built"), emptyDb = join(work, "empty-db");
+await Promise.all([
+  wrangler("deploy", "--dry-run", "--outdir", built),
+  wrangler("d1", "migrations", "apply", "swish", "--local", "--persist-to", emptyDb),
+]);
+copyFileSync("test/front.js", join(built, "front.js"));
+const { workerOptions } = unstable_getMiniflareWorkerOptions("wrangler.jsonc");
+const module = (name) => ({ path: join(built, name), type: name.endsWith(".js") ? "ESModule" : name.endsWith(".md") ? "Text" : "Data" });
+const modules = ["front.js", ...readdirSync(built).filter((f) => f !== "front.js" && f !== "README.md" && !f.endsWith(".map"))].map(module);
+
 async function start(port, vars = []) {
-  const persist = mkdtempSync(join(tmpdir(), "swish-test-"));
-  const s = { persist, log: "", proc: null, base: `http://localhost:${port}` };
+  const persist = join(work, String(port));
+  cpSync(emptyDb, persist, { recursive: true });
+  const s = { persist, log: "", mf: null, base: `http://localhost:${port}` };
+  const keep = (line) => { s.log += line + "\n"; appendFileSync(join(persist, "output.log"), line + "\n"); };
+  keep("");
+  const { modulesRules, ...options } = workerOptions;
+  s.mf = new Miniflare({
+    ...options, name: "swish", modules, modulesRoot: built,
+    bindings: Object.fromEntries([...vars, ...(moreVars[port] ?? [])].map((v) => [v.slice(0, v.indexOf(":")), v.slice(v.indexOf(":") + 1)])),
+    host: "localhost", port, defaultPersistRoot: join(persist, "v3"),
+    unsafeTriggerHandlers: true, // /cdn-cgi/handler/scheduled and /cdn-cgi/handler/email
+    log: Object.assign(new Log(LogLevel.INFO), { log: keep }),
+    handleStructuredLogs: ({ level, message }) => keep(`[${level}] ${message}`),
+  });
   servers.push(s);
-  const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "swish", "--local", "--persist-to", persist], { env, encoding: "utf8" });
-  if (migrate.status !== 0) fail(migrate.stdout + migrate.stderr);
-
-  const args = ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", persist];
-  for (const v of [...vars, ...(moreVars[port] ?? [])]) args.push("--var", v);
-  s.proc = spawn("npx", args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  s.proc.stdout.on("data", (d) => { s.log += d; appendFileSync(join(persist, "output.log"), d); });
-  s.proc.stderr.on("data", (d) => (s.log += d));
-
-  for (let i = 0; i < 120; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    try { if ((await fetch(`${s.base}/skill.md`)).ok) return s; } catch {}
-  }
-  fail("wrangler dev did not start:\n" + s.log);
+  try { await s.mf.ready; } catch (e) { await fail(`the worker on port ${port} did not start: ${e.stack}\n${s.log}`); }
+  return s;
 }
 
 // A stand-in for api.telegram.org: remembers each call and answers ok. Tests read them at /_calls.
@@ -117,17 +145,18 @@ const [dev, prod, stats, mail, links] = await Promise.all([
   start(port + 4, [`STATS_TOKEN:${statsToken}`]),
 ]);
 
-const files = readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
+const args = process.argv.slice(2), only = args.filter((a) => a.endsWith(".test.mjs"));
+const files = only.length ? only : readdirSync("test").filter((f) => f.endsWith(".test.mjs")).map((f) => join("test", f));
 // Async spawn, not spawnSync: the fake Resend server above runs in this process and must keep answering.
 const run = await new Promise((resolve) => {
-  const child = spawn("node", ["--test", ...process.argv.slice(2), ...files], {
+  testing = spawn("node", ["--test", ...args.filter((a) => !only.includes(a)), ...files], {
     env: { ...env, SWISH_TEST_URL: dev.base, SWISH_TEST_DEV_OUTPUT: join(dev.persist, "output.log"), SWISH_TEST_URL_PROD: prod.base, SWISH_TEST_STATS_TOKEN: statsToken, SWISH_TEST_PROBE_TOKEN: probeToken, SWISH_TEST_URL_STATS: stats.base, SWISH_TEST_URL_LINKS: links.base, SWISH_TEST_LINKS_DB: links.persist,
       SWISH_TEST_URL_MAIL: mail.base, SWISH_TEST_RESEND_URL: resendUrl, SWISH_TEST_DISCORD_PRIVATE_KEY: discordPrivatePem, SWISH_TEST_OPENAI_CHALLENGE: openaiChallenge },
-    stdio: "inherit",
+    stdio: "inherit", detached: true, // a process group of its own, so that everything in it can be ended at once
   });
-  child.on("exit", (code) => resolve({ status: code }));
+  testing.on("exit", (code) => resolve({ status: code }));
 });
 if (run.status !== 0) console.error("\n--- worker logs ---\n" + servers.map((s) => s.log.slice(-3000)).join("\n---\n"));
-stop();
+await stop();
 resend.close();
 process.exit(run.status ?? 1);

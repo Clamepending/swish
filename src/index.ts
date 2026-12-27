@@ -58,7 +58,7 @@ import ogBirthdays from "../assets/og-birthdays.png";
 import { everyoneFreePage, FREE_PATH } from "./everyone-free";
 import { daysOffAnswer, daysOffHeaders, daysOffHubPage, daysOffIcs, daysOffPage, daysOffPaths, from as fromDay } from "./days-off";
 import { planLeave, COUNTRIES, findCountry, MAX_COUNTRIES, ownList, bestOptional, pathFor, readPath, LEAVE_MAX, STYLES } from "./holidays";
-import { arriveAt } from "./arrive-at";
+import { arriveAt, asInVideo } from "./arrive-at";
 import { DEFAULT_DAYS, leaveIcs, readDays, timeOffAnswer, timeOffHubPage, timeOffPage, timeOffPaths, type Ask } from "./time-off";
 import { OFF_LAST, OFF_MAX_PEOPLE, OFF_MAX_RANGES, OFF_TITLE_MAX, offShareText, whosOffIcs, whosOffMakerPage, whosOffPage, type OffLink, type OffView } from "./whos-off";
 import { addRange, nextDay, summary, workdays, type Range } from "./whos-off-days";
@@ -4365,6 +4365,8 @@ function showTimeOff(url: URL, origin: string, given: string | undefined, at?: s
   const known = findCountry(given), country = known && ownList(known, q.get("not"), q.get("also"));
   if (!country) return html(timeOffHubPage(origin, "We don't have that one. Pick a country here."), 404, true);
   if (url.pathname !== `/time-off/${country.slug}`) return go(`/time-off/${country.slug}${url.search}`, 301);
+  const video = [...q.keys()].join() === "ref" ? asInVideo(ref, known.slug) : undefined;
+  if (video) return go(video, 302);
   // The two best optional holidays, in place of any chosen before.
   if (q.has("pick")) {
     const also = (q.get("also") ?? "").split(".").filter((d) => !known.optional?.days.some((x) => x.date.slice(5).replace("-", "") === d)), rest = ownList(known, q.get("not"), also.join("."));
