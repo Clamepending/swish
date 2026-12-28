@@ -49,7 +49,7 @@ export function raceTodayPage(origin: string): string {
   </div>
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
-  <p style="margin-top:22px">Your own names? <a href="/race?ref=today">Race your friends</a> or <a href="/race/video?ref=today">make a video of it</a>.</p>
+  <p style="margin-top:22px">Your own names? <a href="/race?ref=today">Race your friends</a> or <a href="/race/video?ref=today">make a video of it</a>. New year? <a href="/race/2027?ref=today">See what 2027 brings you</a>.</p>
   ${feedbackHtml("plan", "race-today", "Not what you need? Tell us why")}
   ${footer}
 <script>
