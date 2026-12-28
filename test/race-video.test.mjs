@@ -6,7 +6,7 @@ import { RACE_VIEW_JS } from "../src/race-view-js.ts";
 import { RACE_VIDEO_JS, VIDEO_MAX, VIDEO_SETS, VIDEO_TITLE_MAX } from "../src/race-video-js.ts";
 
 // /race/video: type names, get an upright video of their race to post.
-const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceCamera, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, videoFace, raceColour };`)();
+const js = new Function(`${RACE_JS}\n${RACE_VIEW_JS}\n${RACE_VIDEO_JS}; return { raceStart, raceDraw, raceCamera, raceNames, videoDone, videoLook, videoPick, videoLines, videoHits, videoType, videoDraw, videoTop, videoTitle, videoFace, raceColour };`)();
 const page = async (path) => { const r = await fetch(BASE + path, { headers: { accept: "text/html" }, redirect: "manual" }); return { status: r.status, headers: r.headers, body: await r.text() }; };
 
 test("the ready-made sets: the right number, no name twice, all fit", () => {
@@ -107,14 +107,23 @@ test("a marble that shows its whole name gets no second one next to it", () => {
   assert.deepEqual(drawn("A,Emma,AL=Alabama,\u{1F355} Pizza", 5, true).names.map((q) => q[0]).sort(), ["Alabama", "Emma", "Pizza"], "the others keep theirs");
 });
 
-test("during a video names stay off the edges, and off the bars and ramps while there's room", () => {
+test("during a video names stay off the edges, and never lie on a bar, a ramp or a bumper", () => {
   let all = 0, over = 0, marbles = 0, bumpers = 0;
   for (const [k, seed] of [["food", 2074], ["animals", 4024], ["states", 3030], ["months", 5089], ["signs", 7058]]) for (let t = 1; t < 13; t += 0.4) {
     const { r, names } = drawn(VIDEO_SETS[k][3], seed, true, t), bars = r.course.walls.concat(r.bars.map((m) => [m.x - m.c * m.half, m.y - m.s * m.half, m.x + m.c * m.half, m.y + m.s * m.half]));
     for (const [n, x, y, w, size] of names) { all++; assert.ok(x >= 13.9 && x + w <= 346.1, `${k} ${seed} ${t}: ${n} is at the edge`); if (bars.some((b) => crosses(b, x, x + w, y - size / 2, y + size / 2))) over++; if (r.course.pegs.some((p) => p[2] >= 12 && Math.hypot(p[0] - Math.max(x, Math.min(x + w, p[0])), p[1] - Math.max(y - 7, Math.min(y + 7, p[1]))) < p[2])) bumpers++; marbles += r.balls.filter((b) => !b.done && b.x + r.R > x && b.x - r.R < x + w && Math.abs(b.y - y) < r.R + size * 0.4).length; }
   }
   assert.equal(marbles, 0, "a name covers a marble");
-  assert.ok(all > 300 && over / all < 0.05, `${over} of ${all} names are over a bar or ramp`); assert.ok(bumpers / all < 0.05, `${bumpers} of ${all} names are over a bumper`);
+  assert.ok(all > 300 && over === 0, `${over} of ${all} names are over a bar or ramp`); assert.ok(bumpers === 0, `${bumpers} of ${all} names are over a bumper`);
+});
+
+test("a turning bar doesn't look like a ramp: its own colour, a hub, and the circle it sweeps", () => {
+  const r = js.raceStart(8, 3), m = r.bars[0], top = m.y - 200, lines = [], rounds = []; let from = null;
+  const c = new Proxy({}, { get: (o, p) => p in o ? o[p] : p === "measureText" ? (t) => ({ width: t.length * 7 }) : p === "moveTo" ? (x, y) => { from = [x, y]; } : p === "lineTo" ? (x, y) => lines.push([o.strokeStyle, ...from, x, y]) : p === "arc" ? (x, y, q) => rounds.push([x, y, q]) : () => {}, set: (o, p, v) => { o[p] = v; return true; } });
+  js.raceDraw(c, r, Array(8).fill("A"), Array(8).fill("#fff"), 360, 640, top);
+  const turning = lines.filter((l) => r.bars.some((b) => Math.abs((l[1] + l[3]) / 2 - b.x) < 0.01 && Math.abs((l[2] + l[4]) / 2 - b.y) < 0.01)), still = lines.filter((l) => !turning.includes(l));
+  assert.ok(turning.length >= 2 && still.length >= 1, `${turning.length} turning, ${still.length} still`); for (const l of turning) for (const w of still) assert.notEqual(l[0], w[0]);
+  const at = rounds.filter((q) => q[0] === m.x && q[1] === m.y).map((q) => q[2]); assert.ok(at.some((q) => q < 6), "a hub"); assert.ok(at.some((q) => q >= m.half && q < m.half + 10), "its circle");
 });
 
 test("sound: hits are heard, but not a marble that only falls", () => {

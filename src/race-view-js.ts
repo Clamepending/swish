@@ -82,8 +82,12 @@ function raceDraw(c, race, names, colours, W, H, top) {
   c.strokeStyle = "#8d8d96"; c.lineWidth = 6;
   for (const w of course.walls) if (on((w[1] + w[3]) / 2, 90)) { c.beginPath(); c.moveTo(w[0], w[1]); c.lineTo(w[2], w[3]); c.stroke(); }
   for (const p of course.pegs) if (on(p[1], 30)) { c.fillStyle = p[3] > 1 ? "#f2f2f5" : "#8d8d96"; c.beginPath(); c.arc(p[0], p[1], p[2], 0, 7); c.fill(); }
-  c.strokeStyle = "#f2f2f5"; c.lineWidth = 8;
-  for (const m of race.bars) if (on(m.y, 90)) { c.beginPath(); c.moveTo(m.x - m.c * m.half, m.y - m.s * m.half); c.lineTo(m.x + m.c * m.half, m.y + m.s * m.half); c.stroke(); }
+  // Turning bars: their own colour, a hub and the circle they sweep. Two of them can look like a funnel for a moment, and marbles seem to go through it.
+  for (const m of race.bars) if (on(m.y, 90)) {
+    c.strokeStyle = "rgba(255, 159, 67, .28)"; c.lineWidth = 1.5; c.setLineDash([5, 6]); c.beginPath(); c.arc(m.x, m.y, m.half + 4, 0, 7); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = "#ff9f43"; c.lineWidth = 8; c.beginPath(); c.moveTo(m.x - m.c * m.half, m.y - m.s * m.half); c.lineTo(m.x + m.c * m.half, m.y + m.s * m.half); c.stroke();
+    c.fillStyle = "#121214"; c.beginPath(); c.arc(m.x, m.y, 2.4, 0, 7); c.fill();
+  }
   const s = raceStanding(race), left = s.filter((i) => !race.balls[i].done), named = new Set(race.n <= 12 ? left : race.first ? left.slice(0, 6).concat(left.slice(-2)) : left.slice(0, 2).concat(left.slice(-6))); if (race.mine >= 0) named.add(race.mine);
   for (const i of left) { const b = race.balls[i]; if (!on(b.y, 30)) continue; c.fillStyle = colours[i]; c.beginPath(); c.arc(b.x, b.y, R, 0, 7); c.fill(); if (race.faces && race.faces[i]) c.drawImage(race.faces[i], b.x - R, b.y - R, 2 * R, 2 * R); if (race.mine === i) { c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, R + 2.5, 0, 7); c.stroke(); } }
   // race.big: bigger names, for a video that is watched from further away.
@@ -118,9 +122,9 @@ function raceDraw(c, race, names, colours, W, H, top) {
     const t = cut(names[i]);
     const w = c.measureText(t).width, spot = (k) => k < 2 ? [k ? b.x - R - 5 - w : b.x + R + 5, b.y] : [Math.max(edge, Math.min(360 - edge - w, b.x - w / 2)), k === 2 ? b.y - R - gap : b.y + R + gap];
     const fits = (k, marbles) => { const [l, y] = spot(k); return l >= edge - 1 && l + w <= 361 - edge && !hits(l - 3, l + w + 3, y, boxes) && !(marbles > 1 && barred(l - 2, l + w + 2, y - 11, y + 11)) && !(marbles && left.some((j) => j !== i && l - 2 < race.balls[j].x + R && race.balls[j].x - R < l + w + 2 && Math.abs(race.balls[j].y - y) < R + (race.big ? 9 : 7))); };
-    // In a video, or when one marble is yours (race.mine, on /race/today), a name never covers a marble. race.quiet: no names but yours.
+    // In a video, or when one marble is yours (race.mine, on /race/today), a name never covers a marble, and in a video never a bar, a ramp or a bumper either: then it's left out for a moment. race.quiet: no names but yours.
     // On the start line they're side by side, so the names go above and below by turns. Later a name stays on its side while it can.
-    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big ? [2, 1] : race.mine >= 0 ? [1] : [1, 0]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
+    const order = line ? [left.filter((j) => race.balls[j].x < b.x).length % 2 ? 3 : 2] : [sides[i] || 0, 0, 1, 2, 3], k = (race.big ? [2] : race.mine >= 0 ? [1] : [1, 0]).reduce((got, m) => got === undefined ? order.find((q) => fits(q, m)) : got, undefined);
     if (k === undefined) continue;
     if (!line) sides[i] = k;
     const [x, y] = spot(k); boxes.push([x, x + w, y, tall]);
