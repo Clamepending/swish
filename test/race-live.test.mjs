@@ -63,6 +63,10 @@ test("the pages: setup is for search, the live one isn't, and only it may talk t
   assert.doesNotMatch(setup.headers.get("content-security-policy"), /twitch/);
   assert.match(live.headers.get("x-robots-tag"), /noindex/); assert.equal(setup.headers.get("x-robots-tag"), null);
   for (const p of [setup, live]) assert.ok(!/\u2014/.test(p.body), "no em dash");
+  // Said before the first button, not only in the questions: streamers care about this.
+  const said = setup.body.indexOf("Made with AI:"); assert.ok(said > 0 && said < setup.body.indexOf('id="l-demo"'), "the page says it was made with AI before anything can be tapped");
+  assert.match(setup.body, /<summary>Was this made with AI\?<\/summary>/);
+  assert.match(setup.body, /That&#39;s a game you install on Windows[^<]*made with AI|That's a game you install on Windows[^<]*made with AI/);
   assert.ok((await page("/sitemap.xml")).body.includes("/race/twitch</loc>"));
   assert.ok((await page("/privacy")).body.includes("/race/twitch"));
   assert.ok((await page("/race")).body.includes("/race/twitch"));

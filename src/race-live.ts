@@ -23,7 +23,8 @@ const FAQ: [string, string][] = [
   ["Is it fair enough for a giveaway?", "Every marble is the same and who starts where is drawn at random, so everyone in a race has the same chance. It doesn't know who follows you or who is a real person, so check the winner before you hand anything over."],
   ["What about people I ban?", "Somebody you time out or ban is taken off the list for the next race. If their race is already on, it runs to the end."],
   ["What can you see?", "Nothing from your chat. Your browser reads it from Twitch directly, and your channel name is in the part of the link that browsers don't send to us."],
-  ["How is this different from Marbles on Stream?", "That's a game you install on Windows, with a lot more to it. This is one simple race that opens in a browser."],
+  ["How is this different from Marbles on Stream?", "That's a game you install on Windows, with a lot more to it. This is one simple race that opens in a browser, and it was made with AI."],
+  ["Was this made with AI?", "Yes. AI agents wrote the code and the words of this page and the race. No AI runs during a race: it only moves marbles, and your chat isn't sent to any AI. If you'd rather not use things made with AI, this one isn't for you."],
   ["Does it work with YouTube or Kick?", "Not yet, only Twitch. With a few friends on any other stream you can type the names yourself."],
 ];
 
@@ -42,6 +43,7 @@ export function raceTwitchPage(origin: string): string {
   <a class="brand" href="/">Swish</a>
   <h1>A marble race for your Twitch chat</h1>
   <p class="lede">Viewers type <b>!race</b> and their marbles race on your stream. Free, no login, nothing to install.</p>
+  <p><b>Made with AI:</b> AI agents wrote the code and the words. No AI runs during a race.</p>
   <noscript><p>This page needs JavaScript.</p></noscript>
   <p style="margin-top:18px"><a class="f-btn" id="l-demo" href="/race/live#demo=1" target="_blank" rel="noopener">See it with made-up viewers</a></p>
   <div class="f-box">
