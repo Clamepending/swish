@@ -20,6 +20,14 @@ function standings(people, marks) {
   const away = Math.min(...all.map((p) => p.s.away));
   return { won: false, names: away > 3 ? [] : all.filter((p) => p.s.away === away).map((p) => p.name), away, at: -1 };
 }
+// Where the square this person wrote last went. A full card can't take it, so it may be on some cards or none. "" if they wrote none.
+function placed(v, name) {
+  const ids = Object.keys(v.squares).filter((c) => /^[1-9]/.test(c) && v.squares[c].by === name).map(Number);
+  if (!ids.length) return "";
+  const id = String(Math.max(...ids)), all = v.people.length, n = v.people.filter((p) => p.card.indexOf(id) >= 0).length;
+  if (!n) return "Saved, but no card has room for it right now. Friends who join later may get it.";
+  return n < all ? "Added to " + n + " of " + all + " cards." : all === 1 ? "Added to your card." : "Added to all " + all + " cards.";
+}
 // The biggest size at which the text fits the box, and where its lines break. A word that's too long is cut at the smallest size only.
 function fit(text, width, height, max, min, measure) {
   for (let size = max; ; size--) {

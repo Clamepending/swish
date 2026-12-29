@@ -7,7 +7,7 @@ import { BINGO_JS } from "../src/bingo-js.ts";
 
 // /bingo: a 2027 bingo card. Alone: a picture to post. With friends: everyone gets a card of their own from the same squares, and when
 // something happens it's marked on all of them. No account.
-const js = new Function(`${BINGO_JS}; return { score, standings, fit };`)();
+const js = new Function(`${BINGO_JS}; return { score, standings, fit, placed };`)();
 const me = () => randomBytes(16).toString("hex");
 let n = 0;
 const ip = () => `10.106.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
@@ -123,6 +123,21 @@ test("squares: anyone playing adds, only the writer or the maker takes one off, 
   assert.equal((await act(token, { me: jo, action: "end" })).status, 403);
   assert.deepEqual((await act(token, { me: maya, action: "end" })).data, { ended: true });
   assert.deepEqual([(await act(token, {})).status, (await get(`/bingo/${token}`)).status], [404, 404]);
+});
+
+test("adding a square says how many cards got it, also when that's none", async () => {
+  const ana = me(), ben = me(), own = Array.from({ length: 24 }, (_, i) => ({ text: `Ana's idea ${i}` })), { token } = (await make({ me: ana, name: "Ana", card: own })).data;
+  let v = (await act(token, { me: ben, action: "join", name: "Ben", text: "Ben is on time" })).data;
+  assert.ok(Object.values(v.squares).some((s) => s.text === "Ben is on time" && s.by === "Ben"), "it's kept");
+  assert.match(js.placed(v, "Ben"), /^Saved, but no card has room/);
+  assert.match(js.placed((await act(token, { me: ben, action: "add", text: "Ben is late" })).data, "Ben"), /^Saved, but no card/);
+  const maya = me(), jo = me(), g = (await make({ me: maya })).data.token;
+  assert.equal(js.placed((await act(g, { me: maya, action: "add", text: "One" })).data, "Maya"), "Added to your card.");
+  v = (await act(g, { me: jo, action: "join", name: "Jo" })).data;
+  assert.equal(js.placed(v, "Jo"), "", "wrote none");
+  assert.equal(js.placed((await act(g, { me: jo, action: "add", text: "Two" })).data, "Jo"), "Added to all 2 cards.");
+  // One full card and one with room.
+  assert.equal(js.placed({ squares: { 7: { by: "Jo" }, 12: { by: "Jo" }, 13: { by: "Maya" }, f1: { by: null } }, people: [{ card: ["12"] }, { card: ["7"] }] }, "Jo"), "Added to 1 of 2 cards.");
 });
 
 test("friends adding squares at the same moment don't lose any", async () => {

@@ -190,13 +190,18 @@ function draw() {
   $("b-solo").hidden = pack !== "goals";
 }
 function changed() { store(); draw(); count("edited"); }
+// Typing replaces an idea or a copied square, on phones too. A phone may drop the selection when the box is tapped, so the first tap brings it back; the next one places the cursor.
+let fresh = false;
+const whole = () => { fresh = true; $("b-text").setSelectionRange(0, $("b-text").value.length); };
+$("b-text").onclick = () => { if (fresh && $("b-text").selectionStart === $("b-text").selectionEnd) whole(); fresh = false; };
+$("b-text").oninput = () => { fresh = false; };
 function tap(i) {
   open = i;
   $("b-text").value = text(card[i]);
   $("b-did").textContent = hit(card[i]) ? "It didn't happen" : "It happened";
   $("b-did").disabled = !card[i];
   $("b-dlg").showModal();
-  if (matchMedia("(pointer: fine)").matches) $("b-text").select();
+  whole();
 }
 function save() {
   const t = $("b-text").value.trim().replace(/\\s+/g, " "), old = card[open];
@@ -205,7 +210,7 @@ function save() {
 }
 $("b-save").onclick = save;
 $("b-text").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } };
-$("b-idea").onclick = () => { const l = ready(); if (l.length) $("b-text").value = text(l[0]); };
+$("b-idea").onclick = () => { const l = ready(); if (l.length) { $("b-text").value = text(l[0]); whole(); } };
 $("b-did").onclick = () => { const t = text(card[open]); done = hit(card[open]) ? done.filter((d) => d !== t) : done.concat(t); $("b-dlg").close(); changed(); };
 document.querySelectorAll("[data-pack]").forEach((b) => { b.onclick = () => { if (b.dataset.pack !== pack) { refill(b.dataset.pack); store(); draw(); } }; });
 $("b-switch").onclick = () => { refill("friends"); store(); draw(); $("b-friends").scrollIntoView({ block: "center" }); };
@@ -422,12 +427,16 @@ $("b-in").onclick = async () => {
   if (!name) { say("Add your first name."); $("b-name").focus(); return; }
   keep("swish_bingo_name", name);
   look = 0;
-  if (await act({ action: "join", name, text: $("b-first").value.trim() }, $("b-in"))) $("b-whose").scrollIntoView({ block: "start" });
+  const first = $("b-first").value.trim(), d = await act({ action: "join", name, text: first }, $("b-in"));
+  if (!d) return;
+  if (first) say(placed(d, mine().name) || "You're in, but your square wasn't added. It may already be in the game.");
+  $("b-whose").scrollIntoView({ block: "start" });
 };
 const add = async () => {
   const t = $("b-new").value.trim();
   if (!t) { $("b-new").focus(); return; }
-  if (await act({ action: "add", text: t }, $("b-add"))) { $("b-new").value = ""; say("Added."); }
+  const d = await act({ action: "add", text: t }, $("b-add"));
+  if (d) { $("b-new").value = ""; say(placed(d, mine().name)); }
 };
 $("b-add").onclick = add;
 $("b-new").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } };
