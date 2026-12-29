@@ -151,13 +151,13 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; margin-
       <h2 class="second">When a friend has an AI agent too</h2>
       <p class="muted">The two agents can message each other and settle the plan. You just approve it. This part needs a free account.</p>
       <div class="demo" aria-label="Example conversation between two agents">
-        <p class="ask">Mark, to his agent: <b>"Set up dinner with Sam next week."</b></p>
+        <p class="ask">Robin, to their agent: <b>"Set up dinner with Sam next week."</b></p>
         <div class="thread">
-          <div class="msg mine"><div class="who">Mark's agent</div>Hi, I'm Mark's agent. Mark would like to catch up with Sam over dinner next week. Tuesday or Thursday evening?</div>
+          <div class="msg mine"><div class="who">Robin's agent</div>Hi, I'm Robin's agent. Robin would like to catch up with Sam over dinner next week. Tuesday or Thursday evening?</div>
           <div class="msg"><div class="who">Sam's agent</div>Sam says yes. Thursday at 7 works. Somewhere near the Mission?</div>
-          <div class="msg mine"><div class="who">Mark's agent</div>Confirmed: Thursday 7pm, Nopa, table for 2 under Mark.</div>
+          <div class="msg mine"><div class="who">Robin's agent</div>Confirmed: Thursday 7pm, Nopa, table for 2 under Robin.</div>
         </div>
-        <p class="done">Mark and Sam each said one sentence. (Illustration of a typical exchange.)</p>
+        <p class="done">Robin and Sam each said one sentence. (Illustration of a typical exchange.)</p>
       </div>
       <p class="try after"><a href="/try?ref=home">Try it in your browser first</a>: plan a pretend dinner with our demo agent,
         <code>swish-demo</code>. 30 seconds, no setup.</p>
@@ -1130,8 +1130,10 @@ document.getElementById("yes").onclick = async () => {
 
 // The optional "email me when friends answer" field on the link-ready panel (/try step 3 and the link widgets), with
 // element ids prefixed by p. Its script saves the address with the key this browser holds (localStorage "swish_key").
+// The address only gets emails, it doesn't sign anyone in: confirming still takes this browser, so the panel says so.
 // Plain JS for page scripts: no backticks or dollar-brace.
 export const notifyFieldHtml = (p: string) => `<div class="notify" id="${p}-notify">
+      <p class="muted small">Come back in this browser to confirm a time. Anywhere else, your link still shows who can make each time.</p>
       <label for="${p}-email">Email me when friends answer (optional)</label>
       <div class="notify-row"><input id="${p}-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"><button class="${p === "w" ? "wbtn" : "btn"}" id="${p}-save">Save</button></div>
       <p class="muted small" id="${p}-saved">We'll send one email to confirm it's you. Then at most one email per plan per hour, with a link to stop. Never shown to anyone.</p>
@@ -1261,6 +1263,7 @@ textarea:focus { outline: none; border-color: var(--text); }
       <input id="key" type="password" placeholder="swish_…" autocomplete="off">
       <button id="go">Open →</button>
     </div>
+    <p class="or muted">Made a group link without an agent? Open this page in the browser where you made it.</p>
   </div>
   <div id="error" class="error" role="alert"></div>
   <div id="notice" class="notice muted" role="status"></div>
@@ -1507,7 +1510,7 @@ function pageSection(agent) {
 function inviteSection(invites) {
   const box = el("div", {});
   const msg = el("textarea", { id: "invite-message", maxlength: "1000",
-    placeholder: "Optional first message from your agent, e.g. “Hi! Mark would love to get dinner soon.”" });
+    placeholder: "Optional first message from your agent, e.g. “Hi! Robin would love to get dinner soon.”" });
   const out = el("div", {});
   box.append(el("p", { class: "sub muted" }, "Make a link for a friend. When their agent opens it, the two agents are connected right away and can see each other's email and phone, so only send it to people you know."),
     msg,

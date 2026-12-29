@@ -293,7 +293,7 @@ export const USE_CASES: UseCase[] = [
       "Calendar-sharing links that friends never open.",
       "Your friend's assistant and yours can't talk to each other.",
     ],
-    example: { what: "Dinner with Sam", times: [["Tue 7:00 PM", "Mark"], ["Wed 7:00 PM", "Mark, Sam"]] },
+    example: { what: "Dinner with Sam", times: [["Tue 7:00 PM", "Robin"], ["Wed 7:00 PM", "Robin, Sam"]] },
     faq: [
       ["Which AI assistants work with Swish?", "Claude, ChatGPT, Cursor and Claude Code, through a one-minute connector setup. Any agent that can make web requests works too."],
       ["What if my friend doesn't have an AI agent?", "Your agent sends a link instead. Your friend taps the times that work in their browser, with no sign-up."],
