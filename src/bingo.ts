@@ -168,6 +168,7 @@ export function bingoMakerPage(origin: string, gone = false): string {
   <h2>Questions</h2>
   ${FAQ.map(([q, a]) => `<details><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join("")}
   <p style="margin-top:22px">Rather write it down and find out at the end? <a href="/sealed">Seal everyone's predictions until New Year's Eve</a>. "All of us in one place" won't happen by itself: <a href="/which-days">find the dates that work</a>.</p>
+  <p>Sending someone a New Year message? <a href="https://arcade.vibe-research.net/tugloop/new-year/?ref=swish-bingo">Hide it in a small game</a> from our own arcade. They play to read it.</p>
   ${feedbackHtml("plan", "bingo-maker", "Not what you need? Tell us why")}
   ${footer}
 <script>

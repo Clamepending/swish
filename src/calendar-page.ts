@@ -57,6 +57,8 @@ ${JS}
 })();
 </script>
 </main></body></html>`;
+// Our own free book on another site of ours, for people who are printing anyway.
+const BOOK = `<p>Printing things for the new year? Here's <a href="https://pencilbound.vibe-research.net/books/newyear?ref=swish-calendar">a free New Year puzzle book</a>, 24 puzzles with answers, from our sister site Pencilbound.</p>`;
 const others = (c?: Country) => `<ul class="pairs">${COUNTRIES.filter((x) => x.slug !== c?.slug).map((x) => `<li><a href="${PATH}/${x.slug}">2027 calendar with ${escapeHtml(holidaysOf(x))}</a></li>`).join("")}</ul>`;
 
 export function calendarHubPage(origin: string, problem = ""): string {
@@ -65,7 +67,8 @@ export function calendarHubPage(origin: string, problem = ""): string {
   ${problem ? `<p class="error">${escapeHtml(problem)}</p>` : ""}
   <p>One page to print or send, free. It has the public holidays where you live. Say how many days of leave you have, and it marks the best ones to book too.</p>
   <h2>Pick your country</h2>
-  ${others()}`, trail(origin, [["2027 calendar", PATH]]), !!problem);
+  ${others()}
+  ${BOOK}`, trail(origin, [["2027 calendar", PATH]]), !!problem);
 }
 
 export function calendarPage(origin: string, c: Country, leave: number | null, from: string): string {
@@ -86,6 +89,7 @@ export function calendarPage(origin: string, c: Country, leave: number | null, f
   <ul class="list">${c.days.map((d) => `<li>${escapeHtml(long(d.date))}<small>${escapeHtml(d.name)}${d.note ? `, ${escapeHtml(d.note)}` : ""}</small></li>`).join("")}</ul>
   <p>${escapeHtml(cap(c.name))}: ${weekdays.length} of the ${days(c.days.length)} fall on a weekday. ${escapeHtml(c.about)} <a href="${c.source[1]}" rel="noopener">Dates from ${escapeHtml(c.source[0])}</a>, checked in December 2026.</p>
   <p>Your team is off on different days? <a href="/whos-off">Put everyone's days off in one calendar</a>.</p>
+  ${BOOK}
   <h2>Another country</h2>
   ${others(c)}`, trail(origin, [["2027 calendar", PATH], [c.short, path]]));
   // The preview of the link is this year's leave as a picture.
