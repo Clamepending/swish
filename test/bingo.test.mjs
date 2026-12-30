@@ -18,8 +18,8 @@ const get = async (path, base = BASE) => { const r = await fetch(base + path, { 
 const cardOf = (v, name) => v.people.find((p) => p.name === name).card;
 
 test("a new visitor from a library's goals session starts on My goals, everyone else on friends, and a saved card still comes first", async () => {
-  for (const ref of ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity"]) assert.equal(js.firstPack(ref), "goals", ref);
-  for (const ref of ["", null, undefined, "midtown", "card", "copy", "picture", "home", "durhams", "xucnj", "Durham"]) assert.equal(js.firstPack(ref), "friends", String(ref));
+  for (const ref of ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity", "movieblog"]) assert.equal(js.firstPack(ref), "goals", ref);
+  for (const ref of ["", null, undefined, "midtown", "movie", "card", "copy", "picture", "home", "durhams", "xucnj", "Durham"]) assert.equal(js.firstPack(ref), "friends", String(ref));
   assert.match((await get("/bingo")).body, /if \(!card\) \{ card = Array\(24\)\.fill\(null\); done = \[\]; pack = firstPack\(ref\); refill\(pack\); \}/);
 });
 
