@@ -7,7 +7,7 @@ import { BINGO_JS } from "../src/bingo-js.ts";
 
 // /bingo: a 2027 bingo card. Alone: a picture to post. With friends: everyone gets a card of their own from the same squares, and when
 // something happens it's marked on all of them. No account.
-const js = new Function(`${BINGO_JS}; return { score, standings, fit, placed };`)();
+const js = new Function(`${BINGO_JS}; return { score, standings, fit, placed, firstPack };`)();
 const me = () => randomBytes(16).toString("hex");
 let n = 0;
 const ip = () => `10.106.${Math.floor(Math.random() * 250)}.${(++n % 250) + 1}`;
@@ -16,6 +16,12 @@ const make = (body = {}, o = {}) => api("POST", "/api/bingo", { ip: ip(), body: 
 const act = (token, body, o = {}) => api("POST", `/api/bingo/${token}`, { ip: ip(), body: { me: me(), ...body }, ...o });
 const get = async (path, base = BASE) => { const r = await fetch(base + path, { redirect: "manual", headers: { accept: "text/html" } }); return { status: r.status, headers: r.headers, body: await r.text() }; };
 const cardOf = (v, name) => v.people.find((p) => p.name === name).card;
+
+test("a new visitor from a library's goals session starts on My goals, everyone else on friends, and a saved card still comes first", async () => {
+  for (const ref of ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity"]) assert.equal(js.firstPack(ref), "goals", ref);
+  for (const ref of ["", null, undefined, "midtown", "card", "copy", "picture", "home", "durhams", "xucnj", "Durham"]) assert.equal(js.firstPack(ref), "friends", String(ref));
+  assert.match((await get("/bingo")).body, /if \(!card\) \{ card = Array\(24\)\.fill\(null\); done = \[\]; pack = firstPack\(ref\); refill\(pack\); \}/);
+});
 
 test("a line is a row, a column or a diagonal, and the middle is free", () => {
   const card = Array.from({ length: 24 }, (_, i) => `s${i}`), got = (...marks) => { const s = js.score(card, marks); return [s.lines, s.done, s.away, s.first]; };

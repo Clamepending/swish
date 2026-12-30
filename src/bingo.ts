@@ -262,7 +262,7 @@ try {
   const s = JSON.parse(kept("swish_bingo"));
   if (Array.isArray(s.card) && s.card.length === 24 && PACKS[s.pack] && Array.isArray(s.done)) { card = s.card; pack = s.pack; done = s.done; }
 } catch (e) {}
-if (!card) { card = Array(24).fill(null); done = []; pack = "friends"; refill(pack); }
+if (!card) { card = Array(24).fill(null); done = []; pack = firstPack(ref); refill(pack); }
 draw();
 count("home");
 })();
