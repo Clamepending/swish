@@ -20,8 +20,8 @@ function standings(people, marks) {
   const away = Math.min(...all.map((p) => p.s.away));
   return { won: false, names: away > 3 ? [] : all.filter((p) => p.s.away === away).map((p) => p.name), away, at: -1 };
 }
-// The card a new visitor starts on. These are libraries and a bookshop with a session about goals; we wrote to each of them once.
-function firstPack(ref) { return ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity"].includes(ref) ? "goals" : "friends"; }
+// The card a new visitor starts on. Libraries and a bookshop with a session about goals, and a blogger who asked for resolution ideas; we wrote to each of them once.
+function firstPack(ref) { return ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity", "movieblog"].includes(ref) ? "goals" : "friends"; }
 // Where the square this person wrote last went. A full card can't take it, so it may be on some cards or none. "" if they wrote none.
 function placed(v, name) {
   const ids = Object.keys(v.squares).filter((c) => /^[1-9]/.test(c) && v.squares[c].by === name).map(Number);
