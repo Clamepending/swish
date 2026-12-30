@@ -95,3 +95,10 @@ test("counted: pages, files with and without leave, our own checks apart, and ne
   const is = await read();
   assert.deepEqual(["calendar home paper", "calendar pdf ", "calendar pdf_leave ", "calendar pdf walkthrough"].map((k) => up(is, k)), [1, 1, 1, 1]);
 }));
+
+test("the calendar and bingo pages each link once to a free thing on our own other sites, tagged", async () => {
+  for (const [path, link] of [["/calendar-2027", "https://pencilbound.vibe-research.net/books/newyear?ref=swish-calendar"], ["/calendar-2027/philippines", "https://pencilbound.vibe-research.net/books/newyear?ref=swish-calendar"], ["/bingo", "https://arcade.vibe-research.net/tugloop/new-year/?ref=swish-bingo"]]) {
+    const { status, body } = await get(path);
+    assert.equal(status, 200, path); assert.equal(body.split(`href="${link}"`).length, 2, path);
+  }
+});
