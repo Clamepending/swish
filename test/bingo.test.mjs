@@ -18,9 +18,16 @@ const get = async (path, base = BASE) => { const r = await fetch(base + path, { 
 const cardOf = (v, name) => v.people.find((p) => p.name === name).card;
 
 test("a new visitor from a library's goals session starts on My goals, everyone else on friends, and a saved card still comes first", async () => {
-  for (const ref of ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity", "movieblog"]) assert.equal(js.firstPack(ref), "goals", ref);
+  for (const ref of ["durham", "greenville", "ucnj", "ridgefield", "southcoastal", "lakecity", "movieblog", "stcharles"]) assert.equal(js.firstPack(ref), "goals", ref);
   for (const ref of ["", null, undefined, "midtown", "movie", "card", "copy", "picture", "home", "durhams", "xucnj", "Durham"]) assert.equal(js.firstPack(ref), "friends", String(ref));
-  assert.match((await get("/bingo")).body, /if \(!card\) \{ card = Array\(24\)\.fill\(null\); done = \[\]; pack = firstPack\(ref\); refill\(pack\); \}/);
+  assert.match((await get("/bingo")).body, /if \(!card\) \{ card = Array\(24\)\.fill\(null\); done = \[\]; pack = firstPack\(ref, location\.search\); refill\(pack\); \}/);
+});
+
+test("?start=goals opens on My goals whatever the ref is, so a new message needs no change here", () => {
+  for (const q of ["?start=goals", "?start=goals&ref=someone-new", "?ref=someone-new&start=goals", "?ref=card&start=goals&utm_source=x"]) assert.equal(js.firstPack("someone-new", q), "goals", q);
+  assert.equal(js.firstPack(null, "?start=goals"), "goals", "no ref at all");
+  for (const q of ["", undefined, "?ref=someone-new", "?start=", "?start=friends", "?start=goalsx", "?restart=goals", "?ref=start=goals"]) assert.equal(js.firstPack("someone-new", q), "friends", String(q));
+  assert.equal(js.firstPack("durham", "?ref=durham"), "goals", "links already sent keep working");
 });
 
 test("a line is a row, a column or a diagonal, and the middle is free", () => {
